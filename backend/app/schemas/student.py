@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, field_validator
 
 from app.schemas.achievements import (
     CertificationResponse,
@@ -17,19 +17,44 @@ from app.schemas.achievements import (
 
 
 class StudentProfileUpdate(BaseModel):
-    """Schema for student updating their own profile details."""
+    """Schema for student updating their own profile details with normalization."""
 
     name: Optional[str] = Field(default=None, min_length=1, max_length=150)
     branch: Optional[str] = Field(default=None, min_length=1, max_length=50)
     year: Optional[int] = Field(default=None, ge=1, le=6)
     cgpa: Optional[float] = Field(
-        default=None, ge=0.0, le=10.0, description="CGPA (0.0 to 10.0)"
+        default=None, ge=0.0, le=10.0, description="CGPA (0.00 to 10.00)"
     )
     github_username: Optional[str] = Field(
         default=None,
         pattern=r"^[a-zA-Z0-9]([a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$",
         description="Valid GitHub username format",
     )
+
+    @field_validator("name", "branch", mode="before")
+    @classmethod
+    def strip_and_validate_nonempty(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        stripped = v.strip()
+        if not stripped:
+            raise ValueError("Field cannot be whitespace only")
+        return stripped
+
+    @field_validator("github_username", mode="before")
+    @classmethod
+    def clean_github_username(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        stripped = v.strip()
+        return stripped if stripped else None
+
+    @field_validator("cgpa")
+    @classmethod
+    def round_cgpa(cls, v: Optional[float]) -> Optional[float]:
+        if v is not None:
+            return round(v, 2)
+        return v
 
 
 class StudentProfileDetailResponse(BaseModel):
@@ -45,8 +70,8 @@ class StudentProfileDetailResponse(BaseModel):
     year: int
     cgpa: float
     github_username: Optional[str] = None
-    github_score: float
-    composite_score: float
+    github_score: NonNegativeFloat = 0.0
+    composite_score: NonNegativeFloat = 0.0
     is_verified: bool
     created_at: datetime
     updated_at: datetime

@@ -2,13 +2,37 @@ import uuid
 from datetime import date, datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    NonNegativeFloat,
+    PositiveInt,
+    field_validator,
+    model_validator,
+)
 
 
 class BaseAchievementSchema(BaseModel):
-    """Base config for all achievement schemas."""
+    """Base configuration and reusable validators for all achievement schemas."""
 
     model_config = ConfigDict(from_attributes=True)
+
+    @classmethod
+    def sanitize_string(cls, v: Optional[str]) -> Optional[str]:
+        """Strip leading/trailing whitespace and ensure non-empty."""
+        if v is None:
+            return None
+        stripped = v.strip()
+        return stripped if stripped else None
+
+    @classmethod
+    def empty_str_to_none(cls, v: Optional[str]) -> Optional[str]:
+        """Convert empty string to None for optional URL fields."""
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
 
 
 # --- Certifications ---
@@ -17,13 +41,39 @@ class CertificationCreate(BaseAchievementSchema):
     issuer: str = Field(min_length=1, max_length=150)
     issue_date: Optional[date] = None
     expiry_date: Optional[date] = None
-    credential_url: Optional[str] = Field(default=None, max_length=500)
-    score: Optional[float] = Field(default=None, ge=0.0)
+    credential_url: Optional[HttpUrl] = None
+    score: Optional[NonNegativeFloat] = None
+
+    @field_validator("title", "issuer", mode="before")
+    @classmethod
+    def clean_text(cls, v: str) -> str:
+        if isinstance(v, str):
+            v = v.strip()
+        if not v:
+            raise ValueError("Field cannot be empty or whitespace only")
+        return v
+
+    @field_validator("credential_url", mode="before")
+    @classmethod
+    def clean_url(cls, v):
+        return cls.empty_str_to_none(v)
+
+    @model_validator(mode="after")
+    def validate_dates(self) -> "CertificationCreate":
+        if self.issue_date and self.expiry_date and self.expiry_date < self.issue_date:
+            raise ValueError("Expiry date cannot be earlier than issue date")
+        return self
 
 
-class CertificationResponse(CertificationCreate):
+class CertificationResponse(BaseAchievementSchema):
     id: uuid.UUID
     student_id: uuid.UUID
+    title: str
+    issuer: str
+    issue_date: Optional[date] = None
+    expiry_date: Optional[date] = None
+    credential_url: Optional[str] = None
+    score: Optional[float] = None
     created_at: datetime
     updated_at: datetime
 
@@ -32,16 +82,35 @@ class CertificationResponse(CertificationCreate):
 class MoocCourseCreate(BaseAchievementSchema):
     platform: str = Field(min_length=1, max_length=100)
     course_name: str = Field(min_length=1, max_length=200)
-    duration_hours: int = Field(
-        ge=1, le=10000, description="Duration in hours (at least 1)"
+    duration_hours: PositiveInt = Field(
+        le=10000, description="Duration in hours (at least 1)"
     )
     completion_date: Optional[date] = None
-    certificate_url: Optional[str] = Field(default=None, max_length=500)
+    certificate_url: Optional[HttpUrl] = None
+
+    @field_validator("platform", "course_name", mode="before")
+    @classmethod
+    def clean_text(cls, v: str) -> str:
+        if isinstance(v, str):
+            v = v.strip()
+        if not v:
+            raise ValueError("Field cannot be empty or whitespace only")
+        return v
+
+    @field_validator("certificate_url", mode="before")
+    @classmethod
+    def clean_url(cls, v):
+        return cls.empty_str_to_none(v)
 
 
-class MoocCourseResponse(MoocCourseCreate):
+class MoocCourseResponse(BaseAchievementSchema):
     id: uuid.UUID
     student_id: uuid.UUID
+    platform: str
+    course_name: str
+    duration_hours: int
+    completion_date: Optional[date] = None
+    certificate_url: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -56,12 +125,26 @@ class HackathonCreate(BaseAchievementSchema):
         max_length=50,
         description="e.g. 1st, 2nd, 3rd, finalist, participant",
     )
-    prize_amount: Optional[float] = Field(default=None, ge=0.0)
+    prize_amount: Optional[NonNegativeFloat] = None
+
+    @field_validator("name", "organizer", "position", mode="before")
+    @classmethod
+    def clean_text(cls, v: str) -> str:
+        if isinstance(v, str):
+            v = v.strip()
+        if not v:
+            raise ValueError("Field cannot be empty or whitespace only")
+        return v
 
 
-class HackathonResponse(HackathonCreate):
+class HackathonResponse(BaseAchievementSchema):
     id: uuid.UUID
     student_id: uuid.UUID
+    name: str
+    organizer: str
+    year: int
+    position: str
+    prize_amount: Optional[float] = None
     created_at: datetime
     updated_at: datetime
 
@@ -71,13 +154,43 @@ class ProjectCreate(BaseAchievementSchema):
     title: str = Field(min_length=1, max_length=200)
     description: Optional[str] = None
     tech_stack: List[str] = Field(default_factory=list, description="Technologies used")
-    github_url: Optional[str] = Field(default=None, max_length=500)
-    live_url: Optional[str] = Field(default=None, max_length=500)
+    github_url: Optional[HttpUrl] = None
+    live_url: Optional[HttpUrl] = None
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def clean_title(cls, v: str) -> str:
+        if isinstance(v, str):
+            v = v.strip()
+        if not v:
+            raise ValueError("Title cannot be empty")
+        return v
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def clean_desc(cls, v: Optional[str]) -> Optional[str]:
+        return cls.sanitize_string(v)
+
+    @field_validator("tech_stack")
+    @classmethod
+    def clean_tech_stack(cls, v: List[str]) -> List[str]:
+        cleaned = [t.strip() for t in v if isinstance(t, str) and t.strip()]
+        return cleaned
+
+    @field_validator("github_url", "live_url", mode="before")
+    @classmethod
+    def clean_urls(cls, v):
+        return cls.empty_str_to_none(v)
 
 
-class ProjectResponse(ProjectCreate):
+class ProjectResponse(BaseAchievementSchema):
     id: uuid.UUID
     student_id: uuid.UUID
+    title: str
+    description: Optional[str] = None
+    tech_stack: List[str]
+    github_url: Optional[str] = None
+    live_url: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -87,13 +200,32 @@ class PublicationCreate(BaseAchievementSchema):
     title: str = Field(min_length=1, max_length=300)
     journal_or_conference: str = Field(min_length=1, max_length=250)
     year: int = Field(ge=2015, le=2100)
-    doi_url: Optional[str] = Field(default=None, max_length=500)
-    impact_factor: Optional[float] = Field(default=None, ge=0.0)
+    doi_url: Optional[HttpUrl] = None
+    impact_factor: Optional[NonNegativeFloat] = None
+
+    @field_validator("title", "journal_or_conference", mode="before")
+    @classmethod
+    def clean_text(cls, v: str) -> str:
+        if isinstance(v, str):
+            v = v.strip()
+        if not v:
+            raise ValueError("Field cannot be empty or whitespace only")
+        return v
+
+    @field_validator("doi_url", mode="before")
+    @classmethod
+    def clean_url(cls, v):
+        return cls.empty_str_to_none(v)
 
 
-class PublicationResponse(PublicationCreate):
+class PublicationResponse(BaseAchievementSchema):
     id: uuid.UUID
     student_id: uuid.UUID
+    title: str
+    journal_or_conference: str
+    year: int
+    doi_url: Optional[str] = None
+    impact_factor: Optional[float] = None
     created_at: datetime
     updated_at: datetime
 
@@ -102,15 +234,28 @@ class PublicationResponse(PublicationCreate):
 class InternshipCreate(BaseAchievementSchema):
     company: str = Field(min_length=1, max_length=150)
     role: str = Field(min_length=1, max_length=100)
-    duration_months: int = Field(
-        ge=1, le=36, description="Duration in months (1 to 36)"
+    duration_months: PositiveInt = Field(
+        le=36, description="Duration in months (1 to 36)"
     )
-    stipend_monthly: Optional[float] = Field(default=None, ge=0.0)
+    stipend_monthly: Optional[NonNegativeFloat] = None
+
+    @field_validator("company", "role", mode="before")
+    @classmethod
+    def clean_text(cls, v: str) -> str:
+        if isinstance(v, str):
+            v = v.strip()
+        if not v:
+            raise ValueError("Field cannot be empty or whitespace only")
+        return v
 
 
-class InternshipResponse(InternshipCreate):
+class InternshipResponse(BaseAchievementSchema):
     id: uuid.UUID
     student_id: uuid.UUID
+    company: str
+    role: str
+    duration_months: int
+    stipend_monthly: Optional[float] = None
     created_at: datetime
     updated_at: datetime
 
@@ -118,13 +263,25 @@ class InternshipResponse(InternshipCreate):
 # --- Workshops ---
 class WorkshopCreate(BaseAchievementSchema):
     name: str = Field(min_length=1, max_length=200)
-    role: str = Field(default="attendee", max_length=50)  # attendee, speaker, organizer
+    role: str = Field(default="attendee", max_length=50)
     date: Optional[date] = None
 
+    @field_validator("name", "role", mode="before")
+    @classmethod
+    def clean_text(cls, v: str) -> str:
+        if isinstance(v, str):
+            v = v.strip()
+        if not v:
+            raise ValueError("Field cannot be empty or whitespace only")
+        return v
 
-class WorkshopResponse(WorkshopCreate):
+
+class WorkshopResponse(BaseAchievementSchema):
     id: uuid.UUID
     student_id: uuid.UUID
+    name: str
+    role: str
+    date: Optional[date] = None
     created_at: datetime
     updated_at: datetime
 
@@ -137,9 +294,34 @@ class LeadershipRoleCreate(BaseAchievementSchema):
     end_date: Optional[date] = None
     description: Optional[str] = None
 
+    @field_validator("club_or_org", "role", mode="before")
+    @classmethod
+    def clean_text(cls, v: str) -> str:
+        if isinstance(v, str):
+            v = v.strip()
+        if not v:
+            raise ValueError("Field cannot be empty or whitespace only")
+        return v
 
-class LeadershipRoleResponse(LeadershipRoleCreate):
+    @field_validator("description", mode="before")
+    @classmethod
+    def clean_desc(cls, v: Optional[str]) -> Optional[str]:
+        return cls.sanitize_string(v)
+
+    @model_validator(mode="after")
+    def validate_dates(self) -> "LeadershipRoleCreate":
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            raise ValueError("End date cannot be earlier than start date")
+        return self
+
+
+class LeadershipRoleResponse(BaseAchievementSchema):
     id: uuid.UUID
     student_id: uuid.UUID
+    club_or_org: str
+    role: str
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    description: Optional[str] = None
     created_at: datetime
     updated_at: datetime

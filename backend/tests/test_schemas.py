@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 from pydantic import ValidationError
 
@@ -5,57 +7,147 @@ from app.schemas.achievements import (
     CertificationCreate,
     HackathonCreate,
     InternshipCreate,
+    LeadershipRoleCreate,
     MoocCourseCreate,
     ProjectCreate,
     PublicationCreate,
 )
+from app.schemas.auth import UserRegister
 from app.schemas.student import StudentProfileUpdate
 
 
-def test_student_profile_update_cgpa_bounds():
-    """Verify CGPA must strictly be between 0.00 and 10.00."""
-    # Valid CGPAs
+def test_student_profile_update_cgpa_bounds_and_rounding():
+    """Verify CGPA must strictly be between 0.00 and 10.00 and rounds to 2 decimals."""
     assert StudentProfileUpdate(cgpa=0.0).cgpa == 0.0
     assert StudentProfileUpdate(cgpa=10.0).cgpa == 10.0
-    assert StudentProfileUpdate(cgpa=8.75).cgpa == 8.75
+    assert StudentProfileUpdate(cgpa=8.756).cgpa == 8.76
 
-    # Invalid CGPA > 10.0
     with pytest.raises(ValidationError):
         StudentProfileUpdate(cgpa=10.01)
 
-    # Invalid CGPA < 0.0
     with pytest.raises(ValidationError):
         StudentProfileUpdate(cgpa=-0.5)
 
 
-def test_student_profile_update_github_username_pattern():
-    """Verify GitHub username conforms to official GitHub username constraints."""
-    # Valid usernames
+def test_student_profile_update_github_username_pattern_and_sanitization():
+    """Verify GitHub username conforms to constraints and trims whitespace."""
     assert (
         StudentProfileUpdate(github_username="torvalds").github_username == "torvalds"
     )
     assert (
-        StudentProfileUpdate(github_username="john-doe-2026").github_username
+        StudentProfileUpdate(github_username="  john-doe-2026  ").github_username
         == "john-doe-2026"
     )
     assert StudentProfileUpdate(github_username="a").github_username == "a"
 
-    # Invalid: leading hyphen
+    # Leading hyphen
     with pytest.raises(ValidationError):
         StudentProfileUpdate(github_username="-invalid")
 
-    # Invalid: trailing hyphen
+    # Trailing hyphen
     with pytest.raises(ValidationError):
         StudentProfileUpdate(github_username="invalid-")
 
-    # Invalid: special symbols
+    # Special symbols
     with pytest.raises(ValidationError):
         StudentProfileUpdate(github_username="user@name!")
 
 
-def test_achievement_schemas_validation_rules():
-    """Verify numerical boundaries and required constraints on achievement models."""
-    # 1. MOOC duration must be >= 1 hour
+def test_string_sanitization_and_whitespace_rejection():
+    """Verify text fields reject whitespace-only strings and strip padding."""
+    with pytest.raises(ValidationError):
+        StudentProfileUpdate(name="   ")
+
+    with pytest.raises(ValidationError):
+        CertificationCreate(title="   ", issuer="AWS")
+
+    cert = CertificationCreate(title="  Solutions Architect  ", issuer="  AWS  ")
+    assert cert.title == "Solutions Architect"
+    assert cert.issuer == "AWS"
+
+
+def test_http_url_validation_on_achievements():
+    """Verify HttpUrl validates authentic URLs and rejects malformed strings."""
+    # Valid HTTPS URL
+    cert = CertificationCreate(
+        title="AWS Cert",
+        issuer="AWS",
+        credential_url="https://aws.amazon.com/verify/12345",
+    )
+    assert str(cert.credential_url).startswith("https://aws.amazon.com/")
+
+    # Invalid URL string
+    with pytest.raises(ValidationError):
+        CertificationCreate(
+            title="AWS Cert",
+            issuer="AWS",
+            credential_url="not-a-valid-url",
+        )
+
+    # Empty string should gracefully convert to None
+    cert_empty_url = CertificationCreate(
+        title="AWS Cert",
+        issuer="AWS",
+        credential_url="",
+    )
+    assert cert_empty_url.credential_url is None
+
+
+def test_model_validator_date_ranges():
+    """Verify cross-field date validation (model_validator)."""
+    # 1. Certification: expiry_date cannot be earlier than issue_date
+    with pytest.raises(ValidationError) as exc_info:
+        CertificationCreate(
+            title="GCP Architect",
+            issuer="Google",
+            issue_date=date(2026, 5, 1),
+            expiry_date=date(2026, 4, 1),  # Earlier than issue date!
+        )
+    assert "Expiry date cannot be earlier than issue date" in str(exc_info.value)
+
+    # Valid dates
+    valid_cert = CertificationCreate(
+        title="GCP Architect",
+        issuer="Google",
+        issue_date=date(2026, 1, 1),
+        expiry_date=date(2029, 1, 1),
+    )
+    assert valid_cert.expiry_date > valid_cert.issue_date
+
+    # 2. LeadershipRole: end_date cannot be earlier than start_date
+    with pytest.raises(ValidationError) as exc_info:
+        LeadershipRoleCreate(
+            club_or_org="Robotics Club",
+            role="Lead",
+            start_date=date(2026, 6, 1),
+            end_date=date(2026, 1, 1),  # Earlier!
+        )
+    assert "End date cannot be earlier than start date" in str(exc_info.value)
+
+
+def test_user_register_schema_validators():
+    """Verify UserRegister schema validates email and strips fields."""
+    reg = UserRegister(
+        email="  Student.Test@Univ.Edu  ",
+        password="Password123!",
+        name="  Arjun Patel  ",
+        roll_number="  ROLL-2026  ",
+        branch="  CSE  ",
+        year=2,
+        cgpa=9.333,
+    )
+    assert (
+        reg.email == "Student.Test@univ.edu"
+    )  # EmailStr normalizes domain to lowercase
+    assert reg.name == "Arjun Patel"
+    assert reg.roll_number == "ROLL-2026"
+    assert reg.branch == "CSE"
+    assert reg.cgpa == 9.33
+
+
+def test_achievement_schemas_numerical_boundaries():
+    """Verify numerical boundaries (PositiveInt, NonNegativeFloat)."""
+    # MOOC duration must be >= 1
     assert (
         MoocCourseCreate(
             platform="edX",
@@ -69,10 +161,10 @@ def test_achievement_schemas_validation_rules():
         MoocCourseCreate(
             platform="edX",
             course_name="CS50",
-            duration_hours=0,  # Invalid: ge=1
+            duration_hours=0,
         )
 
-    # 2. Internship duration must be 1 to 36 months, stipend >= 0
+    # Internship duration 1..36, stipend >= 0
     assert (
         InternshipCreate(
             company="Google",
@@ -87,7 +179,7 @@ def test_achievement_schemas_validation_rules():
         InternshipCreate(
             company="Google",
             role="SWE Intern",
-            duration_months=40,  # Invalid: le=36
+            duration_months=40,
         )
 
     with pytest.raises(ValidationError):
@@ -95,10 +187,10 @@ def test_achievement_schemas_validation_rules():
             company="Google",
             role="SWE Intern",
             duration_months=3,
-            stipend_monthly=-500.0,  # Invalid: ge=0.0
+            stipend_monthly=-500.0,
         )
 
-    # 3. Hackathon year bounds
+    # Hackathon year bounds
     assert (
         HackathonCreate(
             name="Smart India Hackathon",
@@ -112,14 +204,10 @@ def test_achievement_schemas_validation_rules():
         HackathonCreate(
             name="Old Hackathon",
             organizer="AICTE",
-            year=2010,  # Invalid: ge=2015
+            year=2010,
         )
 
-    # 4. Certification title cannot be empty string
-    with pytest.raises(ValidationError):
-        CertificationCreate(title="", issuer="AWS")
-
-    # 5. Publication impact factor cannot be negative
+    # Publication impact factor non-negative
     with pytest.raises(ValidationError):
         PublicationCreate(
             title="Transformer Models",
@@ -128,9 +216,9 @@ def test_achievement_schemas_validation_rules():
             impact_factor=-1.2,
         )
 
-    # 6. Project tech stack parses list of strings
+    # Project tech stack strips items
     proj = ProjectCreate(
         title="Student Leaderboard",
-        tech_stack=["FastAPI", "Next.js", "PostgreSQL", "Redis"],
+        tech_stack=["  FastAPI  ", "Next.js", " "],
     )
-    assert len(proj.tech_stack) == 4
+    assert proj.tech_stack == ["FastAPI", "Next.js"]
