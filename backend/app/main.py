@@ -3,8 +3,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import get_current_user, require_admin, require_student
 from app.core.config import settings
 from app.core.database import get_db
+from app.models.user import StudentProfile, User
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -49,3 +51,34 @@ async def db_health_check(db: AsyncSession = Depends(get_db)):
             "status": "degraded",
             "database": f"error: {str(exc)}",
         }
+
+
+# Security Verification Endpoints
+@app.get("/api/v1/auth/verify-token", tags=["Auth"])
+async def verify_user_token(current_user: User = Depends(get_current_user)):
+    """Protected endpoint validating any active user token."""
+    return {
+        "user_id": str(current_user.id),
+        "email": current_user.email,
+        "role": current_user.role,
+    }
+
+
+@app.get("/api/v1/auth/student-only", tags=["Auth"])
+async def student_only_route(profile: StudentProfile = Depends(require_student)):
+    """Protected endpoint accessible only by student accounts."""
+    return {
+        "student_id": str(profile.id),
+        "name": profile.name,
+        "roll_number": profile.roll_number,
+    }
+
+
+@app.get("/api/v1/auth/admin-only", tags=["Auth"])
+async def admin_only_route(admin: User = Depends(require_admin)):
+    """Protected endpoint accessible only by admin accounts."""
+    return {
+        "admin_id": str(admin.id),
+        "email": admin.email,
+        "role": admin.role,
+    }
