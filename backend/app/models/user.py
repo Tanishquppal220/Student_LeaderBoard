@@ -2,7 +2,7 @@ import enum
 import uuid
 from typing import TYPE_CHECKING, List, Optional
 
-from sqlalchemy import Boolean, Enum, Float, ForeignKey, Integer, Numeric, String
+from sqlalchemy import Boolean, Enum, Float, ForeignKey, Index, Integer, Numeric, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -71,6 +71,10 @@ class StudentProfile(TimeStampedModel):
     """Detailed student academic & profile information, linked 1-to-1 to a User."""
 
     __tablename__ = "student_profiles"
+    __table_args__ = (
+        Index("idx_students_composite_score", "composite_score"),
+        Index("idx_students_branch_year", "branch", "year"),
+    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
