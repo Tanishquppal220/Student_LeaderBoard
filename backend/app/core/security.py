@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
@@ -39,6 +40,7 @@ def create_access_token(
 
     to_encode.update(
         {
+            "jti": str(uuid.uuid4()),
             "exp": expire,
             "iat": now,
             "type": "access",
@@ -61,6 +63,7 @@ def create_refresh_token(
 
     to_encode.update(
         {
+            "jti": str(uuid.uuid4()),
             "exp": expire,
             "iat": now,
             "type": "refresh",
