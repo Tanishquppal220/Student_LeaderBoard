@@ -1,7 +1,9 @@
 from pathlib import Path
 from typing import List
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
 from app import root
 
 # Determine project directories using pathlib
