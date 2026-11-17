@@ -16,6 +16,10 @@ from app.schemas.achievements import (
     WorkshopCreate,
     WorkshopResponse,
 )
+from app.schemas.admin import (
+    PaginatedStudentsResponse,
+    VerificationUpdate,
+)
 from app.schemas.auth import (
     RefreshTokenRequest,
     StudentProfileBrief,
@@ -54,4 +58,6 @@ __all__ = [
     "WorkshopResponse",
     "LeadershipRoleCreate",
     "LeadershipRoleResponse",
+    "PaginatedStudentsResponse",
+    "VerificationUpdate",
 ]
