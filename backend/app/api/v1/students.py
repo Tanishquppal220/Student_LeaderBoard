@@ -1,11 +1,44 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+import uuid
+from typing import Type
+
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from pydantic import BaseModel, HttpUrl
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import require_student
 from app.core.database import get_db
+from app.models.achievements import (
+    Certification,
+    Hackathon,
+    Internship,
+    LeadershipRole,
+    MoocCourse,
+    Project,
+    Publication,
+    Workshop,
+)
+from app.models.base import TimeStampedModel
 from app.models.user import StudentProfile
+from app.schemas.achievements import (
+    CertificationCreate,
+    CertificationResponse,
+    HackathonCreate,
+    HackathonResponse,
+    InternshipCreate,
+    InternshipResponse,
+    LeadershipRoleCreate,
+    LeadershipRoleResponse,
+    MoocCourseCreate,
+    MoocCourseResponse,
+    ProjectCreate,
+    ProjectResponse,
+    PublicationCreate,
+    PublicationResponse,
+    WorkshopCreate,
+    WorkshopResponse,
+)
 from app.schemas.student import (
     StudentProfileDetailResponse,
     StudentProfileUpdate,
@@ -14,8 +47,10 @@ from app.schemas.student import (
 router = APIRouter(prefix="/students", tags=["Student Self-Service"])
 
 
-async def _fetch_full_profile(profile_id, db: AsyncSession) -> StudentProfile:
-    """Helper to fetch a student profile with all 8 achievement relationships eagerly loaded."""
+async def _fetch_full_profile(
+    profile_id: uuid.UUID, db: AsyncSession
+) -> StudentProfile:
+    """Fetch a student profile with all 8 achievement relationships eagerly loaded."""
     stmt = (
         select(StudentProfile)
         .options(
@@ -38,6 +73,40 @@ async def _fetch_full_profile(profile_id, db: AsyncSession) -> StudentProfile:
             detail="Student profile not found",
         )
     return full_profile
+
+
+async def _delete_achievement(
+    model_cls: Type[TimeStampedModel],
+    item_id: uuid.UUID,
+    student_id: uuid.UUID,
+    db: AsyncSession,
+) -> None:
+    """Helper to delete an achievement record ensuring it belongs to the authenticated student."""
+    stmt = select(model_cls).where(
+        model_cls.id == item_id,
+        model_cls.student_id == student_id,  # Strict tenant/user isolation
+    )
+    result = await db.execute(stmt)
+    item = result.scalar_one_or_none()
+    if not item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"{model_cls.__name__} not found or access denied",
+        )
+    await db.delete(item)
+    await db.commit()
+
+
+def _clean_achievement_data(payload: BaseModel) -> dict:
+    """Serialize Pydantic achievement payload converting HttpUrl instances to strings for SQL insertion."""
+    data = payload.model_dump()
+    for key, val in data.items():
+        if isinstance(val, HttpUrl):
+            data[key] = str(val)
+    return data
+
+
+# --- Profile Root Endpoints ---
 
 
 @router.get(
@@ -64,10 +133,313 @@ async def update_my_profile(
     db: AsyncSession = Depends(get_db),
 ):
     """Update editable student profile fields (name, branch, year, CGPA, GitHub username)."""
-    # Apply non-null updates
     update_data = payload.model_dump(exclude_unset=True)
     for field, value in update_data.items():
         setattr(current_profile, field, value)
 
     await db.commit()
     return await _fetch_full_profile(current_profile.id, db)
+
+
+# --- 1. Certifications ---
+
+
+@router.post(
+    "/me/certifications",
+    response_model=CertificationResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add a certification",
+)
+async def add_certification(
+    payload: CertificationCreate,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    cert = Certification(
+        student_id=current_profile.id,
+        **_clean_achievement_data(payload),
+    )
+    db.add(cert)
+    await db.commit()
+    await db.refresh(cert)
+    return cert
+
+
+@router.delete(
+    "/me/certifications/{id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a certification",
+)
+async def delete_certification(
+    id: uuid.UUID,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    await _delete_achievement(Certification, id, current_profile.id, db)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- 2. MOOC Courses ---
+
+
+@router.post(
+    "/me/moocs",
+    response_model=MoocCourseResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add a completed MOOC course",
+)
+async def add_mooc_course(
+    payload: MoocCourseCreate,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    course = MoocCourse(
+        student_id=current_profile.id,
+        **_clean_achievement_data(payload),
+    )
+    db.add(course)
+    await db.commit()
+    await db.refresh(course)
+    return course
+
+
+@router.delete(
+    "/me/moocs/{id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a MOOC course",
+)
+async def delete_mooc_course(
+    id: uuid.UUID,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    await _delete_achievement(MoocCourse, id, current_profile.id, db)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- 3. Hackathons ---
+
+
+@router.post(
+    "/me/hackathons",
+    response_model=HackathonResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add a hackathon participation or award",
+)
+async def add_hackathon(
+    payload: HackathonCreate,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    hack = Hackathon(
+        student_id=current_profile.id,
+        **_clean_achievement_data(payload),
+    )
+    db.add(hack)
+    await db.commit()
+    await db.refresh(hack)
+    return hack
+
+
+@router.delete(
+    "/me/hackathons/{id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a hackathon entry",
+)
+async def delete_hackathon(
+    id: uuid.UUID,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    await _delete_achievement(Hackathon, id, current_profile.id, db)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- 4. Projects ---
+
+
+@router.post(
+    "/me/projects",
+    response_model=ProjectResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add a technical project",
+)
+async def add_project(
+    payload: ProjectCreate,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    proj = Project(
+        student_id=current_profile.id,
+        **_clean_achievement_data(payload),
+    )
+    db.add(proj)
+    await db.commit()
+    await db.refresh(proj)
+    return proj
+
+
+@router.delete(
+    "/me/projects/{id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a project",
+)
+async def delete_project(
+    id: uuid.UUID,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    await _delete_achievement(Project, id, current_profile.id, db)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- 5. Publications ---
+
+
+@router.post(
+    "/me/publications",
+    response_model=PublicationResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add a research publication",
+)
+async def add_publication(
+    payload: PublicationCreate,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    pub = Publication(
+        student_id=current_profile.id,
+        **_clean_achievement_data(payload),
+    )
+    db.add(pub)
+    await db.commit()
+    await db.refresh(pub)
+    return pub
+
+
+@router.delete(
+    "/me/publications/{id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a publication",
+)
+async def delete_publication(
+    id: uuid.UUID,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    await _delete_achievement(Publication, id, current_profile.id, db)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- 6. Internships ---
+
+
+@router.post(
+    "/me/internships",
+    response_model=InternshipResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add an internship experience",
+)
+async def add_internship(
+    payload: InternshipCreate,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    intern = Internship(
+        student_id=current_profile.id,
+        **_clean_achievement_data(payload),
+    )
+    db.add(intern)
+    await db.commit()
+    await db.refresh(intern)
+    return intern
+
+
+@router.delete(
+    "/me/internships/{id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete an internship",
+)
+async def delete_internship(
+    id: uuid.UUID,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    await _delete_achievement(Internship, id, current_profile.id, db)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- 7. Workshops ---
+
+
+@router.post(
+    "/me/workshops",
+    response_model=WorkshopResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add a workshop attendance or presentation",
+)
+async def add_workshop(
+    payload: WorkshopCreate,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    wk = Workshop(
+        student_id=current_profile.id,
+        **_clean_achievement_data(payload),
+    )
+    db.add(wk)
+    await db.commit()
+    await db.refresh(wk)
+    return wk
+
+
+@router.delete(
+    "/me/workshops/{id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a workshop",
+)
+async def delete_workshop(
+    id: uuid.UUID,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    await _delete_achievement(Workshop, id, current_profile.id, db)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- 8. Leadership Roles ---
+
+
+@router.post(
+    "/me/leadership",
+    response_model=LeadershipRoleResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add a leadership or club role",
+)
+async def add_leadership_role(
+    payload: LeadershipRoleCreate,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    ldr = LeadershipRole(
+        student_id=current_profile.id,
+        **_clean_achievement_data(payload),
+    )
+    db.add(ldr)
+    await db.commit()
+    await db.refresh(ldr)
+    return ldr
+
+
+@router.delete(
+    "/me/leadership/{id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a leadership role",
+)
+async def delete_leadership_role(
+    id: uuid.UUID,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    await _delete_achievement(LeadershipRole, id, current_profile.id, db)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
