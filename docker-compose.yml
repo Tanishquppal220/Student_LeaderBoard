@@ -43,6 +43,7 @@ services:
     container_name: leaderboard_backend
     restart: unless-stopped
     environment:
+      UV_PROJECT_ENVIRONMENT: /opt/venv
       ENVIRONMENT: ${ENVIRONMENT:-development}
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-student_leaderboard}
       REDIS_URL: redis://redis:6379/0
@@ -52,8 +53,10 @@ services:
       REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
     ports:
       - "8000:8000"
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
     volumes:
       - ./backend:/app
+      - /app/.venv
     depends_on:
       postgres:
         condition: service_healthy
