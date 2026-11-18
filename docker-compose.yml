@@ -65,6 +65,21 @@ services:
     networks:
       - leaderboard_network
 
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: leaderboard_frontend
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_URL: http://localhost:8000
+    depends_on:
+      - backend
+    networks:
+      - leaderboard_network
+
 volumes:
   postgres_data:
   redis_data:

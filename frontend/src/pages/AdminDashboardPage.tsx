@@ -1,0 +1,354 @@
+import React, { useEffect, useState, useCallback } from 'react';
+import {
+  Shield,
+  Search,
+  CheckCircle,
+  Clock,
+  Eye,
+  Trash2,
+  RefreshCw,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
+import { apiClient } from '../api/client';
+import type { StudentProfile, PaginatedStudentsResponse } from '../types';
+import { Button } from '../components/ui/Button';
+import { Badge } from '../components/ui/Badge';
+import { useToast } from '../context/ToastContext';
+import { StudentInspectionModal } from '../components/admin/StudentInspectionModal';
+
+const BRANCH_OPTIONS = [
+  'All Branches',
+  'Computer Science & Engineering (CSE)',
+  'Information Technology (IT)',
+  'Artificial Intelligence & Data Science (AI/DS)',
+  'Electronics & Communication (ECE)',
+  'Mechanical Engineering (MECH)',
+  'Civil Engineering (CIVIL)',
+];
+
+export const AdminDashboardPage: React.FC = () => {
+  const { success, error } = useToast();
+  const [students, setStudents] = useState<StudentProfile[]>([]);
+  const [total, setTotal] = useState(0);
+  const [skip, setSkip] = useState(0);
+  const limit = 10;
+
+  const [search, setSearch] = useState('');
+  const [branch, setBranch] = useState('All Branches');
+  const [year, setYear] = useState('All');
+  const [verificationStatus, setVerificationStatus] = useState('All');
+  const [isLoading, setIsLoading] = useState(false);
+
+  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+
+  const fetchStudents = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const params: Record<string, string | number | boolean> = {
+        skip,
+        limit,
+      };
+
+      if (search.trim()) params.search = search.trim();
+      if (branch !== 'All Branches') params.branch = branch;
+      if (year !== 'All') params.year = parseInt(year, 10);
+      if (verificationStatus === 'Verified') params.is_verified = true;
+      if (verificationStatus === 'Pending') params.is_verified = false;
+
+      const res = await apiClient.get<PaginatedStudentsResponse>('/admin/students', { params });
+      setStudents(res.data.items);
+      setTotal(res.data.total);
+    } catch {
+      error('Failed to load students.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [skip, limit, search, branch, year, verificationStatus, error]);
+
+  useEffect(() => {
+    fetchStudents();
+  }, [fetchStudents]);
+
+  const handleToggleVerify = async (student: StudentProfile) => {
+    setTogglingId(student.id);
+    const nextStatus = !student.is_verified;
+    try {
+      await apiClient.patch(`/admin/students/${student.id}/verify`, { is_verified: nextStatus });
+      success(`Updated verification status for ${student.name}.`);
+      setStudents((prev) =>
+        prev.map((s) => (s.id === student.id ? { ...s, is_verified: nextStatus } : s))
+      );
+    } catch {
+      error('Failed to update verification status.');
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  const handleDelete = async (student: StudentProfile) => {
+    if (!window.confirm(`Are you sure you want to delete ${student.name} (${student.roll_number})? This action cannot be undone.`)) {
+      return;
+    }
+
+    try {
+      await apiClient.delete(`/admin/students/${student.id}`);
+      success(`Student ${student.name} deleted.`);
+      fetchStudents();
+    } catch {
+      error('Failed to delete student.');
+    }
+  };
+
+  return (
+    <div className="min-h-[calc(100vh-3.5rem)] bg-canvas-soft py-8 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-7xl">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-hairline">
+          <div>
+            <div className="flex items-center space-x-2.5">
+              <Shield className="h-6 w-6 text-secondary" />
+              <h1 className="text-2xl font-bold tracking-heading-2 text-ink">
+                Admin Student Governance
+              </h1>
+            </div>
+            <p className="text-sm text-ink-muted mt-1">
+              Verify credentials, inspect portfolio proofs, and enforce leaderboard integrity.
+            </p>
+          </div>
+
+          <Button
+            variant="utility"
+            size="sm"
+            onClick={fetchStudents}
+            isLoading={isLoading}
+          >
+            <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+            Refresh Records
+          </Button>
+        </div>
+
+        {/* Filters Bar */}
+        <div className="mt-6 p-4 rounded-xl border border-hairline bg-surface shadow-level-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
+                Search Students
+              </label>
+              <div className="relative">
+                <Search className="h-3.5 w-3.5 text-ink-muted absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  placeholder="Filter name or roll..."
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setSkip(0);
+                  }}
+                  className="w-full rounded-xs border border-hairline bg-surface pl-8 pr-3 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
+                Branch
+              </label>
+              <select
+                value={branch}
+                onChange={(e) => {
+                  setBranch(e.target.value);
+                  setSkip(0);
+                }}
+                className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+              >
+                {BRANCH_OPTIONS.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
+                Year of Study
+              </label>
+              <select
+                value={year}
+                onChange={(e) => {
+                  setYear(e.target.value);
+                  setSkip(0);
+                }}
+                className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+              >
+                <option value="All">All Years (1 - 4)</option>
+                <option value="1">1st Year</option>
+                <option value="2">2nd Year</option>
+                <option value="3">3rd Year</option>
+                <option value="4">4th Year</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
+                Verification Status
+              </label>
+              <select
+                value={verificationStatus}
+                onChange={(e) => {
+                  setVerificationStatus(e.target.value);
+                  setSkip(0);
+                }}
+                className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+              >
+                <option value="All">All Statuses</option>
+                <option value="Verified">Verified Only (Ranked)</option>
+                <option value="Pending">Pending Review (Unranked)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Database Table */}
+        <div className="mt-6 rounded-xl border border-hairline bg-surface shadow-level-1 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-canvas-soft border-b border-hairline uppercase tracking-eyebrow text-ink-secondary">
+                <tr>
+                  <th className="py-3 px-4 font-semibold">Student Name</th>
+                  <th className="py-3 px-4 font-semibold">Roll Number</th>
+                  <th className="py-3 px-4 font-semibold">Branch & Year</th>
+                  <th className="py-3 px-4 font-semibold text-right">CGPA</th>
+                  <th className="py-3 px-4 font-semibold text-right">Score</th>
+                  <th className="py-3 px-4 font-semibold text-center">Status</th>
+                  <th className="py-3 px-4 font-semibold text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-hairline">
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={7} className="py-12 text-center text-ink-muted">
+                      <div className="inline-flex items-center space-x-2">
+                        <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent"></div>
+                        <span>Querying student records...</span>
+                      </div>
+                    </td>
+                  </tr>
+                ) : students.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-12 text-center text-ink-muted">
+                      No students matching the selected criteria.
+                    </td>
+                  </tr>
+                ) : (
+                  students.map((s) => (
+                    <tr key={s.id} className="hover:bg-canvas-soft/70 transition-colors">
+                      <td className="py-3 px-4 font-semibold text-ink">
+                        {s.name}
+                        {s.github_username && (
+                          <span className="block font-mono text-[11px] text-ink-muted font-normal">
+                            @{s.github_username}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-ink-secondary">
+                        {s.roll_number}
+                      </td>
+                      <td className="py-3 px-4 text-ink-muted">
+                        {s.branch} • Yr {s.year}
+                      </td>
+                      <td className="py-3 px-4 text-right font-medium text-ink">
+                        {s.cgpa.toFixed(2)}
+                      </td>
+                      <td className="py-3 px-4 text-right font-bold text-primary">
+                        {s.composite_score.toFixed(1)}
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        {s.is_verified ? (
+                          <Badge variant="green">
+                            <CheckCircle className="h-3 w-3 mr-1 inline" />
+                            Verified
+                          </Badge>
+                        ) : (
+                          <Badge variant="orange">
+                            <Clock className="h-3 w-3 mr-1 inline" />
+                            Pending
+                          </Badge>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="flex items-center justify-end space-x-2">
+                          <Button
+                            variant="utility"
+                            size="sm"
+                            onClick={() => setSelectedStudentId(s.id)}
+                            title="Inspect credentials and proofs"
+                          >
+                            <Eye className="h-3.5 w-3.5 mr-1" />
+                            Inspect
+                          </Button>
+                          <Button
+                            variant={s.is_verified ? 'ghost' : 'primary'}
+                            size="sm"
+                            onClick={() => handleToggleVerify(s)}
+                            isLoading={togglingId === s.id}
+                          >
+                            {s.is_verified ? 'Revoke' : 'Verify'}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleDelete(s)}
+                            title="Remove student"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-ink-muted hover:text-red-500" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagination Footer */}
+          <div className="flex items-center justify-between px-4 py-3 border-t border-hairline bg-canvas-soft text-xs text-ink-muted">
+            <span>
+              Showing {students.length ? skip + 1 : 0} to {Math.min(skip + limit, total)} of {total} registered students
+            </span>
+            <div className="flex items-center space-x-1">
+              <Button
+                variant="utility"
+                size="sm"
+                disabled={skip === 0 || isLoading}
+                onClick={() => setSkip((prev) => Math.max(0, prev - limit))}
+              >
+                <ChevronLeft className="h-3.5 w-3.5 mr-0.5" />
+                Previous
+              </Button>
+              <Button
+                variant="utility"
+                size="sm"
+                disabled={skip + limit >= total || isLoading}
+                onClick={() => setSkip((prev) => prev + limit)}
+              >
+                Next
+                <ChevronRight className="h-3.5 w-3.5 ml-0.5" />
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {/* Student Inspection Modal */}
+        <StudentInspectionModal
+          studentId={selectedStudentId}
+          onClose={() => setSelectedStudentId(null)}
+          onStatusChanged={fetchStudents}
+        />
+      </div>
+    </div>
+  );
+};

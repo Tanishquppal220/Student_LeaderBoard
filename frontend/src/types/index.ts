@@ -1,0 +1,167 @@
+export type UserRole = 'student' | 'admin';
+
+export interface User {
+  id: string;
+  email: string;
+  role: UserRole;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  student_profile?: StudentProfileSummary | null;
+}
+
+export interface StudentProfileSummary {
+  id: string;
+  name: string;
+  roll_number: string;
+  branch: string;
+  year: number;
+  cgpa: number;
+  github_username: string | null;
+  composite_score: number;
+  is_verified: boolean;
+}
+
+export interface StudentProfile {
+  id: string;
+  user_id: string;
+  name: string;
+  roll_number: string;
+  branch: string;
+  year: number;
+  cgpa: number;
+  github_username: string | null;
+  github_score: number;
+  composite_score: number;
+  is_verified: boolean;
+  created_at: string;
+  updated_at: string;
+  certifications: Certification[];
+  mooc_courses: MoocCourse[];
+  hackathons: Hackathon[];
+  projects: Project[];
+  publications: Publication[];
+  internships: Internship[];
+  workshops: Workshop[];
+  leadership_roles: LeadershipRole[];
+}
+
+export interface Certification {
+  id: string;
+  student_id: string;
+  title: string;
+  issuer: string;
+  issue_date: string;
+  expiry_date: string | null;
+  credential_url: string | null;
+  score: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MoocCourse {
+  id: string;
+  student_id: string;
+  course_name: string;
+  platform: string;
+  completion_date: string;
+  certificate_url: string | null;
+  score: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Hackathon {
+  id: string;
+  student_id: string;
+  event_name: string;
+  project_title: string;
+  position: string | null;
+  project_url: string | null;
+  score: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Project {
+  id: string;
+  student_id: string;
+  title: string;
+  description: string | null;
+  tech_stack: string | null;
+  repo_url: string | null;
+  demo_url: string | null;
+  score: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Publication {
+  id: string;
+  student_id: string;
+  title: string;
+  journal_or_conference: string;
+  publication_date: string;
+  doi_or_url: string | null;
+  score: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Internship {
+  id: string;
+  student_id: string;
+  company_name: string;
+  role: string;
+  start_date: string;
+  end_date: string | null;
+  certificate_url: string | null;
+  score: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Workshop {
+  id: string;
+  student_id: string;
+  title: string;
+  organizer: string;
+  attended_date: string;
+  certificate_url: string | null;
+  score: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LeadershipRole {
+  id: string;
+  student_id: string;
+  organization: string;
+  position: string;
+  start_date: string;
+  end_date: string | null;
+  score: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+}
+
+export interface StudentProfileUpdatePayload {
+  name?: string;
+  branch?: string;
+  year?: number;
+  cgpa?: number;
+  github_username?: string | null;
+}
+
+export interface PaginatedStudentsResponse {
+  items: StudentProfile[];
+  total: number;
+  skip: number;
+  limit: number;
+}
