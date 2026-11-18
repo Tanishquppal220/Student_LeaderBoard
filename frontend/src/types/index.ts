@@ -162,6 +162,9 @@ export interface StudentProfileUpdatePayload {
 export interface PaginatedStudentsResponse {
   items: StudentProfile[];
   total: number;
-  skip: number;
-  limit: number;
+  page: number;
+  size: number;
+  pages: number;
+  skip?: number;
+  limit?: number;
 }

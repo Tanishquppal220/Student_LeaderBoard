@@ -97,6 +97,21 @@ async def test_admin_list_and_filter_students(client: AsyncClient):
     data = list_res.json()
     assert data["total"] >= 2
     assert "items" in data
+    assert "pages" in data
+
+    # 1b. Test page-based and skip-based pagination continuity
+    p1_res = await client.get("/api/v1/admin/students?page=1&size=1", headers=admin_headers)
+    p2_res = await client.get("/api/v1/admin/students?page=2&size=1", headers=admin_headers)
+    assert p1_res.status_code == 200 and p2_res.status_code == 200
+    p1_item = p1_res.json()["items"][0]["id"]
+    p2_item = p2_res.json()["items"][0]["id"]
+    assert p1_item != p2_item
+
+    s0_res = await client.get("/api/v1/admin/students?skip=0&limit=1", headers=admin_headers)
+    s1_res = await client.get("/api/v1/admin/students?skip=1&limit=1", headers=admin_headers)
+    assert s0_res.status_code == 200 and s1_res.status_code == 200
+    assert s0_res.json()["items"][0]["id"] == p1_item
+    assert s1_res.json()["items"][0]["id"] == p2_item
 
     # 2. Filter by branch
     mech_res = await client.get(

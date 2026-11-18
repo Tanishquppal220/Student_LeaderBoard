@@ -26,8 +26,10 @@ router = APIRouter(
     summary="List, search, and filter all students with pagination (Admin only)",
 )
 async def list_students(
-    page: int = Query(1, ge=1, description="Page number (1-indexed)"),
-    size: int = Query(50, ge=1, le=500, description="Items per page"),
+    page: Optional[int] = Query(None, ge=1, description="Page number (1-indexed)"),
+    size: Optional[int] = Query(None, ge=1, le=500, description="Items per page"),
+    skip: Optional[int] = Query(None, ge=0, description="Items to skip (0-indexed offset)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Max items to return"),
     branch: Optional[str] = Query(None, description="Filter by branch"),
     year: Optional[int] = Query(
         None, ge=1, le=6, description="Filter by academic year"
@@ -69,9 +71,21 @@ async def list_students(
     total_result = await db.execute(count_query)
     total = total_result.scalar_one()
 
-    # Pagination
-    offset = (page - 1) * size
-    query = query.order_by(StudentProfile.created_at.desc()).offset(offset).limit(size)
+    # Interoperable pagination: support both (page, size) and (skip, limit)
+    effective_size = limit if limit is not None else (size if size is not None else 10)
+    if skip is not None:
+        offset = skip
+        effective_page = (skip // effective_size) + 1
+    else:
+        effective_page = page if page is not None else 1
+        offset = (effective_page - 1) * effective_size
+
+    # Stable, deterministic ordering by created_at DESC and id DESC to prevent pagination drift
+    query = (
+        query.order_by(StudentProfile.created_at.desc(), StudentProfile.id.desc())
+        .offset(offset)
+        .limit(effective_size)
+    )
 
     result = await db.execute(query)
     students = result.scalars().all()
@@ -79,8 +93,10 @@ async def list_students(
     return PaginatedStudentsResponse.create(
         items=[StudentProfileBrief.model_validate(s) for s in students],
         total=total,
-        page=page,
-        size=size,
+        page=effective_page,
+        size=effective_size,
+        skip=offset,
+        limit=effective_size,
     )
 
 

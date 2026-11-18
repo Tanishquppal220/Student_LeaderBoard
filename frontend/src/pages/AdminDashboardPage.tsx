@@ -31,8 +31,9 @@ export const AdminDashboardPage: React.FC = () => {
   const { success, error } = useToast();
   const [students, setStudents] = useState<StudentProfile[]>([]);
   const [total, setTotal] = useState(0);
-  const [skip, setSkip] = useState(0);
-  const limit = 10;
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [totalPages, setTotalPages] = useState(1);
 
   const [search, setSearch] = useState('');
   const [branch, setBranch] = useState('All Branches');
@@ -47,8 +48,10 @@ export const AdminDashboardPage: React.FC = () => {
     setIsLoading(true);
     try {
       const params: Record<string, string | number | boolean> = {
-        skip,
-        limit,
+        page,
+        size: pageSize,
+        skip: (page - 1) * pageSize,
+        limit: pageSize,
       };
 
       if (search.trim()) params.search = search.trim();
@@ -60,12 +63,13 @@ export const AdminDashboardPage: React.FC = () => {
       const res = await apiClient.get<PaginatedStudentsResponse>('/admin/students', { params });
       setStudents(res.data.items);
       setTotal(res.data.total);
+      setTotalPages(res.data.pages || Math.ceil(res.data.total / pageSize) || 1);
     } catch {
       error('Failed to load students.');
     } finally {
       setIsLoading(false);
     }
-  }, [skip, limit, search, branch, year, verificationStatus, error]);
+  }, [page, pageSize, search, branch, year, verificationStatus, error]);
 
   useEffect(() => {
     fetchStudents();
@@ -144,7 +148,7 @@ export const AdminDashboardPage: React.FC = () => {
                   value={search}
                   onChange={(e) => {
                     setSearch(e.target.value);
-                    setSkip(0);
+                    setPage(1);
                   }}
                   className="w-full rounded-xs border border-hairline bg-surface pl-8 pr-3 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                 />
@@ -159,7 +163,7 @@ export const AdminDashboardPage: React.FC = () => {
                 value={branch}
                 onChange={(e) => {
                   setBranch(e.target.value);
-                  setSkip(0);
+                  setPage(1);
                 }}
                 className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
               >
@@ -179,7 +183,7 @@ export const AdminDashboardPage: React.FC = () => {
                 value={year}
                 onChange={(e) => {
                   setYear(e.target.value);
-                  setSkip(0);
+                  setPage(1);
                 }}
                 className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
               >
@@ -199,7 +203,7 @@ export const AdminDashboardPage: React.FC = () => {
                 value={verificationStatus}
                 onChange={(e) => {
                   setVerificationStatus(e.target.value);
-                  setSkip(0);
+                  setPage(1);
                 }}
                 className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
               >
@@ -315,29 +319,54 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
 
           {/* Pagination Footer */}
-          <div className="flex items-center justify-between px-4 py-3 border-t border-hairline bg-canvas-soft text-xs text-ink-muted">
-            <span>
-              Showing {students.length ? skip + 1 : 0} to {Math.min(skip + limit, total)} of {total} registered students
-            </span>
-            <div className="flex items-center space-x-1">
-              <Button
-                variant="utility"
-                size="sm"
-                disabled={skip === 0 || isLoading}
-                onClick={() => setSkip((prev) => Math.max(0, prev - limit))}
-              >
-                <ChevronLeft className="h-3.5 w-3.5 mr-0.5" />
-                Previous
-              </Button>
-              <Button
-                variant="utility"
-                size="sm"
-                disabled={skip + limit >= total || isLoading}
-                onClick={() => setSkip((prev) => prev + limit)}
-              >
-                Next
-                <ChevronRight className="h-3.5 w-3.5 ml-0.5" />
-              </Button>
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-hairline bg-canvas-soft text-xs text-ink-muted">
+            <div className="flex items-center space-x-4">
+              <span>
+                Showing {students.length ? (page - 1) * pageSize + 1 : 0} to {Math.min(page * pageSize, total)} of {total} registered students
+              </span>
+              <div className="flex items-center space-x-1.5">
+                <span className="text-ink-secondary">Per page:</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setPage(1);
+                  }}
+                  className="rounded-xs border border-hairline bg-surface px-2 py-0.5 text-xs text-ink focus:border-primary focus:outline-none"
+                >
+                  <option value={10}>10</option>
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center space-x-2">
+              <span className="text-ink-secondary">
+                Page {page} of {totalPages}
+              </span>
+              <div className="flex items-center space-x-1">
+                <Button
+                  variant="utility"
+                  size="sm"
+                  disabled={page <= 1 || isLoading}
+                  onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+                  title="Previous page"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5 mr-0.5" />
+                  Previous
+                </Button>
+                <Button
+                  variant="utility"
+                  size="sm"
+                  disabled={page >= totalPages || isLoading}
+                  onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
+                  title="Next page"
+                >
+                  Next
+                  <ChevronRight className="h-3.5 w-3.5 ml-0.5" />
+                </Button>
+              </div>
             </div>
           </div>
         </div>
