@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, datetime
+from datetime import date, date as py_date, datetime
 from typing import List, Optional
 
 from pydantic import (
@@ -264,7 +264,7 @@ class InternshipResponse(BaseAchievementSchema):
 class WorkshopCreate(BaseAchievementSchema):
     name: str = Field(min_length=1, max_length=200)
     role: str = Field(default="attendee", max_length=50)
-    date: Optional[date] = None
+    date: Optional[py_date] = None
 
     @field_validator("name", "role", mode="before")
     @classmethod
@@ -281,7 +281,7 @@ class WorkshopResponse(BaseAchievementSchema):
     student_id: uuid.UUID
     name: str
     role: str
-    date: Optional[date] = None
+    date: Optional[py_date] = None
     created_at: datetime
     updated_at: datetime
 

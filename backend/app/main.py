@@ -1,3 +1,6 @@
+from contextlib import asynccontextmanager
+import logging
+
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
@@ -7,13 +10,29 @@ from app.api.deps import get_current_user, require_admin, require_student
 from app.api.v1.api import api_router
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.init_db import init_db
 from app.models.user import StudentProfile, User
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application lifespan context manager for startup and shutdown routines."""
+    try:
+        await init_db()
+        logger.info("Application startup: Demo database accounts ready.")
+    except Exception as exc:
+        logger.warning("Could not auto-initialize demo database accounts: %s", exc)
+    yield
+
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
     description="Real-time multi-parameter student ranking and leaderboard API",
     version=settings.VERSION,
     debug=settings.DEBUG,
+    lifespan=lifespan,
 )
 
 # CORS configuration
