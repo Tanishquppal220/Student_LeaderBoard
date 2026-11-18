@@ -16,9 +16,10 @@ async def _register_and_get_auth(client: AsyncClient, prefix: str = "achieve"):
             "email": email,
             "password": password,
             "name": f"Student {prefix}",
-            "roll_number": f"ROLL-{suffix}",
+            "registration_number": f"2026{int(uuid.uuid4().int % 1000000):06d}",
+            "program": "BTech",
             "branch": "CSE",
-            "year": 3,
+            "batch": 2026,
         },
     )
     login_res = await client.post(

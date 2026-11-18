@@ -13,22 +13,26 @@ export interface User {
 export interface StudentProfileSummary {
   id: string;
   name: string;
-  roll_number: string;
+  registration_number: string;
+  program: string;
   branch: string;
-  year: number;
+  batch: number;
   cgpa: number;
   github_username: string | null;
   composite_score: number;
   is_verified: boolean;
+  roll_number?: string;
+  year?: number;
 }
 
 export interface StudentProfile {
   id: string;
   user_id: string;
   name: string;
-  roll_number: string;
+  registration_number: string;
+  program: string;
   branch: string;
-  year: number;
+  batch: number;
   cgpa: number;
   github_username: string | null;
   github_score: number;
@@ -36,6 +40,8 @@ export interface StudentProfile {
   is_verified: boolean;
   created_at: string;
   updated_at: string;
+  roll_number?: string;
+  year?: number;
   certifications: Certification[];
   mooc_courses: MoocCourse[];
   hackathons: Hackathon[];
@@ -153,7 +159,9 @@ export interface TokenResponse {
 
 export interface StudentProfileUpdatePayload {
   name?: string;
+  program?: string;
   branch?: string;
+  batch?: number;
   year?: number;
   cgpa?: number;
   github_username?: string | null;

@@ -30,15 +30,19 @@ async def list_students(
     size: Optional[int] = Query(None, ge=1, le=500, description="Items per page"),
     skip: Optional[int] = Query(None, ge=0, description="Items to skip (0-indexed offset)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Max items to return"),
-    branch: Optional[str] = Query(None, description="Filter by branch"),
+    program: Optional[str] = Query(None, description="Filter by academic program (e.g. BTech)"),
+    branch: Optional[str] = Query(None, description="Filter by branch (e.g. CSE)"),
+    batch: Optional[int] = Query(
+        None, ge=2000, le=2100, description="Filter by graduation passing year batch (e.g. 2028)"
+    ),
     year: Optional[int] = Query(
-        None, ge=1, le=6, description="Filter by academic year"
+        None, ge=1, le=6, description="Filter by academic year (legacy)"
     ),
     is_verified: Optional[bool] = Query(
         None, description="Filter by verification status"
     ),
     search: Optional[str] = Query(
-        None, description="Search across student name or roll number"
+        None, description="Search across student name or registration number"
     ),
     db: AsyncSession = Depends(get_db),
 ):
@@ -48,10 +52,15 @@ async def list_students(
 
     # Apply filters
     filters = []
+    if program:
+        filters.append(StudentProfile.program == program)
     if branch:
         filters.append(StudentProfile.branch == branch)
-    if year is not None:
-        filters.append(StudentProfile.year == year)
+    if batch is not None:
+        filters.append(StudentProfile.batch == batch)
+    elif year is not None:
+        # Backward-compatible year-to-batch mapping
+        filters.append(StudentProfile.batch == (2028 - max(0, min(3, year - 1))))
     if is_verified is not None:
         filters.append(StudentProfile.is_verified == is_verified)
     if search:
@@ -59,7 +68,7 @@ async def list_students(
         filters.append(
             or_(
                 StudentProfile.name.ilike(search_term),
-                StudentProfile.roll_number.ilike(search_term),
+                StudentProfile.registration_number.ilike(search_term),
             )
         )
 

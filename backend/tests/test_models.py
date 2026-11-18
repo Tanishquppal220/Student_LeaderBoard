@@ -67,16 +67,19 @@ def test_user_and_student_profile_instantiation():
     profile = StudentProfile(
         user_id=uuid.uuid4(),
         name="Alice Kumar",
-        roll_number="CSE-2026-001",
+        registration_number="20260001",
+        program="BTech",
         branch="Computer Science",
-        year=3,
+        batch=2026,
         cgpa=9.25,
         github_username="alice-k",
         composite_score=0.0,
         is_verified=False,
     )
     assert profile.name == "Alice Kumar"
-    assert profile.roll_number == "CSE-2026-001"
+    assert profile.registration_number == "20260001"
+    assert profile.program == "BTech"
+    assert profile.batch == 2026
     assert profile.cgpa == 9.25
     assert profile.is_verified is False  # Verification invariant
     assert profile.composite_score == 0.0

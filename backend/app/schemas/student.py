@@ -20,7 +20,9 @@ class StudentProfileUpdate(BaseModel):
     """Schema for student updating their own profile details with normalization."""
 
     name: Optional[str] = Field(default=None, min_length=1, max_length=150)
+    program: Optional[str] = Field(default=None, min_length=1, max_length=50)
     branch: Optional[str] = Field(default=None, min_length=1, max_length=50)
+    batch: Optional[int] = Field(default=None, ge=2000, le=2100)
     year: Optional[int] = Field(default=None, ge=1, le=6)
     cgpa: Optional[float] = Field(
         default=None, ge=0.0, le=10.0, description="CGPA (0.00 to 10.00)"
@@ -31,7 +33,7 @@ class StudentProfileUpdate(BaseModel):
         description="Valid GitHub username format",
     )
 
-    @field_validator("name", "branch", mode="before")
+    @field_validator("name", "program", "branch", mode="before")
     @classmethod
     def strip_and_validate_nonempty(cls, v: Optional[str]) -> Optional[str]:
         if v is None:
@@ -65,9 +67,10 @@ class StudentProfileDetailResponse(BaseModel):
     id: uuid.UUID
     user_id: uuid.UUID
     name: str
-    roll_number: str
+    registration_number: str
+    program: str
     branch: str
-    year: int
+    batch: int
     cgpa: float
     github_username: Optional[str] = None
     github_score: NonNegativeFloat = 0.0
@@ -75,6 +78,25 @@ class StudentProfileDetailResponse(BaseModel):
     is_verified: bool
     created_at: datetime
     updated_at: datetime
+
+    @property
+    def roll_number(self) -> str:
+        return self.registration_number
+
+    @property
+    def year(self) -> int:
+        from datetime import datetime, timezone
+
+        curr_year = datetime.now(timezone.utc).year
+        diff = self.batch - curr_year
+        if diff <= 0:
+            return 4
+        elif diff == 1:
+            return 3
+        elif diff == 2:
+            return 2
+        else:
+            return 1
 
     # Nested achievement lists
     certifications: List[CertificationResponse] = Field(default_factory=list)

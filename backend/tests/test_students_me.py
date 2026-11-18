@@ -16,15 +16,17 @@ async def test_get_and_update_my_profile(client: AsyncClient):
     password = "SecurePassword123!"
 
     # 1. Register student
+    reg_number = f"2026{int(uuid.uuid4().int % 1000000):06d}"
     reg_res = await client.post(
         "/api/v1/auth/register",
         json={
             "email": email,
             "password": password,
             "name": "Dev Sharma",
-            "roll_number": f"ROLL-{suffix}",
+            "registration_number": reg_number,
+            "program": "BTech",
             "branch": "CSE",
-            "year": 2,
+            "batch": 2027,
             "cgpa": 8.00,
         },
     )
@@ -43,8 +45,10 @@ async def test_get_and_update_my_profile(client: AsyncClient):
     assert get_res.status_code == 200
     data = get_res.json()
     assert data["name"] == "Dev Sharma"
+    assert data["registration_number"] == reg_number
+    assert data["program"] == "BTech"
     assert data["branch"] == "CSE"
-    assert data["year"] == 2
+    assert data["batch"] == 2027
     assert data["cgpa"] == 8.00
     assert data["is_verified"] is False
     assert data["certifications"] == []
@@ -55,8 +59,9 @@ async def test_get_and_update_my_profile(client: AsyncClient):
     # 4. PUT /api/v1/students/me
     update_payload = {
         "name": "Devendra Sharma",
+        "program": "BTech",
+        "batch": 2026,
         "cgpa": 9.35,
-        "year": 3,
         "github_username": "dev-sharma-2026",
     }
     put_res = await client.put(
@@ -68,7 +73,7 @@ async def test_get_and_update_my_profile(client: AsyncClient):
     updated_data = put_res.json()
     assert updated_data["name"] == "Devendra Sharma"
     assert updated_data["cgpa"] == 9.35
-    assert updated_data["year"] == 3
+    assert updated_data["batch"] == 2026
     assert updated_data["github_username"] == "dev-sharma-2026"
     assert updated_data["branch"] == "CSE"  # Unchanged field remains intact
 
@@ -86,9 +91,10 @@ async def test_update_profile_validation_rejection(client: AsyncClient):
             "email": email,
             "password": password,
             "name": "Validation Test",
-            "roll_number": f"ROLL-{suffix}",
+            "registration_number": f"2026{int(uuid.uuid4().int % 1000000):06d}",
+            "program": "BTech",
             "branch": "ECE",
-            "year": 1,
+            "batch": 2028,
         },
     )
 

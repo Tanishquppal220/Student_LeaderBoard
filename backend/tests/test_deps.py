@@ -52,9 +52,10 @@ async def test_student_and_admin_role_authorization(client: AsyncClient):
         student_profile = StudentProfile(
             user_id=student_user.id,
             name="Rahul Sharma",
-            roll_number=f"ROLL-{uuid.uuid4().hex[:8]}",
+            registration_number=f"2026{int(uuid.uuid4().int % 1000000):06d}",
+            program="BTech",
             branch="CSE",
-            year=4,
+            batch=2024,
             cgpa=9.10,
         )
         session.add(student_profile)

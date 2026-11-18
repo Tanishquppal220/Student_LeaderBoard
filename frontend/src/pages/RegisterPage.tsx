@@ -6,6 +6,8 @@ import { useToast } from '../context/ToastContext';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 
+const PROGRAM_OPTIONS = ['BTech', 'MTech', 'BCA', 'MCA', 'BSc', 'MSc'];
+
 const BRANCH_OPTIONS = [
   'Computer Science & Engineering (CSE)',
   'Information Technology (IT)',
@@ -16,6 +18,8 @@ const BRANCH_OPTIONS = [
   'Civil Engineering (CIVIL)',
 ];
 
+const BATCH_OPTIONS = [2024, 2025, 2026, 2027, 2028, 2029, 2030];
+
 export const RegisterPage: React.FC = () => {
   const { register } = useAuth();
   const { success, error } = useToast();
@@ -23,9 +27,10 @@ export const RegisterPage: React.FC = () => {
 
   const [formData, setFormData] = useState({
     name: '',
-    roll_number: '',
+    registration_number: '',
+    program: 'BTech',
     branch: 'Computer Science & Engineering (CSE)',
-    year: 3,
+    batch: 2028,
     email: '',
     password: '',
     confirmPassword: '',
@@ -34,14 +39,26 @@ export const RegisterPage: React.FC = () => {
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
+    if (name === 'registration_number') {
+      // Strictly enforce digits only (numeric validation)
+      const digitsOnly = value.replace(/\D/g, '');
+      setFormData((prev) => ({ ...prev, registration_number: digitsOnly }));
+      return;
+    }
+
     setFormData((prev) => ({
       ...prev,
-      [name]: name === 'year' ? parseInt(value, 10) : value,
+      [name]: name === 'batch' ? parseInt(value, 10) : value,
     }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (!formData.registration_number || !/^\d+$/.test(formData.registration_number)) {
+      error('Registration Number must contain numeric digits only.');
+      return;
+    }
 
     if (formData.password.length < 8) {
       error('Password must be at least 8 characters long.');
@@ -60,16 +77,17 @@ export const RegisterPage: React.FC = () => {
         password: formData.password,
         role: 'student',
         name: formData.name,
-        roll_number: formData.roll_number.trim().toUpperCase(),
+        registration_number: formData.registration_number.trim(),
+        program: formData.program,
         branch: formData.branch,
-        year: formData.year,
+        batch: formData.batch,
       });
 
       success('Account created successfully! Please sign in.');
       navigate('/login');
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { detail?: string } } };
-      error(axiosErr.response?.data?.detail || 'Registration failed. Email or Roll number may already exist.');
+      error(axiosErr.response?.data?.detail || 'Registration failed. Email or Registration Number may already exist.');
     } finally {
       setIsLoading(false);
     }
@@ -104,26 +122,52 @@ export const RegisterPage: React.FC = () => {
                 onChange={handleChange}
               />
 
-              <Input
-                label="Roll Number / ID"
-                name="roll_number"
-                required
-                placeholder="CS2026_042"
-                value={formData.roll_number}
-                onChange={handleChange}
-              />
+              <div>
+                <Input
+                  label="Registration Number"
+                  name="registration_number"
+                  required
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  placeholder="e.g. 20260042 (digits only)"
+                  value={formData.registration_number}
+                  onChange={handleChange}
+                />
+                <span className="text-[10px] text-ink-muted mt-0.5 block">
+                  Numeric college registration number (digits only)
+                </span>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* Separate Academic Columns: Program, Branch, Batch */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-ink-secondary mb-1.5 uppercase tracking-eyebrow">
-                  Branch / Department
+                  Program
+                </label>
+                <select
+                  name="program"
+                  value={formData.program}
+                  onChange={handleChange}
+                  className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                >
+                  {PROGRAM_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-ink-secondary mb-1.5 uppercase tracking-eyebrow">
+                  Branch
                 </label>
                 <select
                   name="branch"
                   value={formData.branch}
                   onChange={handleChange}
-                  className="w-full rounded-xs border border-hairline bg-surface px-3 py-1.5 text-sm text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                  className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary truncate"
                 >
                   {BRANCH_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>
@@ -135,18 +179,19 @@ export const RegisterPage: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-ink-secondary mb-1.5 uppercase tracking-eyebrow">
-                  Year of Study
+                  Batch (Passing Year)
                 </label>
                 <select
-                  name="year"
-                  value={formData.year}
+                  name="batch"
+                  value={formData.batch}
                   onChange={handleChange}
-                  className="w-full rounded-xs border border-hairline bg-surface px-3 py-1.5 text-sm text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                  className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                 >
-                  <option value={1}>1st Year (Freshman)</option>
-                  <option value={2}>2nd Year (Sophomore)</option>
-                  <option value={3}>3rd Year (Junior)</option>
-                  <option value={4}>4th Year (Senior)</option>
+                  {BATCH_OPTIONS.map((yr) => (
+                    <option key={yr} value={yr}>
+                      {yr}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>

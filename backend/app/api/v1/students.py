@@ -132,8 +132,15 @@ async def update_my_profile(
     current_profile: StudentProfile = Depends(require_student),
     db: AsyncSession = Depends(get_db),
 ):
-    """Update editable student profile fields (name, branch, year, CGPA, GitHub username)."""
+    """Update editable student profile fields (name, program, branch, batch, CGPA, GitHub username)."""
     update_data = payload.model_dump(exclude_unset=True)
+    if "year" in update_data and "batch" not in update_data:
+        y = update_data.pop("year")
+        if y is not None:
+            update_data["batch"] = 2028 - max(0, min(3, y - 1))
+    elif "year" in update_data:
+        update_data.pop("year")
+
     for field, value in update_data.items():
         setattr(current_profile, field, value)
 

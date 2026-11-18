@@ -10,15 +10,16 @@ async def test_student_registration_and_login_flow(client: AsyncClient):
     unique_suffix = uuid.uuid4().hex[:6]
     email = f"student.{unique_suffix}@univ.edu"
     password = "StrongPassword123!"
-    roll_number = f"ROLL-{unique_suffix}"
+    reg_number = f"2026{int(uuid.uuid4().int % 1000000):06d}"
 
     reg_payload = {
         "email": email,
         "password": password,
         "name": "Priya Sharma",
-        "roll_number": roll_number,
+        "registration_number": reg_number,
+        "program": "BTech",
         "branch": "Information Technology",
-        "year": 3,
+        "batch": 2026,
         "cgpa": 8.85,
         "github_username": "priya-dev",
     }
@@ -31,7 +32,10 @@ async def test_student_registration_and_login_flow(client: AsyncClient):
     assert user_data["role"] == "student"
     assert user_data["is_active"] is True
     assert user_data["student_profile"]["name"] == "Priya Sharma"
-    assert user_data["student_profile"]["roll_number"] == roll_number
+    assert user_data["student_profile"]["registration_number"] == reg_number
+    assert user_data["student_profile"]["program"] == "BTech"
+    assert user_data["student_profile"]["branch"] == "Information Technology"
+    assert user_data["student_profile"]["batch"] == 2026
     assert user_data["student_profile"]["is_verified"] is False  # Verification policy
     assert user_data["student_profile"]["composite_score"] == 0.0
 
@@ -56,7 +60,10 @@ async def test_student_registration_and_login_flow(client: AsyncClient):
     )
     assert me_res.status_code == 200
     assert me_res.json()["email"] == email
-    assert me_res.json()["student_profile"]["roll_number"] == roll_number
+    assert me_res.json()["student_profile"]["registration_number"] == reg_number
+    assert me_res.json()["student_profile"]["program"] == "BTech"
+    assert me_res.json()["student_profile"]["branch"] == "Information Technology"
+    assert me_res.json()["student_profile"]["batch"] == 2026
 
     # 4. Refresh token to get fresh access token
     refresh_res = await client.post(
@@ -71,34 +78,56 @@ async def test_student_registration_and_login_flow(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_registration_conflict_on_duplicate_email_and_roll(client: AsyncClient):
-    """Ensure duplicate emails and roll numbers are rejected with 409 Conflict."""
+    """Ensure duplicate emails and registration numbers are rejected with 409 Conflict."""
     suffix = uuid.uuid4().hex[:6]
+    base_reg = f"2026{int(uuid.uuid4().int % 1000000):06d}"
     base_payload = {
         "email": f"dup.{suffix}@univ.edu",
         "password": "Password123!",
         "name": "Anil Verma",
-        "roll_number": f"DUP-{suffix}",
+        "registration_number": base_reg,
+        "program": "BTech",
         "branch": "CSE",
-        "year": 2,
+        "batch": 2026,
     }
 
     # Initial register
     res1 = await client.post("/api/v1/auth/register", json=base_payload)
     assert res1.status_code == 201
 
-    # Attempt duplicate email (different roll)
+    # Attempt duplicate email (different registration number)
     dup_email_payload = dict(base_payload)
-    dup_email_payload["roll_number"] = f"OTHER-{suffix}"
+    dup_email_payload["registration_number"] = f"2027{int(uuid.uuid4().int % 1000000):06d}"
     res2 = await client.post("/api/v1/auth/register", json=dup_email_payload)
     assert res2.status_code == 409
     assert "email" in res2.json()["detail"].lower()
 
-    # Attempt duplicate roll (different email)
-    dup_roll_payload = dict(base_payload)
-    dup_roll_payload["email"] = f"other.{suffix}@univ.edu"
-    res3 = await client.post("/api/v1/auth/register", json=dup_roll_payload)
+    # Attempt duplicate registration number (different email)
+    dup_reg_payload = dict(base_payload)
+    dup_reg_payload["email"] = f"other.{suffix}@univ.edu"
+    res3 = await client.post("/api/v1/auth/register", json=dup_reg_payload)
     assert res3.status_code == 409
-    assert "roll number" in res3.json()["detail"].lower()
+    assert "registration number" in res3.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_registration_rejects_non_numeric_registration_number(client: AsyncClient):
+    """Verify that registration number strictly rejects non-numeric characters."""
+    suffix = uuid.uuid4().hex[:6]
+    bad_payload = {
+        "email": f"badreg.{suffix}@univ.edu",
+        "password": "Password123!",
+        "name": "Invalid Reg Student",
+        "registration_number": "CS2026_XYZ",  # Non-numeric alphanumeric
+        "program": "BTech",
+        "branch": "CSE",
+        "batch": 2028,
+    }
+
+    res = await client.post("/api/v1/auth/register", json=bad_payload)
+    assert res.status_code == 422
+    error_msg = str(res.json()["detail"]).lower()
+    assert "numeric" in error_msg or "digits" in error_msg
 
 
 @pytest.mark.asyncio
@@ -106,6 +135,7 @@ async def test_login_failure_with_wrong_password(client: AsyncClient):
     """Verify login failure with incorrect password returns 401."""
     suffix = uuid.uuid4().hex[:6]
     email = f"user.{suffix}@univ.edu"
+    reg_number = f"2026{int(uuid.uuid4().int % 1000000):06d}"
 
     await client.post(
         "/api/v1/auth/register",
@@ -113,9 +143,10 @@ async def test_login_failure_with_wrong_password(client: AsyncClient):
             "email": email,
             "password": "CorrectPassword1!",
             "name": "Test User",
-            "roll_number": f"ROLL-{suffix}",
+            "registration_number": reg_number,
+            "program": "BTech",
             "branch": "ECE",
-            "year": 1,
+            "batch": 2028,
         },
     )
 

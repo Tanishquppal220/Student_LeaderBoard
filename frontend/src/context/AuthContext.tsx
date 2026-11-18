@@ -8,9 +8,14 @@ export interface RegisterPayload {
   password: string;
   role: 'student' | 'admin';
   name?: string;
-  roll_number?: string;
+  registration_number?: string;
+  program?: string;
   branch?: string;
+  batch?: number;
+  roll_number?: string;
   year?: number;
+  cgpa?: number;
+  github_username?: string;
 }
 
 interface AuthContextType {

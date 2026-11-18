@@ -78,7 +78,7 @@ export const StudentInspectionModal: React.FC<StudentInspectionModalProps> = ({
               <div>
                 <h4 className="text-base font-bold text-ink">{student.name}</h4>
                 <p className="text-xs text-ink-muted mt-0.5">
-                  Roll: <span className="font-mono text-ink-secondary">{student.roll_number}</span> • {student.branch} • Year {student.year} • CGPA: {student.cgpa.toFixed(2)}
+                  Reg No: <span className="font-mono text-ink-secondary font-semibold">{student.registration_number || student.roll_number}</span> • Program: <span className="font-semibold text-ink">{student.program || 'BTech'}</span> • Branch: <span className="font-semibold text-ink">{student.branch}</span> • Batch: <span className="font-semibold text-ink">{student.batch || '2028'}</span> • CGPA: {student.cgpa.toFixed(2)}
                 </p>
                 {student.github_username && (
                   <p className="text-xs text-primary font-mono mt-1">

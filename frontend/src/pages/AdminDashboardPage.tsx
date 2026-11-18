@@ -17,6 +17,8 @@ import { Badge } from '../components/ui/Badge';
 import { useToast } from '../context/ToastContext';
 import { StudentInspectionModal } from '../components/admin/StudentInspectionModal';
 
+const PROGRAM_OPTIONS = ['All Programs', 'BTech', 'MTech', 'BCA', 'MCA', 'BSc', 'MSc'];
+
 const BRANCH_OPTIONS = [
   'All Branches',
   'Computer Science & Engineering (CSE)',
@@ -27,6 +29,8 @@ const BRANCH_OPTIONS = [
   'Civil Engineering (CIVIL)',
 ];
 
+const BATCH_OPTIONS = ['All Batches', '2024', '2025', '2026', '2027', '2028', '2029', '2030'];
+
 export const AdminDashboardPage: React.FC = () => {
   const { success, error } = useToast();
   const [students, setStudents] = useState<StudentProfile[]>([]);
@@ -36,8 +40,9 @@ export const AdminDashboardPage: React.FC = () => {
   const [totalPages, setTotalPages] = useState(1);
 
   const [search, setSearch] = useState('');
+  const [program, setProgram] = useState('All Programs');
   const [branch, setBranch] = useState('All Branches');
-  const [year, setYear] = useState('All');
+  const [batch, setBatch] = useState('All Batches');
   const [verificationStatus, setVerificationStatus] = useState('All');
   const [isLoading, setIsLoading] = useState(false);
 
@@ -55,8 +60,9 @@ export const AdminDashboardPage: React.FC = () => {
       };
 
       if (search.trim()) params.search = search.trim();
+      if (program !== 'All Programs') params.program = program;
       if (branch !== 'All Branches') params.branch = branch;
-      if (year !== 'All') params.year = parseInt(year, 10);
+      if (batch !== 'All Batches') params.batch = parseInt(batch, 10);
       if (verificationStatus === 'Verified') params.is_verified = true;
       if (verificationStatus === 'Pending') params.is_verified = false;
 
@@ -69,7 +75,7 @@ export const AdminDashboardPage: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [page, pageSize, search, branch, year, verificationStatus, error]);
+  }, [page, pageSize, search, program, branch, batch, verificationStatus, error]);
 
   useEffect(() => {
     fetchStudents();
@@ -92,7 +98,8 @@ export const AdminDashboardPage: React.FC = () => {
   };
 
   const handleDelete = async (student: StudentProfile) => {
-    if (!window.confirm(`Are you sure you want to delete ${student.name} (${student.roll_number})? This action cannot be undone.`)) {
+    const regDisplay = student.registration_number || student.roll_number;
+    if (!window.confirm(`Are you sure you want to delete ${student.name} (${regDisplay})? This action cannot be undone.`)) {
       return;
     }
 
@@ -135,7 +142,7 @@ export const AdminDashboardPage: React.FC = () => {
 
         {/* Filters Bar */}
         <div className="mt-6 p-4 rounded-xl border border-hairline bg-surface shadow-level-1">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div>
               <label className="block text-xs font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
                 Search Students
@@ -144,7 +151,7 @@ export const AdminDashboardPage: React.FC = () => {
                 <Search className="h-3.5 w-3.5 text-ink-muted absolute left-3 top-2.5" />
                 <input
                   type="text"
-                  placeholder="Filter name or roll..."
+                  placeholder="Filter name or reg no..."
                   value={search}
                   onChange={(e) => {
                     setSearch(e.target.value);
@@ -157,6 +164,26 @@ export const AdminDashboardPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
+                Program
+              </label>
+              <select
+                value={program}
+                onChange={(e) => {
+                  setProgram(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+              >
+                {PROGRAM_OPTIONS.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
                 Branch
               </label>
               <select
@@ -165,7 +192,7 @@ export const AdminDashboardPage: React.FC = () => {
                   setBranch(e.target.value);
                   setPage(1);
                 }}
-                className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary truncate"
               >
                 {BRANCH_OPTIONS.map((b) => (
                   <option key={b} value={b}>
@@ -177,21 +204,21 @@ export const AdminDashboardPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
-                Year of Study
+                Batch (Passing Year)
               </label>
               <select
-                value={year}
+                value={batch}
                 onChange={(e) => {
-                  setYear(e.target.value);
+                  setBatch(e.target.value);
                   setPage(1);
                 }}
                 className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
               >
-                <option value="All">All Years (1 - 4)</option>
-                <option value="1">1st Year</option>
-                <option value="2">2nd Year</option>
-                <option value="3">3rd Year</option>
-                <option value="4">4th Year</option>
+                {BATCH_OPTIONS.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -221,19 +248,21 @@ export const AdminDashboardPage: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="bg-canvas-soft border-b border-hairline uppercase tracking-eyebrow text-ink-secondary">
                 <tr>
-                  <th className="py-3 px-4 font-semibold">Student Name</th>
-                  <th className="py-3 px-4 font-semibold">Roll Number</th>
-                  <th className="py-3 px-4 font-semibold">Branch & Year</th>
-                  <th className="py-3 px-4 font-semibold text-right">CGPA</th>
-                  <th className="py-3 px-4 font-semibold text-right">Score</th>
-                  <th className="py-3 px-4 font-semibold text-center">Status</th>
-                  <th className="py-3 px-4 font-semibold text-right">Actions</th>
+                  <th className="py-3 px-3.5 font-semibold">Student Name</th>
+                  <th className="py-3 px-3.5 font-semibold">Registration No.</th>
+                  <th className="py-3 px-3.5 font-semibold">Program</th>
+                  <th className="py-3 px-3.5 font-semibold">Branch</th>
+                  <th className="py-3 px-3.5 font-semibold">Batch</th>
+                  <th className="py-3 px-3.5 font-semibold text-right">CGPA</th>
+                  <th className="py-3 px-3.5 font-semibold text-right">Score</th>
+                  <th className="py-3 px-3.5 font-semibold text-center">Status</th>
+                  <th className="py-3 px-3.5 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">
                 {isLoading ? (
                   <tr>
-                    <td colSpan={7} className="py-12 text-center text-ink-muted">
+                    <td colSpan={9} className="py-12 text-center text-ink-muted">
                       <div className="inline-flex items-center space-x-2">
                         <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent"></div>
                         <span>Querying student records...</span>
@@ -242,14 +271,14 @@ export const AdminDashboardPage: React.FC = () => {
                   </tr>
                 ) : students.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-12 text-center text-ink-muted">
+                    <td colSpan={9} className="py-12 text-center text-ink-muted">
                       No students matching the selected criteria.
                     </td>
                   </tr>
                 ) : (
                   students.map((s) => (
                     <tr key={s.id} className="hover:bg-canvas-soft/70 transition-colors">
-                      <td className="py-3 px-4 font-semibold text-ink">
+                      <td className="py-3 px-3.5 font-semibold text-ink">
                         {s.name}
                         {s.github_username && (
                           <span className="block font-mono text-[11px] text-ink-muted font-normal">
@@ -257,19 +286,25 @@ export const AdminDashboardPage: React.FC = () => {
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-4 font-mono text-ink-secondary">
-                        {s.roll_number}
+                      <td className="py-3 px-3.5 font-mono text-ink font-medium">
+                        {s.registration_number || s.roll_number}
                       </td>
-                      <td className="py-3 px-4 text-ink-muted">
-                        {s.branch} • Yr {s.year}
+                      <td className="py-3 px-3.5">
+                        <Badge variant="sky">{s.program || 'BTech'}</Badge>
                       </td>
-                      <td className="py-3 px-4 text-right font-medium text-ink">
+                      <td className="py-3 px-3.5 text-ink-muted font-medium">
+                        {s.branch}
+                      </td>
+                      <td className="py-3 px-3.5">
+                        <Badge variant="purple">{s.batch || 2028}</Badge>
+                      </td>
+                      <td className="py-3 px-3.5 text-right font-medium text-ink">
                         {s.cgpa.toFixed(2)}
                       </td>
-                      <td className="py-3 px-4 text-right font-bold text-primary">
+                      <td className="py-3 px-3.5 text-right font-bold text-primary">
                         {s.composite_score.toFixed(1)}
                       </td>
-                      <td className="py-3 px-4 text-center">
+                      <td className="py-3 px-3.5 text-center">
                         {s.is_verified ? (
                           <Badge variant="green">
                             <CheckCircle className="h-3 w-3 mr-1 inline" />
@@ -282,7 +317,7 @@ export const AdminDashboardPage: React.FC = () => {
                           </Badge>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3 px-3.5 text-right">
                         <div className="flex items-center justify-end space-x-2">
                           <Button
                             variant="utility"

@@ -63,10 +63,18 @@ export const StudentProfilePage: React.FC = () => {
                     </Badge>
                   )}
                 </div>
-                <p className="text-sm text-ink-muted mt-1">
-                  Roll No: <span className="font-mono text-ink-secondary font-medium">{studentProfile.roll_number}</span> •{' '}
-                  {studentProfile.branch} • Year {studentProfile.year}
-                </p>
+                <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-ink-muted">
+                  <span>
+                    Reg. No:{' '}
+                    <span className="font-mono text-ink font-semibold">
+                      {studentProfile.registration_number || studentProfile.roll_number}
+                    </span>
+                  </span>
+                  <span className="text-hairline">•</span>
+                  <Badge variant="sky">{studentProfile.program || 'BTech'}</Badge>
+                  <Badge variant="default">{studentProfile.branch}</Badge>
+                  <Badge variant="purple">Batch {studentProfile.batch || '2028'}</Badge>
+                </div>
               </div>
             </div>
 

@@ -2,7 +2,17 @@ import enum
 import uuid
 from typing import TYPE_CHECKING, List, Optional
 
-from sqlalchemy import Boolean, Enum, Float, ForeignKey, Index, Integer, Numeric, String
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Enum,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -73,7 +83,11 @@ class StudentProfile(TimeStampedModel):
     __tablename__ = "student_profiles"
     __table_args__ = (
         Index("idx_students_composite_score", "composite_score"),
-        Index("idx_students_branch_year", "branch", "year"),
+        Index("idx_students_academic", "program", "branch", "batch"),
+        CheckConstraint(
+            "registration_number ~ '^[0-9]+$'",
+            name="check_registration_number_numeric",
+        ),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -87,21 +101,28 @@ class StudentProfile(TimeStampedModel):
         String(150),
         nullable=False,
     )
-    roll_number: Mapped[str] = mapped_column(
+    registration_number: Mapped[str] = mapped_column(
         String(50),
         unique=True,
         index=True,
         nullable=False,
+    )
+    program: Mapped[str] = mapped_column(
+        String(50),
+        index=True,
+        nullable=False,
+        default="BTech",
     )
     branch: Mapped[str] = mapped_column(
         String(50),
         index=True,
         nullable=False,
     )
-    year: Mapped[int] = mapped_column(
+    batch: Mapped[int] = mapped_column(
         Integer,
         index=True,
         nullable=False,
+        default=2028,
     )
     cgpa: Mapped[float] = mapped_column(
         Numeric(4, 2),
@@ -131,11 +152,29 @@ class StudentProfile(TimeStampedModel):
     )
 
     def __init__(self, **kwargs):
+        kwargs.setdefault("program", "BTech")
+        kwargs.setdefault("batch", 2028)
         kwargs.setdefault("cgpa", 0.00)
         kwargs.setdefault("github_score", 0.0)
         kwargs.setdefault("composite_score", 0.0)
         kwargs.setdefault("is_verified", False)
         super().__init__(**kwargs)
+
+    @property
+    def year(self) -> int:
+        """Estimated academic year of study based on passing batch year."""
+        from datetime import datetime, timezone
+
+        curr_year = datetime.now(timezone.utc).year
+        diff = self.batch - curr_year
+        if diff <= 0:
+            return 4
+        elif diff == 1:
+            return 3
+        elif diff == 2:
+            return 2
+        else:
+            return 1
 
     # Back-reference to User
     user: Mapped["User"] = relationship(

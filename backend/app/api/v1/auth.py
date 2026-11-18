@@ -44,14 +44,16 @@ async def register_student(
             detail="A user with this email address already exists",
         )
 
-    # Check if roll number is already registered
-    roll_check = await db.execute(
-        select(StudentProfile).where(StudentProfile.roll_number == payload.roll_number)
+    # Check if registration number is already registered
+    reg_check = await db.execute(
+        select(StudentProfile).where(
+            StudentProfile.registration_number == payload.registration_number
+        )
     )
-    if roll_check.scalar_one_or_none() is not None:
+    if reg_check.scalar_one_or_none() is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="A student with this roll number already exists",
+            detail="A student with this registration number already exists",
         )
 
     # Create User account
@@ -68,9 +70,10 @@ async def register_student(
     profile = StudentProfile(
         user_id=user.id,
         name=payload.name,
-        roll_number=payload.roll_number,
+        registration_number=payload.registration_number,
+        program=payload.program,
         branch=payload.branch,
-        year=payload.year,
+        batch=payload.batch,
         cgpa=payload.cgpa or 0.0,
         github_username=payload.github_username,
         github_score=0.0,

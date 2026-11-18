@@ -126,23 +126,38 @@ def test_model_validator_date_ranges():
 
 
 def test_user_register_schema_validators():
-    """Verify UserRegister schema validates email and strips fields."""
+    """Verify UserRegister schema validates email, strips fields, and enforces numeric registration number."""
     reg = UserRegister(
         email="  Student.Test@Univ.Edu  ",
         password="Password123!",
         name="  Arjun Patel  ",
-        roll_number="  ROLL-2026  ",
+        registration_number="  20261234  ",
+        program="  BTech  ",
         branch="  CSE  ",
-        year=2,
+        batch=2028,
         cgpa=9.333,
     )
     assert (
         reg.email == "Student.Test@univ.edu"
     )  # EmailStr normalizes domain to lowercase
     assert reg.name == "Arjun Patel"
-    assert reg.roll_number == "ROLL-2026"
+    assert reg.registration_number == "20261234"
+    assert reg.program == "BTech"
     assert reg.branch == "CSE"
+    assert reg.batch == 2028
     assert reg.cgpa == 9.33
+
+    # Rejection of non-numeric registration number
+    with pytest.raises(ValidationError) as exc_info:
+        UserRegister(
+            email="valid@univ.edu",
+            password="Password123!",
+            name="Valid Name",
+            registration_number="ABC-2026",
+            branch="CSE",
+            batch=2028,
+        )
+    assert "numeric digits only" in str(exc_info.value).lower()
 
 
 def test_achievement_schemas_numerical_boundaries():

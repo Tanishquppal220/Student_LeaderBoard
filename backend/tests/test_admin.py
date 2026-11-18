@@ -32,6 +32,7 @@ async def test_admin_endpoints_require_admin_role(client: AsyncClient):
     suffix = uuid.uuid4().hex[:6]
     email = f"student.{suffix}@univ.edu"
     password = "Password123!"
+    reg_num = f"2026{int(uuid.uuid4().int % 1000000):06d}"
 
     await client.post(
         "/api/v1/auth/register",
@@ -39,9 +40,10 @@ async def test_admin_endpoints_require_admin_role(client: AsyncClient):
             "email": email,
             "password": password,
             "name": "Standard Student",
-            "roll_number": f"ROLL-{suffix}",
+            "registration_number": reg_num,
+            "program": "BTech",
             "branch": "CSE",
-            "year": 1,
+            "batch": 2028,
         },
     )
     login_res = await client.post(
@@ -65,6 +67,8 @@ async def test_admin_list_and_filter_students(client: AsyncClient):
     # Register two distinct students
     s1 = uuid.uuid4().hex[:6]
     s2 = uuid.uuid4().hex[:6]
+    reg1 = f"2025{int(uuid.uuid4().int % 1000000):06d}"
+    reg2 = f"2027{int(uuid.uuid4().int % 1000000):06d}"
 
     await client.post(
         "/api/v1/auth/register",
@@ -72,9 +76,10 @@ async def test_admin_list_and_filter_students(client: AsyncClient):
             "email": f"s1.{s1}@univ.edu",
             "password": "Password123!",
             "name": f"Alpha-{s1}",
-            "roll_number": f"ROLL-ALPHA-{s1}",
+            "registration_number": reg1,
+            "program": "BTech",
             "branch": "Mechanical",
-            "year": 2,
+            "batch": 2025,
         },
     )
     await client.post(
@@ -83,9 +88,10 @@ async def test_admin_list_and_filter_students(client: AsyncClient):
             "email": f"s2.{s2}@univ.edu",
             "password": "Password123!",
             "name": f"Beta-{s2}",
-            "roll_number": f"ROLL-BETA-{s2}",
+            "registration_number": reg2,
+            "program": "MTech",
             "branch": "Civil",
-            "year": 4,
+            "batch": 2027,
         },
     )
 
@@ -121,7 +127,31 @@ async def test_admin_list_and_filter_students(client: AsyncClient):
     for student in mech_res.json()["items"]:
         assert student["branch"] == "Mechanical"
 
-    # 3. Search query by name
+    # 2b. Filter by program
+    prog_res = await client.get(
+        "/api/v1/admin/students?program=MTech", headers=admin_headers
+    )
+    assert prog_res.status_code == 200
+    for student in prog_res.json()["items"]:
+        assert student["program"] == "MTech"
+
+    # 2c. Filter by batch
+    batch_res = await client.get(
+        "/api/v1/admin/students?batch=2025", headers=admin_headers
+    )
+    assert batch_res.status_code == 200
+    for student in batch_res.json()["items"]:
+        assert student["batch"] == 2025
+
+    # 3. Search query by registration number
+    search_reg_res = await client.get(
+        f"/api/v1/admin/students?search={reg1}", headers=admin_headers
+    )
+    assert search_reg_res.status_code == 200
+    assert search_reg_res.json()["total"] == 1
+    assert search_reg_res.json()["items"][0]["registration_number"] == reg1
+
+    # 4. Search query by name
     search_res = await client.get(
         f"/api/v1/admin/students?search=Alpha-{s1}", headers=admin_headers
     )
@@ -136,15 +166,17 @@ async def test_admin_verify_and_delete_student_workflow(client: AsyncClient):
     admin_headers = await _create_admin_and_get_auth(client)
 
     suffix = uuid.uuid4().hex[:6]
+    reg_num = f"2026{int(uuid.uuid4().int % 1000000):06d}"
     reg_res = await client.post(
         "/api/v1/auth/register",
         json={
             "email": f"verify.{suffix}@univ.edu",
             "password": "Password123!",
             "name": "Unverified Student",
-            "roll_number": f"ROLL-VERIFY-{suffix}",
+            "registration_number": reg_num,
+            "program": "BTech",
             "branch": "CSE",
-            "year": 3,
+            "batch": 2026,
         },
     )
     profile_id = reg_res.json()["student_profile"]["id"]

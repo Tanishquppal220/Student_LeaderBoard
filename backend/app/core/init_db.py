@@ -24,7 +24,7 @@ DEMO_ADMIN_PASSWORD = "AdminSecretPassword123!"
 
 DEMO_STUDENT_EMAIL = "demo_student@university.edu"
 DEMO_STUDENT_PASSWORD = "SecurePassword123!"
-DEMO_STUDENT_ROLL = "CS2026_DEMO"
+DEMO_STUDENT_REG_NO = "20260001"
 
 
 async def init_db() -> None:
@@ -74,9 +74,10 @@ async def init_db() -> None:
             profile = StudentProfile(
                 user_id=student_user.id,
                 name="Demo Student",
-                roll_number=DEMO_STUDENT_ROLL,
+                registration_number=DEMO_STUDENT_REG_NO,
+                program="BTech",
                 branch="Computer Science & Engineering (CSE)",
-                year=3,
+                batch=2026,
                 cgpa=8.85,
                 github_username="demo-student",
                 github_score=45.0,
