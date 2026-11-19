@@ -201,6 +201,13 @@ make check
 
 ---
 
+## Engineering Handoff & Architecture
+
+For a deep-dive technical guide covering all 6 development sprints, architectural decisions (*why was what used*), component maps (*where to look for things*), and operational playbooks, refer to the:
+👉 **[Engineering Handoff Guide](docs/HANDOFF.md)**
+
+---
+
 ## License
 
 Distributed under the [MIT License](LICENSE).
