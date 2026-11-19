@@ -14,6 +14,7 @@ from app.schemas.achievements import (
     PublicationResponse,
     WorkshopResponse,
 )
+from app.schemas.connected_account import ConnectedAccountResponse
 
 
 class StudentProfileUpdate(BaseModel):
@@ -74,6 +75,8 @@ class StudentProfileDetailResponse(BaseModel):
     cgpa: float
     github_username: Optional[str] = None
     github_score: NonNegativeFloat = 0.0
+    leetcode_username: Optional[str] = None
+    leetcode_score: NonNegativeFloat = 0.0
     composite_score: NonNegativeFloat = 0.0
     is_verified: bool
     created_at: datetime
@@ -107,3 +110,4 @@ class StudentProfileDetailResponse(BaseModel):
     internships: List[InternshipResponse] = Field(default_factory=list)
     workshops: List[WorkshopResponse] = Field(default_factory=list)
     leadership_roles: List[LeadershipRoleResponse] = Field(default_factory=list)
+    connected_accounts: List[ConnectedAccountResponse] = Field(default_factory=list)

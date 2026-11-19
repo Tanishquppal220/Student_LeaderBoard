@@ -9,6 +9,8 @@ import {
   RefreshCw,
   ChevronLeft,
   ChevronRight,
+  Users,
+  Sliders,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
 import type { StudentProfile, PaginatedStudentsResponse } from '../types';
@@ -16,6 +18,7 @@ import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { useToast } from '../context/ToastContext';
 import { StudentInspectionModal } from '../components/admin/StudentInspectionModal';
+import { ScoringFormulaTab } from '../components/admin/ScoringFormulaTab';
 
 const PROGRAM_OPTIONS = ['All Programs', 'BTech', 'MTech', 'BCA', 'MCA', 'BSc', 'MSc'];
 
@@ -33,6 +36,7 @@ const BATCH_OPTIONS = ['All Batches', '2024', '2025', '2026', '2027', '2028', '2
 
 export const AdminDashboardPage: React.FC = () => {
   const { success, error } = useToast();
+  const [activeTab, setActiveTab] = useState<'directory' | 'scoring'>('directory');
   const [students, setStudents] = useState<StudentProfile[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -140,7 +144,39 @@ export const AdminDashboardPage: React.FC = () => {
           </Button>
         </div>
 
-        {/* Filters Bar */}
+        {/* Navigation Tabs */}
+        <div className="flex border-b border-hairline mt-6 space-x-6">
+          <button
+            onClick={() => setActiveTab('directory')}
+            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors cursor-pointer ${
+              activeTab === 'directory'
+                ? 'border-primary text-primary'
+                : 'border-transparent text-ink-muted hover:text-ink'
+            }`}
+          >
+            <Users className="h-4 w-4" />
+            Student Directory
+          </button>
+          <button
+            onClick={() => setActiveTab('scoring')}
+            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors cursor-pointer ${
+              activeTab === 'scoring'
+                ? 'border-primary text-primary'
+                : 'border-transparent text-ink-muted hover:text-ink'
+            }`}
+          >
+            <Sliders className="h-4 w-4" />
+            Scoring Formula
+          </button>
+        </div>
+
+        {activeTab === 'scoring' ? (
+          <div className="mt-6">
+            <ScoringFormulaTab />
+          </div>
+        ) : (
+          <>
+            {/* Filters Bar */}
         <div className="mt-6 p-4 rounded-xl border border-hairline bg-surface shadow-level-1">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div>
@@ -405,8 +441,10 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           </div>
         </div>
+      </>
+    )}
 
-        {/* Student Inspection Modal */}
+    {/* Student Inspection Modal */}
         <StudentInspectionModal
           studentId={selectedStudentId}
           onClose={() => setSelectedStudentId(null)}

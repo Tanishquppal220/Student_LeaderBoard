@@ -12,10 +12,18 @@ import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { ProfileEditModal } from '../components/student/ProfileEditModal';
 import { AchievementSection } from '../components/student/AchievementSection';
+import { ConnectedPlatformsSection } from '../components/student/ConnectedPlatformsSection';
+import { ScoreBreakdownCard } from '../components/student/ScoreBreakdownCard';
 
 export const StudentProfilePage: React.FC = () => {
   const { studentProfile, refreshProfile, isLoading } = useAuth();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [scoreRefreshKey, setScoreRefreshKey] = useState(Date.now());
+
+  const handleScoreUpdated = async () => {
+    await refreshProfile();
+    setScoreRefreshKey(Date.now());
+  };
 
   if (isLoading || !studentProfile) {
     return (
@@ -89,7 +97,7 @@ export const StudentProfilePage: React.FC = () => {
           </div>
 
           {/* Metric Highlights */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-6">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6">
             <div className="p-4 rounded-lg bg-canvas-soft border border-hairline">
               <div className="flex items-center justify-between text-xs font-semibold text-ink-muted uppercase tracking-eyebrow">
                 <span>Cumulative GPA</span>
@@ -133,13 +141,41 @@ export const StudentProfilePage: React.FC = () => {
                 )}
               </div>
             </div>
+
+            <div className="p-4 rounded-lg bg-canvas-soft border border-hairline">
+              <div className="flex items-center justify-between text-xs font-semibold text-ink-muted uppercase tracking-eyebrow">
+                <span>LeetCode Score</span>
+                <span className="font-mono text-[11px] font-bold text-sticker-orange bg-surface px-1.5 py-0.5 rounded border border-hairline">LC</span>
+              </div>
+              <div className="mt-2 flex items-baseline justify-between">
+                <p className="text-2xl font-bold text-ink">
+                  {(studentProfile.leetcode_score || 0).toFixed(1)}
+                </p>
+                {studentProfile.leetcode_username && (
+                  <a
+                    href={`https://leetcode.com/${studentProfile.leetcode_username}/`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs text-primary hover:underline font-mono"
+                  >
+                    @{studentProfile.leetcode_username}
+                  </a>
+                )}
+              </div>
+            </div>
           </div>
         </div>
+
+        {/* Score Breakdown Visualizer */}
+        <ScoreBreakdownCard lastUpdated={scoreRefreshKey} />
+
+        {/* Connected External Coding Platforms */}
+        <ConnectedPlatformsSection onScoreUpdated={handleScoreUpdated} />
 
         {/* 8-Dimension Achievement Portfolio */}
         <AchievementSection
           profile={studentProfile}
-          onRefresh={refreshProfile}
+          onRefresh={handleScoreUpdated}
         />
 
         {/* Profile Edit Modal */}
@@ -147,7 +183,7 @@ export const StudentProfilePage: React.FC = () => {
           isOpen={isEditModalOpen}
           onClose={() => setIsEditModalOpen(false)}
           profile={studentProfile}
-          onUpdated={refreshProfile}
+          onUpdated={handleScoreUpdated}
         />
       </div>
     </div>

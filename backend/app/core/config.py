@@ -60,8 +60,14 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
-    # GitHub Readme Stats Microservice
+    # GitHub Readme Stats & OAuth
     GITHUB_STATS_URL: str = "http://localhost:9000"
+    GITHUB_CLIENT_ID: str = Field(default="", description="GitHub OAuth App Client ID")
+    GITHUB_CLIENT_SECRET: str = Field(default="", description="GitHub OAuth App Client Secret")
+    GITHUB_REDIRECT_URI: str = Field(
+        default="http://localhost:5173/auth/callback/github",
+        description="GitHub OAuth Callback Redirect URI",
+    )
 
     # Directory Paths
     BASE_DIR: Path = root

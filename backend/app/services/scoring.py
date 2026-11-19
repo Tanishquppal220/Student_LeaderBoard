@@ -1,0 +1,336 @@
+import logging
+import math
+import uuid
+from typing import Any, Dict, List, Optional, Tuple
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.models.connected_account import ConnectedAccount, PlatformType
+from app.models.scoring import ScoringWeight
+from app.models.user import StudentProfile
+
+logger = logging.getLogger(__name__)
+
+# Default institutional scoring weights (Sum = 100%)
+DEFAULT_WEIGHTS: Dict[str, float] = {
+    "cgpa": 25.0,
+    "projects": 15.0,
+    "hackathons": 15.0,
+    "certifications": 10.0,
+    "internships": 10.0,
+    "github": 8.0,
+    "leetcode": 7.0,
+    "publications": 5.0,
+    "moocs_workshops": 5.0,
+}
+
+
+class ScoringEngine:
+    """Multi-dimensional scoring engine with anti-gaming diminishing returns curves."""
+
+    @staticmethod
+    def normalize_cgpa(cgpa: float) -> float:
+        """CGPA scale 0.00 - 10.00 mapped linearly to 0.0 - 100.0."""
+        return round(min(100.0, max(0.0, (float(cgpa) / 10.0) * 100.0)), 2)
+
+    @staticmethod
+    def calculate_projects_score(projects: List[Any]) -> float:
+        """Projects saturation score based on repo, live demo, and tech stack depth."""
+        total_pts = 0.0
+        for p in projects:
+            pts = float(p.score) if getattr(p, "score", None) else 15.0
+            if getattr(p, "repo_url", None):
+                pts += 5.0
+            if getattr(p, "demo_url", None):
+                pts += 10.0
+            total_pts += pts
+
+        if total_pts <= 0.0:
+            return 0.0
+        # Saturation K = 60.0
+        score = 100.0 * (1.0 - math.exp(-total_pts / 60.0))
+        return round(min(100.0, max(0.0, score)), 2)
+
+    @staticmethod
+    def calculate_hackathons_score(hackathons: List[Any]) -> float:
+        """Hackathon placements with tiered points and diminishing returns."""
+        total_pts = 0.0
+        for h in hackathons:
+            pos = (getattr(h, "position", "") or "").lower()
+            if "1" in pos or "first" in pos or "winner" in pos:
+                total_pts += 40.0
+            elif "2" in pos or "second" in pos or "runner" in pos:
+                total_pts += 25.0
+            elif "3" in pos or "third" in pos or "finalist" in pos:
+                total_pts += 15.0
+            else:
+                total_pts += 10.0
+
+        if total_pts <= 0.0:
+            return 0.0
+        # Saturation K = 70.0
+        score = 100.0 * (1.0 - math.exp(-total_pts / 70.0))
+        return round(min(100.0, max(0.0, score)), 2)
+
+    @staticmethod
+    def calculate_certifications_score(certs: List[Any]) -> float:
+        """Industry certifications with accreditation weighting."""
+        total_pts = 0.0
+        for c in certs:
+            issuer = (getattr(c, "issuer", "") or "").lower()
+            if any(top in issuer for top in ["aws", "google", "microsoft", "azure", "cisco", "meta", "nvidia"]):
+                total_pts += 25.0
+            else:
+                total_pts += 15.0
+
+        if total_pts <= 0.0:
+            return 0.0
+        # Saturation K = 50.0
+        score = 100.0 * (1.0 - math.exp(-total_pts / 50.0))
+        return round(min(100.0, max(0.0, score)), 2)
+
+    @staticmethod
+    def calculate_internships_score(internships: List[Any]) -> float:
+        """Work experience duration and industry validation."""
+        total_pts = 0.0
+        for i in internships:
+            duration = float(getattr(i, "duration_months", 1) or 1)
+            total_pts += duration * 8.0
+            if getattr(i, "stipend", None) and float(i.stipend) > 0:
+                total_pts += 10.0
+
+        if total_pts <= 0.0:
+            return 0.0
+        # Saturation K = 60.0
+        score = 100.0 * (1.0 - math.exp(-total_pts / 60.0))
+        return round(min(100.0, max(0.0, score)), 2)
+
+    @staticmethod
+    def calculate_publications_score(publications: List[Any]) -> float:
+        """Academic research publications and DOI citations."""
+        total_pts = 0.0
+        for p in publications:
+            pts = 25.0
+            if getattr(p, "doi", None):
+                pts += 10.0
+            total_pts += pts
+
+        if total_pts <= 0.0:
+            return 0.0
+        # Saturation K = 50.0
+        score = 100.0 * (1.0 - math.exp(-total_pts / 50.0))
+        return round(min(100.0, max(0.0, score)), 2)
+
+    @staticmethod
+    def calculate_moocs_workshops_score(
+        moocs: List[Any], workshops: List[Any], roles: List[Any]
+    ) -> float:
+        """Lifelong learning courses, technical workshops, and leadership roles."""
+        total_pts = (len(moocs) * 10.0) + (len(workshops) * 8.0) + (len(roles) * 15.0)
+
+        if total_pts <= 0.0:
+            return 0.0
+        # Saturation K = 45.0
+        score = 100.0 * (1.0 - math.exp(-total_pts / 45.0))
+        return round(min(100.0, max(0.0, score)), 2)
+
+    @classmethod
+    def evaluate_student(
+        cls,
+        profile: StudentProfile,
+        connected_accounts: Optional[List[ConnectedAccount]] = None,
+        weights: Optional[Dict[str, float]] = None,
+    ) -> Tuple[float, Dict[str, Any]]:
+        """
+        Pure evaluation function computing normalized dimension scores and weighted composite score.
+        Returns: (composite_score [0.0 - 100.0], breakdown_dictionary)
+        """
+        w = weights or DEFAULT_WEIGHTS
+
+        # 1. Academic Performance
+        cgpa_norm = cls.normalize_cgpa(profile.cgpa)
+
+        # 2. Portfolio Dimensions
+        projects_norm = cls.calculate_projects_score(profile.projects)
+        hackathons_norm = cls.calculate_hackathons_score(profile.hackathons)
+        certs_norm = cls.calculate_certifications_score(profile.certifications)
+        internships_norm = cls.calculate_internships_score(profile.internships)
+        pubs_norm = cls.calculate_publications_score(profile.publications)
+        moocs_norm = cls.calculate_moocs_workshops_score(
+            profile.mooc_courses, profile.workshops, profile.leadership_roles
+        )
+
+        # 3. Connected Platforms Scores
+        gh_score = 0.0
+        lc_score = 0.0
+
+        accounts = connected_accounts if connected_accounts is not None else getattr(profile, "connected_accounts", [])
+        has_gh_acc = False
+        has_lc_acc = False
+
+        for acc in accounts:
+            if acc.platform == PlatformType.GITHUB:
+                has_gh_acc = True
+                gh_score = max(gh_score, float(acc.score or 0.0))
+            elif acc.platform == PlatformType.LEETCODE:
+                has_lc_acc = True
+                lc_score = max(lc_score, float(acc.score or 0.0))
+
+        if not has_gh_acc and profile.github_username:
+            gh_score = float(profile.github_score or 0.0)
+        if not has_lc_acc and profile.leetcode_username:
+            lc_score = float(profile.leetcode_score or 0.0)
+
+        # 4. Dimension mapping with weights
+        dimensions: Dict[str, Dict[str, Any]] = {
+            "cgpa": {
+                "name": "Academic Performance",
+                "normalized": cgpa_norm,
+                "weight": float(w.get("cgpa", 25.0)),
+            },
+            "projects": {
+                "name": "Technical Projects",
+                "normalized": projects_norm,
+                "weight": float(w.get("projects", 15.0)),
+            },
+            "hackathons": {
+                "name": "Competitive Hackathons",
+                "normalized": hackathons_norm,
+                "weight": float(w.get("hackathons", 15.0)),
+            },
+            "certifications": {
+                "name": "Industry Certifications",
+                "normalized": certs_norm,
+                "weight": float(w.get("certifications", 10.0)),
+            },
+            "internships": {
+                "name": "Internships & Experience",
+                "normalized": internships_norm,
+                "weight": float(w.get("internships", 10.0)),
+            },
+            "github": {
+                "name": "GitHub Engineering",
+                "normalized": round(gh_score, 2),
+                "weight": float(w.get("github", 8.0)),
+            },
+            "leetcode": {
+                "name": "LeetCode Problem Solving",
+                "normalized": round(lc_score, 2),
+                "weight": float(w.get("leetcode", 7.0)),
+            },
+            "publications": {
+                "name": "Academic Publications",
+                "normalized": pubs_norm,
+                "weight": float(w.get("publications", 5.0)),
+            },
+            "moocs_workshops": {
+                "name": "MOOCs, Workshops & Leadership",
+                "normalized": moocs_norm,
+                "weight": float(w.get("moocs_workshops", 5.0)),
+            },
+        }
+
+        # 5. Calculate composite score
+        total_composite = 0.0
+        for key, dim in dimensions.items():
+            pts = round((dim["normalized"] * dim["weight"]) / 100.0, 2)
+            dim["points_earned"] = pts
+            total_composite += pts
+
+        final_composite = round(min(100.0, max(0.0, total_composite)), 2)
+        return final_composite, dimensions
+
+
+async def get_active_scoring_weights(db: AsyncSession) -> Dict[str, float]:
+    """Retrieve active scoring weights from database or return default weights."""
+    stmt = (
+        select(ScoringWeight)
+        .where(ScoringWeight.is_active.is_(True))
+        .order_by(ScoringWeight.version.desc())
+        .limit(1)
+    )
+    result = await db.execute(stmt)
+    sw = result.scalar_one_or_none()
+    if sw and sw.weights:
+        return sw.weights
+    return DEFAULT_WEIGHTS
+
+
+async def recalculate_student_score(
+    student_id: uuid.UUID, db: AsyncSession
+) -> Tuple[float, Dict[str, Any]]:
+    """
+    Recalculate composite score for a student profile, persisting updated score to database.
+    """
+    stmt = (
+        select(StudentProfile)
+        .where(StudentProfile.id == student_id)
+        .options(
+            selectinload(StudentProfile.certifications),
+            selectinload(StudentProfile.mooc_courses),
+            selectinload(StudentProfile.hackathons),
+            selectinload(StudentProfile.projects),
+            selectinload(StudentProfile.publications),
+            selectinload(StudentProfile.internships),
+            selectinload(StudentProfile.workshops),
+            selectinload(StudentProfile.leadership_roles),
+            selectinload(StudentProfile.connected_accounts),
+        )
+    )
+    result = await db.execute(stmt)
+    profile = result.scalar_one_or_none()
+    if not profile:
+        raise ValueError(f"Student profile {student_id} not found")
+
+    weights = await get_active_scoring_weights(db)
+    composite_score, breakdown = ScoringEngine.evaluate_student(
+        profile, profile.connected_accounts, weights
+    )
+
+    profile.composite_score = composite_score
+    profile.github_score = breakdown["github"]["normalized"]
+    profile.leetcode_score = breakdown["leetcode"]["normalized"]
+
+    await db.commit()
+    await db.refresh(profile)
+    return composite_score, breakdown
+
+
+async def recompute_all_student_scores(db: AsyncSession) -> int:
+    """
+    Batch recompute composite scores across all students in the institution.
+    Returns total count of students re-evaluated.
+    """
+    stmt = (
+        select(StudentProfile)
+        .options(
+            selectinload(StudentProfile.certifications),
+            selectinload(StudentProfile.mooc_courses),
+            selectinload(StudentProfile.hackathons),
+            selectinload(StudentProfile.projects),
+            selectinload(StudentProfile.publications),
+            selectinload(StudentProfile.internships),
+            selectinload(StudentProfile.workshops),
+            selectinload(StudentProfile.leadership_roles),
+            selectinload(StudentProfile.connected_accounts),
+        )
+    )
+    result = await db.execute(stmt)
+    students = result.scalars().all()
+
+    weights = await get_active_scoring_weights(db)
+    recalculated_count = 0
+
+    for student in students:
+        score, breakdown = ScoringEngine.evaluate_student(
+            student, student.connected_accounts, weights
+        )
+        student.composite_score = score
+        student.github_score = breakdown["github"]["normalized"]
+        student.leetcode_score = breakdown["leetcode"]["normalized"]
+        recalculated_count += 1
+
+    await db.commit()
+    return recalculated_count

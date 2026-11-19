@@ -15,7 +15,9 @@ from app.models.achievements import (
     Publication,
     Workshop,
 )
+from app.models.scoring import ScoringWeight
 from app.models.user import StudentProfile, User, UserRole
+from app.services.scoring import DEFAULT_WEIGHTS, recalculate_student_score
 
 logger = logging.getLogger(__name__)
 
@@ -155,5 +157,27 @@ async def init_db() -> None:
             if not student_user.is_active:
                 student_user.is_active = True
 
+        # 3. Ensure baseline ScoringWeight exists
+        sw_stmt = select(ScoringWeight).where(ScoringWeight.is_active.is_(True))
+        sw_res = await session.execute(sw_stmt)
+        active_sw = sw_res.scalar_one_or_none()
+        if not active_sw:
+            active_sw = ScoringWeight(
+                version=1,
+                weights=DEFAULT_WEIGHTS,
+                is_active=True,
+                notes="Default baseline scoring formula (Sprint 3)",
+            )
+            session.add(active_sw)
+            logger.info("Baseline scoring formula seeded.")
+
         await session.commit()
+
+        # Recalculate demo student score
+        demo_prof_stmt = select(StudentProfile).where(StudentProfile.registration_number == DEMO_STUDENT_REG_NO)
+        demo_prof_res = await session.execute(demo_prof_stmt)
+        demo_prof = demo_prof_res.scalar_one_or_none()
+        if demo_prof:
+            await recalculate_student_score(demo_prof.id, session)
+
         logger.info("Database seeding completed successfully.")

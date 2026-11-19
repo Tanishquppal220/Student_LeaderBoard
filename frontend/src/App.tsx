@@ -7,6 +7,7 @@ import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { StudentProfilePage } from './pages/StudentProfilePage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
+import { GitHubCallbackPage } from './pages/GitHubCallbackPage';
 import { StudentRoute, AdminRoute } from './components/auth/RouteGuards';
 
 export function App() {
@@ -28,6 +29,16 @@ export function App() {
                   element={
                     <StudentRoute>
                       <StudentProfilePage />
+                    </StudentRoute>
+                  }
+                />
+
+                {/* OAuth Callback */}
+                <Route
+                  path="/auth/callback/github"
+                  element={
+                    <StudentRoute>
+                      <GitHubCallbackPage />
                     </StudentRoute>
                   }
                 />

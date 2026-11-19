@@ -19,10 +19,32 @@ export interface StudentProfileSummary {
   batch: number;
   cgpa: number;
   github_username: string | null;
+  leetcode_username?: string | null;
   composite_score: number;
   is_verified: boolean;
   roll_number?: string;
   year?: number;
+}
+
+export type PlatformType = 'github' | 'leetcode' | 'codeforces' | 'codechef';
+export type SyncStatus = 'synced' | 'syncing' | 'failed' | 'pending';
+
+export interface ConnectedAccount {
+  id: string;
+  student_id: string;
+  platform: PlatformType;
+  username: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  profile_url: string;
+  is_verified: boolean;
+  metrics: Record<string, any>;
+  score: number;
+  sync_status: SyncStatus;
+  last_synced_at: string | null;
+  sync_error: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface StudentProfile {
@@ -36,6 +58,8 @@ export interface StudentProfile {
   cgpa: number;
   github_username: string | null;
   github_score: number;
+  leetcode_username?: string | null;
+  leetcode_score?: number;
   composite_score: number;
   is_verified: boolean;
   created_at: string;
@@ -50,6 +74,7 @@ export interface StudentProfile {
   internships: Internship[];
   workshops: Workshop[];
   leadership_roles: LeadershipRole[];
+  connected_accounts?: ConnectedAccount[];
 }
 
 export interface Certification {
@@ -175,4 +200,24 @@ export interface PaginatedStudentsResponse {
   pages: number;
   skip?: number;
   limit?: number;
+}
+
+export interface ScoringWeight {
+  version: number;
+  weights: Record<string, number>;
+  is_active: boolean;
+  notes: string;
+  created_at: string;
+}
+
+export interface DimensionBreakdown {
+  name: string;
+  normalized: number;
+  weight: number;
+  points_earned: number;
+}
+
+export interface StudentScoreBreakdown {
+  composite_score: number;
+  dimensions: Record<string, DimensionBreakdown>;
 }

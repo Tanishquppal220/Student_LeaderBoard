@@ -11,6 +11,7 @@ from app.api.v1.api import api_router
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.init_db import init_db
+from app.core.redis import close_redis
 from app.models.user import StudentProfile, User
 
 logger = logging.getLogger(__name__)
@@ -25,6 +26,7 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         logger.warning("Could not auto-initialize demo database accounts: %s", exc)
     yield
+    await close_redis()
 
 
 app = FastAPI(

@@ -43,6 +43,7 @@ from app.schemas.student import (
     StudentProfileDetailResponse,
     StudentProfileUpdate,
 )
+from app.services.scoring import recalculate_student_score
 
 router = APIRouter(prefix="/students", tags=["Student Self-Service"])
 
@@ -62,6 +63,7 @@ async def _fetch_full_profile(
             selectinload(StudentProfile.internships),
             selectinload(StudentProfile.workshops),
             selectinload(StudentProfile.leadership_roles),
+            selectinload(StudentProfile.connected_accounts),
         )
         .where(StudentProfile.id == profile_id)
     )
@@ -95,6 +97,7 @@ async def _delete_achievement(
         )
     await db.delete(item)
     await db.commit()
+    await recalculate_student_score(student_id, db)
 
 
 def _clean_achievement_data(payload: BaseModel) -> dict:
@@ -145,6 +148,7 @@ async def update_my_profile(
         setattr(current_profile, field, value)
 
     await db.commit()
+    await recalculate_student_score(current_profile.id, db)
     return await _fetch_full_profile(current_profile.id, db)
 
 
@@ -169,6 +173,7 @@ async def add_certification(
     db.add(cert)
     await db.commit()
     await db.refresh(cert)
+    await recalculate_student_score(current_profile.id, db)
     return cert
 
 
@@ -207,6 +212,7 @@ async def add_mooc_course(
     db.add(course)
     await db.commit()
     await db.refresh(course)
+    await recalculate_student_score(current_profile.id, db)
     return course
 
 
@@ -245,6 +251,7 @@ async def add_hackathon(
     db.add(hack)
     await db.commit()
     await db.refresh(hack)
+    await recalculate_student_score(current_profile.id, db)
     return hack
 
 
@@ -283,6 +290,7 @@ async def add_project(
     db.add(proj)
     await db.commit()
     await db.refresh(proj)
+    await recalculate_student_score(current_profile.id, db)
     return proj
 
 
@@ -321,6 +329,7 @@ async def add_publication(
     db.add(pub)
     await db.commit()
     await db.refresh(pub)
+    await recalculate_student_score(current_profile.id, db)
     return pub
 
 
@@ -359,6 +368,7 @@ async def add_internship(
     db.add(intern)
     await db.commit()
     await db.refresh(intern)
+    await recalculate_student_score(current_profile.id, db)
     return intern
 
 
@@ -397,6 +407,7 @@ async def add_workshop(
     db.add(wk)
     await db.commit()
     await db.refresh(wk)
+    await recalculate_student_score(current_profile.id, db)
     return wk
 
 
@@ -435,6 +446,7 @@ async def add_leadership_role(
     db.add(ldr)
     await db.commit()
     await db.refresh(ldr)
+    await recalculate_student_score(current_profile.id, db)
     return ldr
 
 

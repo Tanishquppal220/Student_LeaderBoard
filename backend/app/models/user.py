@@ -29,6 +29,7 @@ if TYPE_CHECKING:
         Publication,
         Workshop,
     )
+    from app.models.connected_account import ConnectedAccount
 
 
 class UserRole(str, enum.Enum):
@@ -138,6 +139,15 @@ class StudentProfile(TimeStampedModel):
         default=0.0,
         nullable=False,
     )
+    leetcode_username: Mapped[Optional[str]] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+    leetcode_score: Mapped[float] = mapped_column(
+        Float,
+        default=0.0,
+        nullable=False,
+    )
     composite_score: Mapped[float] = mapped_column(
         Float,
         default=0.0,
@@ -227,6 +237,12 @@ class StudentProfile(TimeStampedModel):
     )
     leadership_roles: Mapped[List["LeadershipRole"]] = relationship(
         "LeadershipRole",
+        back_populates="student",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+    connected_accounts: Mapped[List["ConnectedAccount"]] = relationship(
+        "ConnectedAccount",
         back_populates="student",
         cascade="all, delete-orphan",
         lazy="selectin",

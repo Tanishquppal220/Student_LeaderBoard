@@ -80,11 +80,18 @@ export const StudentInspectionModal: React.FC<StudentInspectionModalProps> = ({
                 <p className="text-xs text-ink-muted mt-0.5">
                   Reg No: <span className="font-mono text-ink-secondary font-semibold">{student.registration_number || student.roll_number}</span> • Program: <span className="font-semibold text-ink">{student.program || 'BTech'}</span> • Branch: <span className="font-semibold text-ink">{student.branch}</span> • Batch: <span className="font-semibold text-ink">{student.batch || '2028'}</span> • CGPA: {student.cgpa.toFixed(2)}
                 </p>
-                {student.github_username && (
-                  <p className="text-xs text-primary font-mono mt-1">
-                    GitHub: @{student.github_username}
-                  </p>
-                )}
+                <div className="flex flex-wrap gap-3 mt-1.5 text-xs font-mono">
+                  {student.github_username && (
+                    <span className="text-primary">
+                      GitHub: @{student.github_username} ({student.github_score?.toFixed(1) || 0} pts)
+                    </span>
+                  )}
+                  {student.leetcode_username && (
+                    <span className="text-sticker-orange">
+                      LeetCode: @{student.leetcode_username} ({(student.leetcode_score || 0).toFixed(1)} pts)
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="flex items-center space-x-3">
