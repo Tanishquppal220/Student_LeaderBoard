@@ -22,7 +22,9 @@ class CodeforcesProvider(BasePlatformProvider):
     async def fetch_metrics(
         self, username: str, access_token: Optional[str] = None
     ) -> PlatformMetrics:
-        raise NotImplementedError("Codeforces integration will be activated in an upcoming update.")
+        raise NotImplementedError(
+            "Codeforces integration will be activated in an upcoming update."
+        )
 
 
 class CodeChefProvider(BasePlatformProvider):
@@ -37,7 +39,9 @@ class CodeChefProvider(BasePlatformProvider):
     async def fetch_metrics(
         self, username: str, access_token: Optional[str] = None
     ) -> PlatformMetrics:
-        raise NotImplementedError("CodeChef integration will be activated in an upcoming update.")
+        raise NotImplementedError(
+            "CodeChef integration will be activated in an upcoming update."
+        )
 
 
 # Global Registry mapping platform types to provider instances

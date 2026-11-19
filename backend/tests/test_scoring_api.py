@@ -84,7 +84,9 @@ async def test_admin_update_scoring_weights(client: AsyncClient):
         },
         "notes": "Under 100% total",
     }
-    bad_resp = await client.post("/api/v1/scoring/weights", json=bad_payload, headers=headers)
+    bad_resp = await client.post(
+        "/api/v1/scoring/weights", json=bad_payload, headers=headers
+    )
     assert bad_resp.status_code == 422
 
     # 2. Valid weights summing to 100%
@@ -102,7 +104,9 @@ async def test_admin_update_scoring_weights(client: AsyncClient):
         },
         "notes": "Admin updated formula to 30% CGPA",
     }
-    good_resp = await client.post("/api/v1/scoring/weights", json=valid_payload, headers=headers)
+    good_resp = await client.post(
+        "/api/v1/scoring/weights", json=valid_payload, headers=headers
+    )
     assert good_resp.status_code == 201
     res_data = good_resp.json()
     assert res_data["weights"]["cgpa"] == 30.0
@@ -136,9 +140,7 @@ async def test_github_oauth_unconfigured_graceful_error(
 
 
 @pytest.mark.asyncio
-async def test_leetcode_connect_and_disconnect(
-    client: AsyncClient, monkeypatch
-):
+async def test_leetcode_connect_and_disconnect(client: AsyncClient, monkeypatch):
     headers = await _create_student_auth(client, "lc_stu")
 
     # Mock LeetCode provider fetch_metrics

@@ -97,7 +97,9 @@ async def test_registration_conflict_on_duplicate_email_and_roll(client: AsyncCl
 
     # Attempt duplicate email (different registration number)
     dup_email_payload = dict(base_payload)
-    dup_email_payload["registration_number"] = f"2027{int(uuid.uuid4().int % 1000000):06d}"
+    dup_email_payload["registration_number"] = (
+        f"2027{int(uuid.uuid4().int % 1000000):06d}"
+    )
     res2 = await client.post("/api/v1/auth/register", json=dup_email_payload)
     assert res2.status_code == 409
     assert "email" in res2.json()["detail"].lower()
@@ -111,7 +113,9 @@ async def test_registration_conflict_on_duplicate_email_and_roll(client: AsyncCl
 
 
 @pytest.mark.asyncio
-async def test_registration_rejects_non_numeric_registration_number(client: AsyncClient):
+async def test_registration_rejects_non_numeric_registration_number(
+    client: AsyncClient,
+):
     """Verify that registration number strictly rejects non-numeric characters."""
     suffix = uuid.uuid4().hex[:6]
     bad_payload = {

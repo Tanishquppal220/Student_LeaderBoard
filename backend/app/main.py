@@ -17,8 +17,9 @@ from app.api.v1.websockets import (
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.init_db import init_db
-from app.core.redis import close_redis
+from app.core.redis import close_redis, init_evaluation_stream
 from app.models.user import StudentProfile, User
+from app.workers.evaluation_worker import start_evaluation_worker
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,9 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     """Application lifespan context manager for startup and shutdown routines."""
     listener_task = None
+    worker_task = None
+    worker_stop_event = asyncio.Event()
+
     try:
         await init_db()
         logger.info("Application startup: Demo database accounts ready.")
@@ -39,7 +43,22 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         logger.warning("Could not start Redis Pub/Sub WebSocket listener: %s", exc)
 
+    try:
+        await init_evaluation_stream()
+        worker_task = asyncio.create_task(start_evaluation_worker(worker_stop_event))
+        logger.info("Application startup: Redis Streams AI evaluation worker active.")
+    except Exception as exc:
+        logger.warning("Could not start Redis Streams AI evaluation worker: %s", exc)
+
     yield
+
+    if worker_task:
+        worker_stop_event.set()
+        worker_task.cancel()
+        try:
+            await worker_task
+        except asyncio.CancelledError:
+            pass
 
     if listener_task:
         listener_task.cancel()
@@ -47,6 +66,7 @@ async def lifespan(app: FastAPI):
             await listener_task
         except asyncio.CancelledError:
             pass
+
     await close_redis()
 
 

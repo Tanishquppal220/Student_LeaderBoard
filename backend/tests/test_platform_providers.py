@@ -122,8 +122,12 @@ async def test_leetcode_fetch_metrics_mocked():
     mock_resp.json = lambda: mock_response_data
 
     with patch("httpx.AsyncClient.post", return_value=mock_resp):
-        with patch("app.services.platforms.leetcode.get_cached_json", return_value=None):
-            with patch("app.services.platforms.leetcode.set_cached_json", return_value=True):
+        with patch(
+            "app.services.platforms.leetcode.get_cached_json", return_value=None
+        ):
+            with patch(
+                "app.services.platforms.leetcode.set_cached_json", return_value=True
+            ):
                 metrics = await provider.fetch_metrics("coder123")
 
                 assert metrics.username == "coder123"

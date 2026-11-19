@@ -47,7 +47,9 @@ async def test_get_my_badges_returns_twelve_definitions(client: AsyncClient):
 
     assert data["total_available"] == 12
     assert len(data["all_badges"]) == 12
-    assert data["total_unlocked"] >= 2  # Dean's List and Academic Scholar should be unlocked
+    assert (
+        data["total_unlocked"] >= 2
+    )  # Dean's List and Academic Scholar should be unlocked
 
     badge_ids = [b["id"] for b in data["earned_badges"]]
     assert "deans_list" in badge_ids

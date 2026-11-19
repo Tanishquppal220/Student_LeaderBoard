@@ -4,14 +4,16 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
 from app.core.database import engine
+from app.core.redis import close_redis
 from app.main import app
 
 
 @pytest_asyncio.fixture(autouse=True)
 async def cleanup_database_connections():
-    """Ensure engine connection pool is disposed cleanly between test loops."""
+    """Ensure engine connection pool and redis clients are disposed cleanly between test loops."""
     yield
     await engine.dispose()
+    await close_redis()
 
 
 @pytest_asyncio.fixture

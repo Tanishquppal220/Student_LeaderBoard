@@ -17,7 +17,20 @@ def _check_hackathon_winner(hackathons: list) -> bool:
             if isinstance(pos, int) and pos in (1, 2, 3):
                 return True
             pos_str = str(pos).lower().strip()
-            if any(w in pos_str for w in ("1", "2", "3", "first", "second", "third", "winner", "champion", "runner")):
+            if any(
+                w in pos_str
+                for w in (
+                    "1",
+                    "2",
+                    "3",
+                    "first",
+                    "second",
+                    "third",
+                    "winner",
+                    "champion",
+                    "runner",
+                )
+            ):
                 return True
     return False
 
@@ -38,10 +51,24 @@ async def evaluate_student_badges(
     gh_score = float(profile.github_score or 0.0)
     lc_score = float(profile.leetcode_score or 0.0)
 
-    projects = profile.projects if hasattr(profile, "projects") and profile.projects else []
-    hackathons = profile.hackathons if hasattr(profile, "hackathons") and profile.hackathons else []
-    certs = profile.certifications if hasattr(profile, "certifications") and profile.certifications else []
-    pubs = profile.publications if hasattr(profile, "publications") and profile.publications else []
+    projects = (
+        profile.projects if hasattr(profile, "projects") and profile.projects else []
+    )
+    hackathons = (
+        profile.hackathons
+        if hasattr(profile, "hackathons") and profile.hackathons
+        else []
+    )
+    certs = (
+        profile.certifications
+        if hasattr(profile, "certifications") and profile.certifications
+        else []
+    )
+    pubs = (
+        profile.publications
+        if hasattr(profile, "publications") and profile.publications
+        else []
+    )
 
     all_definitions: List[BadgeDefinition] = []
 
@@ -57,7 +84,9 @@ async def evaluate_student_badges(
             icon="crown",
             criteria="Attain Rank #1 on the overall composite leaderboard",
             is_unlocked=unlocked_r1,
-            progress_percentage=100.0 if unlocked_r1 else (50.0 if rank and rank <= 5 else 10.0),
+            progress_percentage=100.0
+            if unlocked_r1
+            else (50.0 if rank and rank <= 5 else 10.0),
         )
     )
 
@@ -73,7 +102,9 @@ async def evaluate_student_badges(
             icon="trophy",
             criteria="Rank within the Top 3 on any verified leaderboard",
             is_unlocked=unlocked_podium,
-            progress_percentage=100.0 if unlocked_podium else (60.0 if rank and rank <= 10 else 20.0),
+            progress_percentage=100.0
+            if unlocked_podium
+            else (60.0 if rank and rank <= 10 else 20.0),
         )
     )
 
@@ -91,7 +122,9 @@ async def evaluate_student_badges(
             icon="sparkles",
             criteria="Place in the Top 1% of the institutional verified directory",
             is_unlocked=is_top_1,
-            progress_percentage=100.0 if is_top_1 else (75.0 if rank and rank <= 10 else 25.0),
+            progress_percentage=100.0
+            if is_top_1
+            else (75.0 if rank and rank <= 10 else 25.0),
         )
     )
 
@@ -187,7 +220,9 @@ async def evaluate_student_badges(
             icon="award",
             criteria="Place 1st, 2nd, or 3rd in a competitive verified hackathon",
             is_unlocked=is_hack_win,
-            progress_percentage=100.0 if is_hack_win else (50.0 if len(hackathons) > 0 else 0.0),
+            progress_percentage=100.0
+            if is_hack_win
+            else (50.0 if len(hackathons) > 0 else 0.0),
         )
     )
 

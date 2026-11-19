@@ -1,8 +1,9 @@
+import enum
 import uuid
-from datetime import date
-from typing import TYPE_CHECKING, List, Optional
+from datetime import date, datetime
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-from sqlalchemy import JSON, Date, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Date, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -10,6 +11,15 @@ from app.models.base import TimeStampedModel
 
 if TYPE_CHECKING:
     from app.models.user import StudentProfile
+
+
+class VerificationStatus(str, enum.Enum):
+    PENDING = "PENDING"
+    PROCESSING = "PROCESSING"
+    NEEDS_CLARIFICATION = "NEEDS_CLARIFICATION"
+    VERIFIED = "VERIFIED"
+    FLAGGED_FOR_REVIEW = "FLAGGED_FOR_REVIEW"
+    REJECTED = "REJECTED"
 
 
 class Certification(TimeStampedModel):
@@ -29,6 +39,30 @@ class Certification(TimeStampedModel):
     expiry_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     credential_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+
+    # AI Evaluation & Audit Columns
+    verification_status: Mapped[str] = mapped_column(
+        String(30),
+        default=VerificationStatus.PENDING.value,
+        nullable=False,
+        index=True,
+    )
+    score_awarded: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    confidence_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    ai_evaluation: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    verified_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    verified_by: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+
+    # Document Upload Proof
+    document_path: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    document_hash: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True, index=True
+    )
+    document_mime_type: Mapped[Optional[str]] = mapped_column(
+        String(100), nullable=True
+    )
 
     student: Mapped["StudentProfile"] = relationship(
         "StudentProfile",
@@ -80,6 +114,30 @@ class Hackathon(TimeStampedModel):
     )  # e.g., '1st', '2nd', '3rd', 'finalist', 'participant'
     prize_amount: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
+    # AI Evaluation & Audit Columns
+    verification_status: Mapped[str] = mapped_column(
+        String(30),
+        default=VerificationStatus.PENDING.value,
+        nullable=False,
+        index=True,
+    )
+    score_awarded: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    confidence_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    ai_evaluation: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    verified_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    verified_by: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+
+    # Document / Certificate Proof
+    document_path: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    document_hash: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True, index=True
+    )
+    document_mime_type: Mapped[Optional[str]] = mapped_column(
+        String(100), nullable=True
+    )
+
     student: Mapped["StudentProfile"] = relationship(
         "StudentProfile",
         back_populates="hackathons",
@@ -102,6 +160,21 @@ class Project(TimeStampedModel):
     tech_stack: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
     github_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     live_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+
+    # AI Evaluation & Audit Columns
+    verification_status: Mapped[str] = mapped_column(
+        String(30),
+        default=VerificationStatus.PENDING.value,
+        nullable=False,
+        index=True,
+    )
+    score_awarded: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    confidence_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    ai_evaluation: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    verified_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    verified_by: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
 
     student: Mapped["StudentProfile"] = relationship(
         "StudentProfile",
@@ -126,6 +199,21 @@ class Publication(TimeStampedModel):
     doi_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     impact_factor: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
+    # AI Evaluation & Audit Columns
+    verification_status: Mapped[str] = mapped_column(
+        String(30),
+        default=VerificationStatus.PENDING.value,
+        nullable=False,
+        index=True,
+    )
+    score_awarded: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    confidence_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    ai_evaluation: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    verified_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    verified_by: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+
     student: Mapped["StudentProfile"] = relationship(
         "StudentProfile",
         back_populates="publications",
@@ -148,9 +236,64 @@ class Internship(TimeStampedModel):
     duration_months: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     stipend_monthly: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
+    # AI Evaluation & Audit Columns
+    verification_status: Mapped[str] = mapped_column(
+        String(30),
+        default=VerificationStatus.PENDING.value,
+        nullable=False,
+        index=True,
+    )
+    score_awarded: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    confidence_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    ai_evaluation: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    verified_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    verified_by: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+
+    # Document Proof (Offer Letter / Experience Letter)
+    document_path: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    document_hash: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True, index=True
+    )
+    document_mime_type: Mapped[Optional[str]] = mapped_column(
+        String(100), nullable=True
+    )
+
     student: Mapped["StudentProfile"] = relationship(
         "StudentProfile",
         back_populates="internships",
+    )
+
+
+class AchievementClarification(TimeStampedModel):
+    """Stores two-way interrogation dialogues between AI Agent and Student."""
+
+    __tablename__ = "achievement_clarifications"
+
+    achievement_type: Mapped[str] = mapped_column(
+        String(50), nullable=False, index=True
+    )
+    achievement_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("student_profiles.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    sender: Mapped[str] = mapped_column(
+        String(20), nullable=False
+    )  # 'AI_AGENT', 'STUDENT', 'ADMIN'
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    supporting_document_path: Mapped[Optional[str]] = mapped_column(
+        String(1000), nullable=True
+    )
+    supporting_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+
+    student: Mapped["StudentProfile"] = relationship(
+        "StudentProfile", back_populates="clarifications"
     )
 
 

@@ -89,7 +89,9 @@ async def update_scoring_formula(
     and trigger bulk recalculation of all student scores across the college.
     """
     # 1. Determine next version number
-    version_stmt = select(ScoringWeight.version).order_by(ScoringWeight.version.desc()).limit(1)
+    version_stmt = (
+        select(ScoringWeight.version).order_by(ScoringWeight.version.desc()).limit(1)
+    )
     v_res = await db.execute(version_stmt)
     latest_v = v_res.scalar_one_or_none() or 0
     next_v = latest_v + 1

@@ -30,12 +30,19 @@ router = APIRouter(
 async def list_students(
     page: Optional[int] = Query(None, ge=1, description="Page number (1-indexed)"),
     size: Optional[int] = Query(None, ge=1, le=500, description="Items per page"),
-    skip: Optional[int] = Query(None, ge=0, description="Items to skip (0-indexed offset)"),
+    skip: Optional[int] = Query(
+        None, ge=0, description="Items to skip (0-indexed offset)"
+    ),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Max items to return"),
-    program: Optional[str] = Query(None, description="Filter by academic program (e.g. BTech)"),
+    program: Optional[str] = Query(
+        None, description="Filter by academic program (e.g. BTech)"
+    ),
     branch: Optional[str] = Query(None, description="Filter by branch (e.g. CSE)"),
     batch: Optional[int] = Query(
-        None, ge=2000, le=2100, description="Filter by graduation passing year batch (e.g. 2028)"
+        None,
+        ge=2000,
+        le=2100,
+        description="Filter by graduation passing year batch (e.g. 2028)",
     ),
     year: Optional[int] = Query(
         None, ge=1, le=6, description="Filter by academic year (legacy)"

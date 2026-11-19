@@ -111,7 +111,14 @@ async def init_db() -> None:
                 student_id=profile.id,
                 title="Real-Time Student Leaderboard System",
                 description="High-throughput full-stack analytics engine built with FastAPI, Redis, PostgreSQL, and React.",
-                tech_stack=["Python", "FastAPI", "PostgreSQL", "Redis", "TypeScript", "Tailwind CSS"],
+                tech_stack=[
+                    "Python",
+                    "FastAPI",
+                    "PostgreSQL",
+                    "Redis",
+                    "TypeScript",
+                    "Tailwind CSS",
+                ],
                 github_url="https://github.com/demo-student/student-leaderboard",
                 live_url="http://localhost:5173",
             )
@@ -152,7 +159,9 @@ async def init_db() -> None:
                 date=date(2025, 1, 10),
             )
 
-            session.add_all([cert, hackathon, project, internship, pub, role, course, workshop])
+            session.add_all(
+                [cert, hackathon, project, internship, pub, role, course, workshop]
+            )
             logger.info("Demo student seeded with achievements portfolio.")
         else:
             if not student_user.is_active:
@@ -175,7 +184,9 @@ async def init_db() -> None:
         await session.commit()
 
         # Recalculate demo student score
-        demo_prof_stmt = select(StudentProfile).where(StudentProfile.registration_number == DEMO_STUDENT_REG_NO)
+        demo_prof_stmt = select(StudentProfile).where(
+            StudentProfile.registration_number == DEMO_STUDENT_REG_NO
+        )
         demo_prof_res = await session.execute(demo_prof_stmt)
         demo_prof = demo_prof_res.scalar_one_or_none()
         if demo_prof:

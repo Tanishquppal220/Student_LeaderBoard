@@ -71,3 +71,7 @@ redisdata/
 # OS specific
 .DS_Store
 Thumbs.db
+
+# Storage / User Uploads
+backend/uploads/
+uploads/

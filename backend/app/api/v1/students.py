@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import require_student
 from app.core.database import get_db
+from app.core.redis import enqueue_evaluation_job
 from app.models.achievements import (
     Certification,
     Hackathon,
@@ -173,6 +174,13 @@ async def add_certification(
     db.add(cert)
     await db.commit()
     await db.refresh(cert)
+    await enqueue_evaluation_job(
+        {
+            "achievement_type": "certification",
+            "achievement_id": str(cert.id),
+            "student_id": str(current_profile.id),
+        }
+    )
     await recalculate_student_score(current_profile.id, db)
     return cert
 
@@ -251,6 +259,13 @@ async def add_hackathon(
     db.add(hack)
     await db.commit()
     await db.refresh(hack)
+    await enqueue_evaluation_job(
+        {
+            "achievement_type": "hackathon",
+            "achievement_id": str(hack.id),
+            "student_id": str(current_profile.id),
+        }
+    )
     await recalculate_student_score(current_profile.id, db)
     return hack
 
@@ -290,6 +305,13 @@ async def add_project(
     db.add(proj)
     await db.commit()
     await db.refresh(proj)
+    await enqueue_evaluation_job(
+        {
+            "achievement_type": "project",
+            "achievement_id": str(proj.id),
+            "student_id": str(current_profile.id),
+        }
+    )
     await recalculate_student_score(current_profile.id, db)
     return proj
 
@@ -329,6 +351,13 @@ async def add_publication(
     db.add(pub)
     await db.commit()
     await db.refresh(pub)
+    await enqueue_evaluation_job(
+        {
+            "achievement_type": "publication",
+            "achievement_id": str(pub.id),
+            "student_id": str(current_profile.id),
+        }
+    )
     await recalculate_student_score(current_profile.id, db)
     return pub
 
@@ -368,6 +397,13 @@ async def add_internship(
     db.add(intern)
     await db.commit()
     await db.refresh(intern)
+    await enqueue_evaluation_job(
+        {
+            "achievement_type": "internship",
+            "achievement_id": str(intern.id),
+            "student_id": str(current_profile.id),
+        }
+    )
     await recalculate_student_score(current_profile.id, db)
     return intern
 

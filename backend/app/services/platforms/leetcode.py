@@ -58,7 +58,11 @@ class LeetCodeProvider(BasePlatformProvider):
         hard_solved = float(stats.get("hard_solved", 0))
         contest_rating = float(stats.get("contest_rating") or 0.0)
 
-        rating_bonus = max(0.0, (contest_rating - 1200.0) * 0.1) if contest_rating > 1200.0 else 0.0
+        rating_bonus = (
+            max(0.0, (contest_rating - 1200.0) * 0.1)
+            if contest_rating > 1200.0
+            else 0.0
+        )
 
         raw_points = (
             (easy_solved * 1.0)
@@ -94,12 +98,17 @@ class LeetCodeProvider(BasePlatformProvider):
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.post(
                 LEETCODE_GRAPHQL_URL,
-                json={"query": LEETCODE_QUERY, "variables": {"username": clean_username}},
+                json={
+                    "query": LEETCODE_QUERY,
+                    "variables": {"username": clean_username},
+                },
                 headers=headers,
             )
 
             if resp.status_code != 200:
-                raise ValueError(f"LeetCode API query failed with status {resp.status_code}")
+                raise ValueError(
+                    f"LeetCode API query failed with status {resp.status_code}"
+                )
 
             data = resp.json()
             matched_user = data.get("data", {}).get("matchedUser")
@@ -137,7 +146,9 @@ class LeetCodeProvider(BasePlatformProvider):
 
             # Extract Contest Ranking
             contest = data.get("data", {}).get("userContestRanking") or {}
-            contest_rating = round(contest.get("rating"), 1) if contest.get("rating") else None
+            contest_rating = (
+                round(contest.get("rating"), 1) if contest.get("rating") else None
+            )
             global_ranking = contest.get("globalRanking")
             top_percentage = contest.get("topPercentage")
 

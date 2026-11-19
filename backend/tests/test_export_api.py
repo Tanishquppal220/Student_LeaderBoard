@@ -22,7 +22,11 @@ async def test_export_students_csv_stream(client: AsyncClient):
     assert "attachment; filename=" in res.headers["content-disposition"]
 
     content = res.text
-    lines = content.strip().split("\r\n") if "\r\n" in content else content.strip().split("\n")
+    lines = (
+        content.strip().split("\r\n")
+        if "\r\n" in content
+        else content.strip().split("\n")
+    )
     header_line = lines[0]
 
     assert "Rank" in header_line

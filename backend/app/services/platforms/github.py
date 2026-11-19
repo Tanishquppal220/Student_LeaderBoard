@@ -66,7 +66,9 @@ class GitHubOAuthHelper:
 
             data = resp.json()
             if "error" in data:
-                raise ValueError(f"GitHub OAuth error: {data.get('error_description', data['error'])}")
+                raise ValueError(
+                    f"GitHub OAuth error: {data.get('error_description', data['error'])}"
+                )
 
             token = data.get("access_token")
             if not token:
@@ -108,7 +110,10 @@ class GitHubProvider(BasePlatformProvider):
         self, username: Optional[str] = None, access_token: Optional[str] = None
     ) -> PlatformMetrics:
         """Fetch GitHub metrics via authenticated token or public user handle with Redis caching."""
-        headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "StudentLeaderboard/1.0"}
+        headers = {
+            "Accept": "application/vnd.github.v3+json",
+            "User-Agent": "StudentLeaderboard/1.0",
+        }
         if access_token:
             headers["Authorization"] = f"Bearer {access_token}"
 
@@ -120,7 +125,11 @@ class GitHubProvider(BasePlatformProvider):
 
         async with httpx.AsyncClient(timeout=10.0) as client:
             # 1. Fetch user profile
-            user_url = "https://api.github.com/user" if (access_token and not username) else f"https://api.github.com/users/{username}"
+            user_url = (
+                "https://api.github.com/user"
+                if (access_token and not username)
+                else f"https://api.github.com/users/{username}"
+            )
             user_resp = await client.get(user_url, headers=headers)
 
             if user_resp.status_code == 404:
@@ -134,13 +143,17 @@ class GitHubProvider(BasePlatformProvider):
                     if cached:
                         return PlatformMetrics(**cached)
                 logger.warning("GitHub rate limit reached while querying %s", username)
-                raise ValueError("GitHub API rate limit exceeded. Please connect via OAuth for 5,000 req/hr quota.")
+                raise ValueError(
+                    "GitHub API rate limit exceeded. Please connect via OAuth for 5,000 req/hr quota."
+                )
 
             user_data = user_resp.json()
             resolved_username = user_data.get("login", username or "")
             display_name = user_data.get("name")
             avatar_url = user_data.get("avatar_url")
-            profile_url = user_data.get("html_url", f"https://github.com/{resolved_username}")
+            profile_url = user_data.get(
+                "html_url", f"https://github.com/{resolved_username}"
+            )
             public_repos = user_data.get("public_repos", 0)
             followers = user_data.get("followers", 0)
 
@@ -167,7 +180,9 @@ class GitHubProvider(BasePlatformProvider):
                 if pr_resp.status_code == 200:
                     merged_prs = pr_resp.json().get("total_count", 0)
             except Exception as e:
-                logger.warning("Could not fetch merged PRs for %s: %s", resolved_username, e)
+                logger.warning(
+                    "Could not fetch merged PRs for %s: %s", resolved_username, e
+                )
 
             stats = {
                 "public_repos": public_repos,
@@ -190,5 +205,9 @@ class GitHubProvider(BasePlatformProvider):
             )
 
             # Cache in Redis (24-hour TTL)
-            await set_cached_json(f"platform:github:{resolved_username.lower()}", result.model_dump(), ttl_seconds=86400)
+            await set_cached_json(
+                f"platform:github:{resolved_username.lower()}",
+                result.model_dump(),
+                ttl_seconds=86400,
+            )
             return result

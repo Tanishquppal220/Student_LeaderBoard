@@ -51,9 +51,7 @@ def _calculate_dimension_score(
     return round(float(profile.composite_score or 0.0), 2)
 
 
-def _compute_badges(
-    profile: StudentProfile, rank: Optional[int] = None
-) -> List[str]:
+def _compute_badges(profile: StudentProfile, rank: Optional[int] = None) -> List[str]:
     """Compute highlight badges for a student."""
     badges: List[str] = []
     if rank == 1:
@@ -127,10 +125,18 @@ async def get_leaderboard(
     dimension: LeaderboardDimension = Query(
         LeaderboardDimension.OVERALL, description="Leaderboard evaluation dimension"
     ),
-    program: Optional[str] = Query(None, description="Filter by academic program (e.g. BTech)"),
-    branch: Optional[str] = Query(None, description="Filter by department branch (e.g. CSE)"),
-    batch: Optional[int] = Query(None, description="Filter by graduation year batch (e.g. 2028)"),
-    search: Optional[str] = Query(None, description="Search by name or registration number"),
+    program: Optional[str] = Query(
+        None, description="Filter by academic program (e.g. BTech)"
+    ),
+    branch: Optional[str] = Query(
+        None, description="Filter by department branch (e.g. CSE)"
+    ),
+    batch: Optional[int] = Query(
+        None, description="Filter by graduation year batch (e.g. 2028)"
+    ),
+    search: Optional[str] = Query(
+        None, description="Search by name or registration number"
+    ),
     page: int = Query(1, ge=1, description="Page number (1-indexed)"),
     size: int = Query(20, ge=1, le=100, description="Items per page"),
     db: AsyncSession = Depends(get_db),
@@ -142,7 +148,9 @@ async def get_leaderboard(
     query = select(StudentProfile).where(StudentProfile.is_verified.is_(True))
 
     if program:
-        query = query.where(func.lower(StudentProfile.program) == program.lower().strip())
+        query = query.where(
+            func.lower(StudentProfile.program) == program.lower().strip()
+        )
     if branch:
         query = query.where(func.lower(StudentProfile.branch) == branch.lower().strip())
     if batch:
@@ -172,7 +180,9 @@ async def get_leaderboard(
             selectinload(StudentProfile.certifications),
             selectinload(StudentProfile.publications),
         )
-        .order_by(order_clause, StudentProfile.created_at.asc(), StudentProfile.id.asc())
+        .order_by(
+            order_clause, StudentProfile.created_at.asc(), StudentProfile.id.asc()
+        )
         .offset(offset)
         .limit(size)
     )
@@ -215,7 +225,9 @@ async def get_podium(
     query = select(StudentProfile).where(StudentProfile.is_verified.is_(True))
 
     if program:
-        query = query.where(func.lower(StudentProfile.program) == program.lower().strip())
+        query = query.where(
+            func.lower(StudentProfile.program) == program.lower().strip()
+        )
     if branch:
         query = query.where(func.lower(StudentProfile.branch) == branch.lower().strip())
     if batch:
@@ -229,7 +241,9 @@ async def get_podium(
             selectinload(StudentProfile.certifications),
             selectinload(StudentProfile.publications),
         )
-        .order_by(order_clause, StudentProfile.created_at.asc(), StudentProfile.id.asc())
+        .order_by(
+            order_clause, StudentProfile.created_at.asc(), StudentProfile.id.asc()
+        )
         .limit(3)
     )
 
@@ -314,7 +328,9 @@ async def get_my_rank(
             )
             next_score = (await db.execute(next_student_stmt)).scalar()
             if next_score is not None:
-                points_to_next = round(float(next_score) - float(current_profile.composite_score), 2)
+                points_to_next = round(
+                    float(next_score) - float(current_profile.composite_score), 2
+                )
 
     return MyRankResponse(
         overall_rank=overall_rank,
@@ -369,7 +385,11 @@ async def get_public_student_showcase(
         )
 
     # If student is unverified, only admin or the student themselves can inspect it
-    if not student.is_verified and current_user.role != UserRole.ADMIN and current_user.id != student.user_id:
+    if (
+        not student.is_verified
+        and current_user.role != UserRole.ADMIN
+        and current_user.id != student.user_id
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This student profile is pending verification and is not yet public.",

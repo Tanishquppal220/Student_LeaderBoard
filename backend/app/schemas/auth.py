@@ -88,7 +88,9 @@ class UserRegister(BaseModel):
         if not val_str:
             raise ValueError("Registration Number cannot be empty or whitespace only")
         if not val_str.isdigit():
-            raise ValueError("Registration Number must contain numeric digits only (0-9)")
+            raise ValueError(
+                "Registration Number must contain numeric digits only (0-9)"
+            )
         return val_str
 
     @field_validator("github_username", mode="before")

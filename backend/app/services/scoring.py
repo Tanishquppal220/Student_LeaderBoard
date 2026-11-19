@@ -86,7 +86,18 @@ class ScoringEngine:
         total_pts = 0.0
         for c in certs:
             issuer = (getattr(c, "issuer", "") or "").lower()
-            if any(top in issuer for top in ["aws", "google", "microsoft", "azure", "cisco", "meta", "nvidia"]):
+            if any(
+                top in issuer
+                for top in [
+                    "aws",
+                    "google",
+                    "microsoft",
+                    "azure",
+                    "cisco",
+                    "meta",
+                    "nvidia",
+                ]
+            ):
                 total_pts += 25.0
             else:
                 total_pts += 15.0
@@ -172,7 +183,11 @@ class ScoringEngine:
         gh_score = 0.0
         lc_score = 0.0
 
-        accounts = connected_accounts if connected_accounts is not None else getattr(profile, "connected_accounts", [])
+        accounts = (
+            connected_accounts
+            if connected_accounts is not None
+            else getattr(profile, "connected_accounts", [])
+        )
         has_gh_acc = False
         has_lc_acc = False
 
@@ -397,19 +412,16 @@ async def recompute_all_student_scores(db: AsyncSession) -> int:
     Batch recompute composite scores across all students in the institution.
     Returns total count of students re-evaluated.
     """
-    stmt = (
-        select(StudentProfile)
-        .options(
-            selectinload(StudentProfile.certifications),
-            selectinload(StudentProfile.mooc_courses),
-            selectinload(StudentProfile.hackathons),
-            selectinload(StudentProfile.projects),
-            selectinload(StudentProfile.publications),
-            selectinload(StudentProfile.internships),
-            selectinload(StudentProfile.workshops),
-            selectinload(StudentProfile.leadership_roles),
-            selectinload(StudentProfile.connected_accounts),
-        )
+    stmt = select(StudentProfile).options(
+        selectinload(StudentProfile.certifications),
+        selectinload(StudentProfile.mooc_courses),
+        selectinload(StudentProfile.hackathons),
+        selectinload(StudentProfile.projects),
+        selectinload(StudentProfile.publications),
+        selectinload(StudentProfile.internships),
+        selectinload(StudentProfile.workshops),
+        selectinload(StudentProfile.leadership_roles),
+        selectinload(StudentProfile.connected_accounts),
     )
     result = await db.execute(stmt)
     students = result.scalars().all()

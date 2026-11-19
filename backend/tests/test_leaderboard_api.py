@@ -59,9 +59,31 @@ async def _create_test_student(
 async def test_get_leaderboard_public_endpoint(client: AsyncClient):
     """Verify GET /api/v1/leaderboard returns ranked verified students."""
     # Seed 2 verified students and 1 unverified student
-    p1 = await _create_test_student("Alice Verified", f"2028{int(uuid.uuid4().int % 100000):05d}", "BTech", "CSE", 2028, 9.5)
-    p2 = await _create_test_student("Bob Verified", f"2028{int(uuid.uuid4().int % 100000):05d}", "BTech", "CSE", 2028, 7.5)
-    p_unverified = await _create_test_student("Charlie Ghost", f"2028{int(uuid.uuid4().int % 100000):05d}", "BTech", "CSE", 2028, 9.9, is_verified=False)
+    p1 = await _create_test_student(
+        "Alice Verified",
+        f"2028{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        "CSE",
+        2028,
+        9.5,
+    )
+    p2 = await _create_test_student(
+        "Bob Verified",
+        f"2028{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        "CSE",
+        2028,
+        7.5,
+    )
+    p_unverified = await _create_test_student(
+        "Charlie Ghost",
+        f"2028{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        "CSE",
+        2028,
+        9.9,
+        is_verified=False,
+    )
 
     resp = await client.get("/api/v1/leaderboard?dimension=overall&batch=2028&size=50")
     assert resp.status_code == 200
@@ -132,14 +154,23 @@ async def test_leaderboard_podium_endpoint(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_get_my_rank_authenticated_student(client: AsyncClient):
     """Verify GET /api/v1/leaderboard/rank/me returns student standing."""
-    student_profile = await _create_test_student("Self Rank Student", f"2026{int(uuid.uuid4().int % 100000):05d}", "BTech", "IT", 2026, 9.1)
+    student_profile = await _create_test_student(
+        "Self Rank Student",
+        f"2026{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        "IT",
+        2026,
+        9.1,
+    )
 
     token = create_access_token(
         data={"sub": str(student_profile.user_id), "role": "student"}
     )
     headers = {"Authorization": f"Bearer {token}"}
 
-    resp = await client.get("/api/v1/leaderboard/rank/me?dimension=overall", headers=headers)
+    resp = await client.get(
+        "/api/v1/leaderboard/rank/me?dimension=overall", headers=headers
+    )
     assert resp.status_code == 200
     data = resp.json()
 
@@ -154,14 +185,30 @@ async def test_get_my_rank_authenticated_student(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_public_student_showcase_requires_auth(client: AsyncClient):
     """Verify GET /api/v1/leaderboard/students/{id}/public requires login."""
-    target_student = await _create_test_student("Showcase Target", f"2025{int(uuid.uuid4().int % 100000):05d}", "BTech", "CSE", 2025, 8.4)
+    target_student = await _create_test_student(
+        "Showcase Target",
+        f"2025{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        "CSE",
+        2025,
+        8.4,
+    )
 
     # 1. Unauthenticated request should be rejected with 401
-    unauth_resp = await client.get(f"/api/v1/leaderboard/students/{target_student.id}/public")
+    unauth_resp = await client.get(
+        f"/api/v1/leaderboard/students/{target_student.id}/public"
+    )
     assert unauth_resp.status_code == 401
 
     # 2. Authenticated student should be able to view verified showcase
-    viewer_student = await _create_test_student("Viewer Student", f"2025{int(uuid.uuid4().int % 100000):05d}", "BTech", "CSE", 2025, 7.8)
+    viewer_student = await _create_test_student(
+        "Viewer Student",
+        f"2025{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        "CSE",
+        2025,
+        7.8,
+    )
     viewer_token = create_access_token(
         data={"sub": str(viewer_student.user_id), "role": "student"}
     )

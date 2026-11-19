@@ -18,9 +18,9 @@ async def get_analytics_overview(db: AsyncSession) -> AnalyticsOverviewResponse:
     """Compute high-level university leaderboard KPIs."""
     stmt = select(
         func.count(StudentProfile.id).label("total"),
-        func.count(
-            case((StudentProfile.is_verified.is_(True), 1), else_=None)
-        ).label("verified"),
+        func.count(case((StudentProfile.is_verified.is_(True), 1), else_=None)).label(
+            "verified"
+        ),
         func.avg(
             case(
                 (StudentProfile.is_verified.is_(True), StudentProfile.composite_score),
@@ -134,9 +134,9 @@ async def get_score_distribution(
     """Compute student count and percentage across 5 score brackets."""
     stmt = select(
         func.count(StudentProfile.id).label("total"),
-        func.count(
-            case((StudentProfile.composite_score < 40.0, 1), else_=None)
-        ).label("b_under_40"),
+        func.count(case((StudentProfile.composite_score < 40.0, 1), else_=None)).label(
+            "b_under_40"
+        ),
         func.count(
             case(
                 (
@@ -167,9 +167,9 @@ async def get_score_distribution(
                 else_=None,
             )
         ).label("b_75_89"),
-        func.count(
-            case((StudentProfile.composite_score >= 90.0, 1), else_=None)
-        ).label("b_90_100"),
+        func.count(case((StudentProfile.composite_score >= 90.0, 1), else_=None)).label(
+            "b_90_100"
+        ),
     ).where(StudentProfile.is_verified.is_(True))
 
     res = await db.execute(stmt)

@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from datetime import datetime, timezone
@@ -17,6 +18,18 @@ _redis_client: Optional[Redis] = None
 async def get_redis() -> Redis:
     """Retrieve or initialize the global async Redis client."""
     global _redis_client
+    try:
+        current_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        current_loop = None
+
+    if _redis_client is not None:
+        pool_loop = getattr(_redis_client.connection_pool, "_loop", None)
+        if pool_loop is not None and (
+            pool_loop.is_closed() or (current_loop and pool_loop is not current_loop)
+        ):
+            _redis_client = None
+
     if _redis_client is None:
         _redis_client = aioredis.from_url(
             settings.REDIS_URL,
@@ -31,11 +44,15 @@ async def close_redis() -> None:
     """Close the global Redis client connection pool."""
     global _redis_client
     if _redis_client is not None:
-        if hasattr(_redis_client, "aclose"):
-            await _redis_client.aclose()
-        else:
-            await _redis_client.close()
-        _redis_client = None
+        try:
+            if hasattr(_redis_client, "aclose"):
+                await _redis_client.aclose()
+            else:
+                await _redis_client.close()
+        except Exception:
+            pass
+        finally:
+            _redis_client = None
 
 
 async def get_cached_json(key: str) -> Optional[Dict[str, Any]]:
@@ -50,7 +67,9 @@ async def get_cached_json(key: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-async def set_cached_json(key: str, data: Dict[str, Any], ttl_seconds: int = 43200) -> bool:
+async def set_cached_json(
+    key: str, data: Dict[str, Any], ttl_seconds: int = 43200
+) -> bool:
     """Serialize and store JSON data into Redis with TTL (default 12 hours)."""
     try:
         client = await get_redis()
@@ -66,9 +85,7 @@ LEADERBOARD_DIMENSIONS = ("overall", "coding", "academics", "innovation")
 LEADERBOARD_EVENTS_CHANNEL = "leaderboard:events"
 
 
-async def publish_leaderboard_event(
-    event_type: str, payload: Dict[str, Any]
-) -> bool:
+async def publish_leaderboard_event(event_type: str, payload: Dict[str, Any]) -> bool:
     """
     Publish an event message to the leaderboard Redis Pub/Sub channel.
     """
@@ -189,9 +206,7 @@ async def zget_top_students(
         )
         return [(str(m), float(s)) for m, s in results]
     except Exception as e:
-        logger.warning(
-            "Redis zrevrange failed for dim %s: %s", dimension, e
-        )
+        logger.warning("Redis zrevrange failed for dim %s: %s", dimension, e)
         return []
 
 
@@ -215,4 +230,139 @@ async def zclear_leaderboard(dimension: str) -> bool:
         return True
     except Exception as e:
         logger.warning("Redis zclear failed for dim %s: %s", dimension, e)
+        return False
+
+
+# =========================================================================
+# Redis Streams Queue Functions for Asynchronous Evaluation
+# =========================================================================
+
+
+async def init_evaluation_stream(
+    stream_key: Optional[str] = None, group_name: Optional[str] = None
+) -> bool:
+    """Ensure Redis Stream and consumer group exist for background evaluation workers."""
+    stream = stream_key or settings.EVALUATION_STREAM_KEY
+    group = group_name or settings.EVALUATION_CONSUMER_GROUP
+    try:
+        client = await get_redis()
+        # Create group; mkstream=True creates the stream key if it doesn't exist
+        await client.xgroup_create(
+            stream,
+            group,
+            id="0",
+            mkstream=True,
+        )
+        logger.info(
+            "Created Redis Stream consumer group '%s' on '%s'",
+            group,
+            stream,
+        )
+        return True
+    except Exception as exc:
+        if "BUSYGROUP" in str(exc):
+            # Consumer group already exists - perfectly normal on restarts
+            logger.debug("Redis Stream consumer group '%s' already exists", group)
+            return True
+        logger.warning("Failed to initialize Redis Stream consumer group: %s", exc)
+        return False
+
+
+async def enqueue_evaluation_job(
+    job_payload: Dict[str, Any], stream_key: Optional[str] = None
+) -> str:
+    """
+    Publish an evaluation task to the Redis Stream queue in <15ms.
+    Returns the generated Redis message ID.
+    """
+    stream = stream_key or settings.EVALUATION_STREAM_KEY
+    try:
+        client = await get_redis()
+        event_data = {
+            "enqueued_at": datetime.now(timezone.utc).isoformat(),
+            **job_payload,
+        }
+        msg_id = await client.xadd(
+            stream,
+            {"payload": json.dumps(event_data)},
+        )
+        logger.info(
+            "Enqueued evaluation job %s for %s (%s)",
+            msg_id,
+            job_payload.get("achievement_type"),
+            job_payload.get("achievement_id"),
+        )
+        return str(msg_id)
+    except Exception as exc:
+        logger.warning("Failed to enqueue evaluation job: %s", exc)
+        return ""
+
+
+async def read_evaluation_stream_batch(
+    consumer_name: str,
+    count: int = 5,
+    block_ms: int = 2000,
+    stream_key: Optional[str] = None,
+    group_name: Optional[str] = None,
+) -> List[Tuple[str, Dict[str, Any]]]:
+    """
+    Read up to `count` new messages from the stream under the consumer group.
+    Returns a list of (message_id, job_data_dict) tuples.
+    """
+    stream = stream_key or settings.EVALUATION_STREAM_KEY
+    group = group_name or settings.EVALUATION_CONSUMER_GROUP
+    try:
+        client = await get_redis()
+        entries = await client.xreadgroup(
+            groupname=group,
+            consumername=consumer_name,
+            streams={stream: ">"},
+            count=count,
+            block=block_ms,
+        )
+        jobs: List[Tuple[str, Dict[str, Any]]] = []
+        if entries:
+            for _stream_name, messages in entries:
+                for msg_id, data in messages:
+                    try:
+                        raw_payload = data.get("payload", "{}")
+                        job_dict = (
+                            json.loads(raw_payload)
+                            if isinstance(raw_payload, str)
+                            else raw_payload
+                        )
+                        jobs.append((str(msg_id), job_dict))
+                    except Exception as parse_err:
+                        logger.warning(
+                            "Failed to parse evaluation payload %s: %s",
+                            msg_id,
+                            parse_err,
+                        )
+        return jobs
+    except Exception as exc:
+        logger.debug("xreadgroup read note: %s", exc)
+        return []
+
+
+async def ack_evaluation_job(
+    msg_id: str,
+    stream_key: Optional[str] = None,
+    group_name: Optional[str] = None,
+) -> bool:
+    """Acknowledge a completed evaluation job in the consumer group."""
+    stream = stream_key or settings.EVALUATION_STREAM_KEY
+    group = group_name or settings.EVALUATION_CONSUMER_GROUP
+    try:
+        client = await get_redis()
+        res = await client.xack(
+            stream,
+            group,
+            msg_id,
+        )
+        return bool(res)
+    except Exception as exc:
+        logger.warning("Failed to XACK job %s: %s", msg_id, exc)
+        return False
+    except Exception as exc:
+        logger.warning("Failed to XACK job %s: %s", msg_id, exc)
         return False

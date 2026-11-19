@@ -52,7 +52,9 @@ class ConnectionManager:
             try:
                 await ws.send_json(message)
             except Exception as e:
-                logger.debug("Failed to send message to client, marking for removal: %s", e)
+                logger.debug(
+                    "Failed to send message to client, marking for removal: %s", e
+                )
                 dead_connections.append(ws)
 
         if dead_connections:
@@ -70,14 +72,19 @@ async def redis_pubsub_listener(manager: ConnectionManager) -> None:
     Background subscriber task that listens for events on Redis Pub/Sub
     and broadcasts them to all connected WebSocket clients.
     """
-    logger.info("Starting Redis Pub/Sub listener on channel: %s", LEADERBOARD_EVENTS_CHANNEL)
+    logger.info(
+        "Starting Redis Pub/Sub listener on channel: %s", LEADERBOARD_EVENTS_CHANNEL
+    )
     while True:
         pubsub = None
         try:
             client = await get_redis()
             pubsub = client.pubsub()
             await pubsub.subscribe(LEADERBOARD_EVENTS_CHANNEL)
-            logger.info("Successfully subscribed to Redis channel: %s", LEADERBOARD_EVENTS_CHANNEL)
+            logger.info(
+                "Successfully subscribed to Redis channel: %s",
+                LEADERBOARD_EVENTS_CHANNEL,
+            )
 
             async for message in pubsub.listen():
                 if message is None:
@@ -90,7 +97,9 @@ async def redis_pubsub_listener(manager: ConnectionManager) -> None:
                             event_data = json.loads(raw_data)
                             await manager.broadcast(event_data)
                         except json.JSONDecodeError:
-                            logger.warning("Invalid JSON in Redis message: %s", raw_data)
+                            logger.warning(
+                                "Invalid JSON in Redis message: %s", raw_data
+                            )
                     elif isinstance(raw_data, dict):
                         await manager.broadcast(raw_data)
         except asyncio.CancelledError:

@@ -28,7 +28,9 @@ def upgrade() -> None:
     )
     op.add_column(
         "student_profiles",
-        sa.Column("program", sa.String(length=50), server_default="BTech", nullable=True),
+        sa.Column(
+            "program", sa.String(length=50), server_default="BTech", nullable=True
+        ),
     )
     op.add_column(
         "student_profiles",

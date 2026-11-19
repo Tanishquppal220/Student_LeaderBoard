@@ -63,11 +63,42 @@ class Settings(BaseSettings):
     # GitHub Readme Stats & OAuth
     GITHUB_STATS_URL: str = "http://localhost:9000"
     GITHUB_CLIENT_ID: str = Field(default="", description="GitHub OAuth App Client ID")
-    GITHUB_CLIENT_SECRET: str = Field(default="", description="GitHub OAuth App Client Secret")
+    GITHUB_CLIENT_SECRET: str = Field(
+        default="", description="GitHub OAuth App Client Secret"
+    )
     GITHUB_REDIRECT_URI: str = Field(
         default="http://localhost:5173/auth/callback/github",
         description="GitHub OAuth Callback Redirect URI",
     )
+
+    # AWS Bedrock AI Evaluation Engine
+    AWS_ACCESS_KEY_ID: str = Field(default="", description="AWS Access Key ID")
+    AWS_SECRET_ACCESS_KEY: str = Field(default="", description="AWS Secret Access Key")
+    AWS_REGION: str = Field(default="us-east-1", description="AWS Bedrock Region")
+    BEDROCK_REPO_MODEL_ID: str = Field(
+        default="us.anthropic.claude-haiku-4-5-20251001-v1:0",
+        description="Bedrock model for GitHub code & project complexity evaluation",
+    )
+    BEDROCK_DOC_MODEL_ID: str = Field(
+        default="us.anthropic.claude-sonnet-4-20250514-v1:0",
+        description="Bedrock model for multimodal document & certificate OCR",
+    )
+
+    # Document Upload & Storage Settings
+    UPLOAD_DIR: Path = REPO_ROOT / "backend" / "uploads"
+    MAX_UPLOAD_SIZE_BYTES: int = 10 * 1024 * 1024  # 10MB
+    ALLOWED_UPLOAD_MIME_TYPES: List[str] = [
+        "application/pdf",
+        "image/png",
+        "image/jpeg",
+        "image/jpg",
+    ]
+
+    # Queue & Worker Settings
+    EVALUATION_STREAM_KEY: str = "stream:evaluations"
+    EVALUATION_CONSUMER_GROUP: str = "evaluators_group"
+    WORKER_CONCURRENCY: int = 3
+    AI_AUTO_APPROVE_THRESHOLD: float = 0.85
 
     # Directory Paths
     BASE_DIR: Path = root

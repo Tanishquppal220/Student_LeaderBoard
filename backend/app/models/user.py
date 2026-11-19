@@ -20,6 +20,7 @@ from app.models.base import TimeStampedModel
 
 if TYPE_CHECKING:
     from app.models.achievements import (
+        AchievementClarification,
         Certification,
         Hackathon,
         Internship,
@@ -243,6 +244,12 @@ class StudentProfile(TimeStampedModel):
     )
     connected_accounts: Mapped[List["ConnectedAccount"]] = relationship(
         "ConnectedAccount",
+        back_populates="student",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+    clarifications: Mapped[List["AchievementClarification"]] = relationship(
+        "AchievementClarification",
         back_populates="student",
         cascade="all, delete-orphan",
         lazy="selectin",

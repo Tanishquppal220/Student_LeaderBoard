@@ -22,12 +22,19 @@ def test_projects_saturation_diminishing_returns():
     assert 0.0 < score_1 < 30.0
 
     # 5 high-quality projects with demos & repos
-    projects = [MagicMock(score=20.0, repo_url="https://github.com", demo_url="https://demo.com") for _ in range(5)]
+    projects = [
+        MagicMock(
+            score=20.0, repo_url="https://github.com", demo_url="https://demo.com"
+        )
+        for _ in range(5)
+    ]
     score_5 = ScoringEngine.calculate_projects_score(projects)
     assert score_5 > score_1
 
     # 100 spam projects cannot break 100 cap
-    spam_projects = [MagicMock(score=10.0, repo_url=None, demo_url=None) for _ in range(100)]
+    spam_projects = [
+        MagicMock(score=10.0, repo_url=None, demo_url=None) for _ in range(100)
+    ]
     score_spam = ScoringEngine.calculate_projects_score(spam_projects)
     assert score_spam <= 100.0
 
@@ -47,7 +54,11 @@ def test_hackathons_placement_weighting():
 def test_evaluate_student_composite_score():
     profile = MagicMock(spec=StudentProfile)
     profile.cgpa = 8.00
-    profile.projects = [MagicMock(score=20.0, repo_url="https://github.com/repo", demo_url="https://demo.app")]
+    profile.projects = [
+        MagicMock(
+            score=20.0, repo_url="https://github.com/repo", demo_url="https://demo.app"
+        )
+    ]
     profile.hackathons = [MagicMock(position="1st Place")]
     profile.certifications = [MagicMock(issuer="AWS")]
     profile.internships = [MagicMock(duration_months=3, stipend=25000)]

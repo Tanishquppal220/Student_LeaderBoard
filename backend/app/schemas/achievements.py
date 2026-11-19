@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime
 from datetime import date as py_date
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import (
     BaseModel,
@@ -44,6 +44,9 @@ class CertificationCreate(BaseAchievementSchema):
     expiry_date: Optional[date] = None
     credential_url: Optional[HttpUrl] = None
     score: Optional[NonNegativeFloat] = None
+    document_path: Optional[str] = None
+    document_hash: Optional[str] = None
+    document_mime_type: Optional[str] = None
 
     @field_validator("title", "issuer", mode="before")
     @classmethod
@@ -75,6 +78,15 @@ class CertificationResponse(BaseAchievementSchema):
     expiry_date: Optional[date] = None
     credential_url: Optional[str] = None
     score: Optional[float] = None
+    verification_status: str = "PENDING"
+    score_awarded: Optional[float] = None
+    confidence_score: Optional[float] = None
+    ai_evaluation: Optional[Dict[str, Any]] = None
+    verified_at: Optional[datetime] = None
+    verified_by: Optional[str] = None
+    document_path: Optional[str] = None
+    document_hash: Optional[str] = None
+    document_mime_type: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -127,6 +139,9 @@ class HackathonCreate(BaseAchievementSchema):
         description="e.g. 1st, 2nd, 3rd, finalist, participant",
     )
     prize_amount: Optional[NonNegativeFloat] = None
+    document_path: Optional[str] = None
+    document_hash: Optional[str] = None
+    document_mime_type: Optional[str] = None
 
     @field_validator("name", "organizer", "position", mode="before")
     @classmethod
@@ -146,6 +161,15 @@ class HackathonResponse(BaseAchievementSchema):
     year: int
     position: str
     prize_amount: Optional[float] = None
+    verification_status: str = "PENDING"
+    score_awarded: Optional[float] = None
+    confidence_score: Optional[float] = None
+    ai_evaluation: Optional[Dict[str, Any]] = None
+    verified_at: Optional[datetime] = None
+    verified_by: Optional[str] = None
+    document_path: Optional[str] = None
+    document_hash: Optional[str] = None
+    document_mime_type: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -192,6 +216,12 @@ class ProjectResponse(BaseAchievementSchema):
     tech_stack: List[str]
     github_url: Optional[str] = None
     live_url: Optional[str] = None
+    verification_status: str = "PENDING"
+    score_awarded: Optional[float] = None
+    confidence_score: Optional[float] = None
+    ai_evaluation: Optional[Dict[str, Any]] = None
+    verified_at: Optional[datetime] = None
+    verified_by: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -227,6 +257,12 @@ class PublicationResponse(BaseAchievementSchema):
     year: int
     doi_url: Optional[str] = None
     impact_factor: Optional[float] = None
+    verification_status: str = "PENDING"
+    score_awarded: Optional[float] = None
+    confidence_score: Optional[float] = None
+    ai_evaluation: Optional[Dict[str, Any]] = None
+    verified_at: Optional[datetime] = None
+    verified_by: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -239,6 +275,9 @@ class InternshipCreate(BaseAchievementSchema):
         le=36, description="Duration in months (1 to 36)"
     )
     stipend_monthly: Optional[NonNegativeFloat] = None
+    document_path: Optional[str] = None
+    document_hash: Optional[str] = None
+    document_mime_type: Optional[str] = None
 
     @field_validator("company", "role", mode="before")
     @classmethod
@@ -257,6 +296,15 @@ class InternshipResponse(BaseAchievementSchema):
     role: str
     duration_months: int
     stipend_monthly: Optional[float] = None
+    verification_status: str = "PENDING"
+    score_awarded: Optional[float] = None
+    confidence_score: Optional[float] = None
+    ai_evaluation: Optional[Dict[str, Any]] = None
+    verified_at: Optional[datetime] = None
+    verified_by: Optional[str] = None
+    document_path: Optional[str] = None
+    document_hash: Optional[str] = None
+    document_mime_type: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -326,3 +374,41 @@ class LeadershipRoleResponse(BaseAchievementSchema):
     description: Optional[str] = None
     created_at: datetime
     updated_at: datetime
+
+
+# --- Document Upload & Clarification Schemas ---
+class DocumentUploadResponse(BaseModel):
+    document_path: str
+    document_hash: str
+    mime_type: str
+    file_name: str
+    size_bytes: int
+
+
+class AchievementClarificationCreate(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    supporting_document_path: Optional[str] = None
+    supporting_url: Optional[str] = None
+
+
+class AchievementClarificationResponse(BaseModel):
+    id: uuid.UUID
+    achievement_type: str
+    achievement_id: uuid.UUID
+    student_id: uuid.UUID
+    sender: str
+    message: str
+    supporting_document_path: Optional[str] = None
+    supporting_url: Optional[str] = None
+    created_at: datetime
+
+
+class ScorecardBreakdown(BaseModel):
+    tier: int
+    tier_label: str
+    score_awarded: float
+    confidence: float
+    fraud_flag: bool
+    justification: str
+    dimensions: Dict[str, float] = Field(default_factory=dict)
+    actionable_tips: List[str] = Field(default_factory=list)
