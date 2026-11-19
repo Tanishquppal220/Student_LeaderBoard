@@ -201,10 +201,10 @@ make check
 
 ---
 
-## Engineering Handoff & Architecture
+## Institutional Documentation & Architecture Guides
 
-For a deep-dive technical guide covering all 6 development sprints, architectural decisions (*why was what used*), component maps (*where to look for things*), and operational playbooks, refer to the:
-👉 **[Engineering Handoff Guide](docs/HANDOFF.md)**
+* 🎯 **[Core Need & Proposed Solution](docs/CORE_NEED_AND_SOLUTION.md)**: Institutional whitepaper on the failure of CGPA-only evaluation, anti-gaming logarithmic saturation math, and stakeholder value for students, placement cells, and university deans.
+* 🏛️ **[Engineering Handoff Guide](docs/HANDOFF.md)**: Deep-dive technical guide covering all 6 development sprints, architectural decisions (*why was what used*), component maps (*where to look for things*), and operational playbooks.
 
 ---
 

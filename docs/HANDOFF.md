@@ -2,6 +2,9 @@
 
 This document is the master engineering handoff covering all **6 development sprints** of the Student Leaderboard System. It is designed for new developers, maintainers, and system architects. Rather than burying you in raw line-by-line code, it provides a comprehensive guide to **why** each technology and architecture was chosen, and **where** to find every component across the codebase.
 
+> [!NOTE]
+> For the institutional problem statement, systemic failures of CGPA-only evaluation, anti-gaming mathematical justification, and stakeholder impact analysis, read the **[Core Need & Proposed Solution Whitepaper](CORE_NEED_AND_SOLUTION.md)**.
+
 ---
 
 ## 📑 Table of Contents
