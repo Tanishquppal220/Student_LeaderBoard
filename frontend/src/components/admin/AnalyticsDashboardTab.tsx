@@ -99,7 +99,7 @@ export const AnalyticsDashboardTab: React.FC = () => {
             <TrendingUp className="h-4 w-4 text-emerald-500" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-black text-emerald-600 dark:text-emerald-400">
+            <span className="font-mono text-2xl font-black text-emerald-600">
               {overview.average_composite_score.toFixed(1)}
             </span>
             <span className="text-xs text-ink-muted">pts</span>
@@ -119,7 +119,7 @@ export const AnalyticsDashboardTab: React.FC = () => {
             <Trophy className="h-4 w-4 text-amber-500" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-black text-amber-600 dark:text-amber-400">
+            <span className="font-mono text-2xl font-black text-amber-600">
               {overview.top_composite_score.toFixed(1)}
             </span>
             <span className="text-xs text-ink-muted">pts (#1 in College)</span>
@@ -138,7 +138,7 @@ export const AnalyticsDashboardTab: React.FC = () => {
             <GitBranch className="h-4 w-4 text-indigo-500" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-black text-indigo-600 dark:text-indigo-400">
+            <span className="font-mono text-2xl font-black text-indigo-600">
               {overview.total_github_connected + overview.total_leetcode_connected}
             </span>
             <span className="text-xs text-ink-muted">Accounts</span>
@@ -237,7 +237,7 @@ export const AnalyticsDashboardTab: React.FC = () => {
 
                 <div className="w-full bg-canvas-soft rounded-full h-2 overflow-hidden border border-hairline">
                   <div
-                    className="bg-emerald-500 dark:bg-emerald-400 h-full rounded-full transition-all duration-500"
+                    className="bg-emerald-500 h-full rounded-full transition-all duration-500"
                     style={{ width: `${d.percentage}%` }}
                   />
                 </div>

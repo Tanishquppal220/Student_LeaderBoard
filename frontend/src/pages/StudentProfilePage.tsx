@@ -195,7 +195,7 @@ export const StudentProfilePage: React.FC = () => {
         {/* Badges & University Honors Gallery */}
         <div className="mt-8 rounded-xl border border-hairline bg-surface p-6 shadow-level-1">
           <div className="flex items-center gap-2.5 mb-5 pb-3 border-b border-hairline">
-            <div className="p-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+            <div className="p-2 rounded-xl bg-amber-500/10 text-amber-600 border border-amber-500/20">
               <Award className="h-5 w-5" />
             </div>
             <div>

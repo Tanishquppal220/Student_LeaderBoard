@@ -303,32 +303,38 @@ export const LeaderboardPage: React.FC = () => {
           {/* Status Controls */}
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
             {/* Live Sync Status Indicator */}
-            {connectionStatus === 'connected' ? (
+            {isLiveEnabled && connectionStatus === 'connected' ? (
               <div
                 title="Connected to real-time event stream"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 dark:bg-emerald-950/40 dark:text-emerald-400 text-xs font-semibold shadow-2xs"
+                className="inline-flex items-center gap-2 h-8 px-3 rounded-full bg-surface border border-hairline shadow-level-1 text-xs"
               >
                 <span className="relative flex h-2 w-2">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
                 </span>
-                <span>Live Sync</span>
+                <span className="font-medium text-ink">Live Sync</span>
               </div>
-            ) : connectionStatus === 'connecting' ? (
+            ) : isLiveEnabled && connectionStatus === 'connecting' ? (
               <div
                 title="Reconnecting to real-time event stream..."
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200/60 dark:bg-amber-950/40 dark:text-amber-400 text-xs font-semibold shadow-2xs"
+                className="inline-flex items-center gap-2 h-8 px-3 rounded-full bg-surface border border-hairline shadow-level-1 text-xs"
               >
                 <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse"></span>
-                <span>Connecting...</span>
+                <span className="font-medium text-ink">Connecting...</span>
               </div>
             ) : (
               <div
-                title="Real-time live sync disconnected"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface text-ink-muted border border-hairline text-xs font-medium shadow-2xs"
+                title={
+                  !isLiveEnabled
+                    ? 'Live updates paused'
+                    : 'Real-time live sync disconnected'
+                }
+                className="inline-flex items-center gap-2 h-8 px-3 rounded-full bg-surface border border-hairline shadow-level-1 text-xs"
               >
-                <span className="h-2 w-2 rounded-full bg-ink-muted"></span>
-                <span>Offline</span>
+                <span className="h-2 w-2 rounded-full bg-ink-faint"></span>
+                <span className="font-medium text-ink-muted">
+                  {!isLiveEnabled ? 'Stream Paused' : 'Offline'}
+                </span>
               </div>
             )}
 
@@ -336,22 +342,28 @@ export const LeaderboardPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setIsLiveEnabled(!isLiveEnabled)}
-              title={isLiveEnabled ? 'Pause live updates' : 'Resume live updates'}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+              title={
                 isLiveEnabled
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
-                  : 'border-hairline bg-surface text-ink-muted hover:text-ink'
-              }`}
+                  ? 'Click to pause live updates'
+                  : 'Click to resume live updates'
+              }
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-surface border border-hairline shadow-level-1 text-xs font-medium transition-all hover:bg-canvas-soft hover:border-ink-faint/30 cursor-pointer"
             >
               <Zap
-                className={`h-3 w-3 ${isLiveEnabled ? 'fill-emerald-500 text-emerald-500' : ''}`}
+                className={`h-3.5 w-3.5 transition-colors ${
+                  isLiveEnabled ? 'fill-emerald-500 text-emerald-600' : 'text-ink-faint'
+                }`}
               />
-              <span>{isLiveEnabled ? 'Live On' : 'Paused'}</span>
+              <span
+                className={isLiveEnabled ? 'font-semibold text-ink' : 'text-ink-muted'}
+              >
+                {isLiveEnabled ? 'Live On' : 'Paused'}
+              </span>
             </button>
 
             {/* College Total Verified Count */}
             {leaderboardData && (
-              <div className="flex items-center space-x-2 px-3 py-1.5 rounded-full bg-surface border border-hairline shadow-level-1 text-xs">
+              <div className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-surface border border-hairline shadow-level-1 text-xs">
                 <Users className="h-3.5 w-3.5 text-primary" />
                 <span className="font-semibold text-ink">{leaderboardData.total}</span>
                 <span className="text-ink-muted">Verified</span>

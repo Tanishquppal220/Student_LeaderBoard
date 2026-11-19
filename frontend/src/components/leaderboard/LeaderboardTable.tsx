@@ -84,7 +84,7 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
                     onClick={() => onSelectStudent(student)}
                     className={`cursor-pointer transition-all duration-300 ${
                       isRecentlyUpdated
-                        ? 'bg-emerald-50/60 dark:bg-emerald-950/30 ring-1 ring-inset ring-emerald-400'
+                        ? 'bg-emerald-50/80 ring-1 ring-inset ring-emerald-400'
                         : isCurrent
                           ? 'bg-primary/5 hover:bg-primary/10 border-l-4 border-l-primary'
                           : 'hover:bg-canvas-soft/80'

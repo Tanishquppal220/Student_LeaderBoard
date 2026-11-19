@@ -123,7 +123,7 @@ export const PlacementExportModal: React.FC<PlacementExportModalProps> = ({
         </div>
 
         {errorMessage && (
-          <div className="rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 p-3 text-xs text-rose-700 dark:text-rose-300">
+          <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">
             {errorMessage}
           </div>
         )}

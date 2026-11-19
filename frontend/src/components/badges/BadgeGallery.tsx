@@ -41,31 +41,27 @@ const TIER_STYLES: Record<
   { badgeClass: string; borderClass: string; bgClass: string; label: string }
 > = {
   platinum: {
-    badgeClass:
-      'bg-purple-100 text-purple-900 dark:bg-purple-950/60 dark:text-purple-300 border-purple-300/80',
-    borderClass: 'border-purple-200/90 dark:border-purple-800/60',
-    bgClass: 'bg-purple-50/40 dark:bg-purple-950/20',
+    badgeClass: 'bg-purple-100 text-purple-900 border-purple-300/80',
+    borderClass: 'border-purple-200/90',
+    bgClass: 'bg-purple-50/40',
     label: 'Platinum',
   },
   gold: {
-    badgeClass:
-      'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300 border-amber-300/80',
-    borderClass: 'border-amber-200/90 dark:border-amber-800/60',
-    bgClass: 'bg-amber-50/40 dark:bg-amber-950/20',
+    badgeClass: 'bg-amber-100 text-amber-900 border-amber-300/80',
+    borderClass: 'border-amber-200/90',
+    bgClass: 'bg-amber-50/40',
     label: 'Gold',
   },
   silver: {
-    badgeClass:
-      'bg-slate-100 text-slate-800 dark:bg-slate-900 dark:text-slate-300 border-slate-300',
-    borderClass: 'border-slate-200 dark:border-slate-800',
-    bgClass: 'bg-slate-50/50 dark:bg-slate-950/30',
+    badgeClass: 'bg-slate-100 text-slate-800 border-slate-300',
+    borderClass: 'border-slate-200',
+    bgClass: 'bg-slate-50/50',
     label: 'Silver',
   },
   bronze: {
-    badgeClass:
-      'bg-orange-100 text-orange-900 dark:bg-orange-950/60 dark:text-orange-300 border-orange-300',
-    borderClass: 'border-orange-200 dark:border-orange-800/60',
-    bgClass: 'bg-orange-50/40 dark:bg-orange-950/20',
+    badgeClass: 'bg-orange-100 text-orange-900 border-orange-300',
+    borderClass: 'border-orange-200',
+    bgClass: 'bg-orange-50/40',
     label: 'Bronze',
   },
 };
@@ -213,7 +209,7 @@ export const BadgeGallery: React.FC<BadgeGalleryProps> = ({ badges, isLoading })
                       {badge.criteria}
                     </span>
                     {badge.is_unlocked ? (
-                      <span className="inline-flex items-center gap-0.5 font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                      <span className="inline-flex items-center gap-0.5 font-bold text-emerald-600 shrink-0">
                         <CheckCircle className="h-3 w-3" /> Unlocked
                       </span>
                     ) : (

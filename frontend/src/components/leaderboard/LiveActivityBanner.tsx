@@ -42,14 +42,14 @@ export const LiveActivityBanner: React.FC<LiveActivityBannerProps> = ({
           desc: (
             <span>
               <strong>{currentEvent.student_name}</strong> surged to{' '}
-              <span className="font-semibold text-amber-600 dark:text-amber-400">
+              <span className="font-semibold text-amber-600">
                 Rank #{currentEvent.podium_rank || currentEvent.new_rank}
               </span>{' '}
               with {currentEvent.new_score} pts!
             </span>
           ),
-          border: 'border-amber-200 dark:border-amber-800/60',
-          bg: 'bg-amber-50/90 dark:bg-amber-950/40 text-amber-950 dark:text-amber-200',
+          border: 'border-amber-200',
+          bg: 'bg-amber-50/90 text-amber-950',
         };
       case 'SCORE_UPDATED':
         return {
@@ -58,7 +58,7 @@ export const LiveActivityBanner: React.FC<LiveActivityBannerProps> = ({
           desc: (
             <span>
               <strong>{currentEvent.student_name}</strong> updated their score to{' '}
-              <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+              <span className="font-semibold text-emerald-600">
                 {currentEvent.new_score} pts
               </span>
               {currentEvent.rank_delta && currentEvent.rank_delta > 0
@@ -68,8 +68,8 @@ export const LiveActivityBanner: React.FC<LiveActivityBannerProps> = ({
                   : ''}
             </span>
           ),
-          border: 'border-emerald-200 dark:border-emerald-800/60',
-          bg: 'bg-emerald-50/90 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-200',
+          border: 'border-emerald-200',
+          bg: 'bg-emerald-50/90 text-emerald-950',
         };
       case 'FORMULA_UPDATED':
         return {
@@ -81,8 +81,8 @@ export const LiveActivityBanner: React.FC<LiveActivityBannerProps> = ({
               student ranks recalculated.
             </span>
           ),
-          border: 'border-blue-200 dark:border-blue-800/60',
-          bg: 'bg-blue-50/90 dark:bg-blue-950/40 text-blue-950 dark:text-blue-200',
+          border: 'border-blue-200',
+          bg: 'bg-blue-50/90 text-blue-950',
         };
       case 'STUDENT_VERIFIED':
         return {
@@ -94,16 +94,16 @@ export const LiveActivityBanner: React.FC<LiveActivityBannerProps> = ({
               leaderboard.
             </span>
           ),
-          border: 'border-indigo-200 dark:border-indigo-800/60',
-          bg: 'bg-indigo-50/90 dark:bg-indigo-950/40 text-indigo-950 dark:text-indigo-200',
+          border: 'border-indigo-200',
+          bg: 'bg-indigo-50/90 text-indigo-950',
         };
       default:
         return {
           icon: <Zap className="h-4 w-4 text-neutral-500" />,
           title: 'Leaderboard Update',
           desc: <span>{currentEvent.message || 'Rankings refreshed'}</span>,
-          border: 'border-neutral-200 dark:border-neutral-800',
-          bg: 'bg-neutral-50 dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100',
+          border: 'border-hairline',
+          bg: 'bg-surface text-ink',
         };
     }
   };
@@ -126,7 +126,7 @@ export const LiveActivityBanner: React.FC<LiveActivityBannerProps> = ({
       <button
         type="button"
         onClick={() => setVisible(false)}
-        className="shrink-0 rounded-md p-1 opacity-60 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+        className="shrink-0 rounded-md p-1 opacity-60 hover:opacity-100 hover:bg-black/5 transition-colors"
         aria-label="Dismiss notification"
       >
         <X className="h-3.5 w-3.5" />
