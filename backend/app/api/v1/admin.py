@@ -8,10 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import require_admin
 from app.api.v1.students import _fetch_full_profile
 from app.core.database import get_db
+from app.core.redis import zrem_student_all
 from app.models.user import StudentProfile, User
 from app.schemas.admin import PaginatedStudentsResponse, VerificationUpdate
 from app.schemas.auth import StudentProfileBrief
 from app.schemas.student import StudentProfileDetailResponse
+from app.services.scoring import recalculate_student_score
 
 router = APIRouter(
     prefix="/admin",
@@ -147,6 +149,9 @@ async def set_student_verification(
     await db.commit()
     await db.refresh(student)
 
+    # Re-sync score & rank in Redis Sorted Sets
+    await recalculate_student_score(student.id, db)
+
     return student
 
 
@@ -169,6 +174,9 @@ async def delete_student(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Student profile not found",
         )
+
+    # Remove from Redis Sorted Sets
+    await zrem_student_all(str(id))
 
     # Deleting the parent User automatically cascades to StudentProfile and all 8 achievements
     user_stmt = select(User).where(User.id == student.user_id)

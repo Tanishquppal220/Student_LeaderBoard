@@ -8,6 +8,7 @@ import { RegisterPage } from './pages/RegisterPage';
 import { StudentProfilePage } from './pages/StudentProfilePage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { GitHubCallbackPage } from './pages/GitHubCallbackPage';
+import { LeaderboardPage } from './pages/LeaderboardPage';
 import { StudentRoute, AdminRoute } from './components/auth/RouteGuards';
 
 export function App() {
@@ -20,6 +21,7 @@ export function App() {
             <main className="flex-1">
               <Routes>
                 <Route path="/" element={<LandingPage />} />
+                <Route path="/leaderboard" element={<LeaderboardPage />} />
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/register" element={<RegisterPage />} />
 

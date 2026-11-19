@@ -218,3 +218,78 @@ export interface StudentScoreBreakdown {
   composite_score: number;
   dimensions: Record<string, DimensionBreakdown>;
 }
+
+export type LeaderboardDimension = 'overall' | 'coding' | 'academics' | 'innovation';
+
+export interface LeaderboardStudentItem {
+  rank: number;
+  id: string;
+  name: string;
+  registration_number: string;
+  program: string;
+  branch: string;
+  batch: number;
+  cgpa: number;
+  github_username: string | null;
+  github_score: number;
+  leetcode_username: string | null;
+  leetcode_score: number;
+  composite_score: number;
+  dimension_score: number;
+  is_verified: boolean;
+  top_badges: string[];
+}
+
+export interface PodiumResponse {
+  dimension: LeaderboardDimension;
+  rank_1: LeaderboardStudentItem | null;
+  rank_2: LeaderboardStudentItem | null;
+  rank_3: LeaderboardStudentItem | null;
+}
+
+export interface LeaderboardResponse {
+  items: LeaderboardStudentItem[];
+  total: number;
+  page: number;
+  size: number;
+  pages: number;
+  dimension: LeaderboardDimension;
+}
+
+export interface MyRankResponse {
+  overall_rank: number | null;
+  cohort_rank: number | null;
+  total_verified: number;
+  cohort_total: number;
+  composite_score: number;
+  dimension_score: number;
+  points_to_next: number | null;
+  program: string;
+  branch: string;
+  batch: number;
+}
+
+export interface PublicStudentShowcase {
+  id: string;
+  name: string;
+  registration_number: string;
+  program: string;
+  branch: string;
+  batch: number;
+  cgpa: number;
+  github_username: string | null;
+  github_score: number;
+  leetcode_username: string | null;
+  leetcode_score: number;
+  composite_score: number;
+  overall_rank: number | null;
+  cohort_rank: number | null;
+  top_badges: string[];
+  breakdown?: Record<string, unknown>;
+  certifications: Certification[];
+  hackathons: Hackathon[];
+  projects: Project[];
+  publications: Publication[];
+  internships: Internship[];
+  connected_accounts: ConnectedAccount[];
+}

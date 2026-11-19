@@ -67,9 +67,19 @@ export const LandingPage: React.FC = () => {
           </p>
 
           <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
+            <Link to="/leaderboard">
+              <Button
+                variant="primary"
+                size="lg"
+                className="w-full sm:w-auto bg-amber-500 hover:bg-amber-600 border-amber-600 text-ink font-bold shadow-md"
+              >
+                <Trophy className="mr-2 h-4 w-4 fill-current" />
+                View Live Leaderboard
+              </Button>
+            </Link>
             {user ? (
               <Link to={user.role === 'admin' ? '/admin' : '/student'}>
-                <Button variant="primary" size="lg" className="w-full sm:w-auto">
+                <Button variant="secondary" size="lg" className="w-full sm:w-auto">
                   Go to {user.role === 'admin' ? 'Admin Dashboard' : 'Student Portal'}
                   <ArrowRight className="ml-2 h-4 w-4" />
                 </Button>
@@ -77,7 +87,7 @@ export const LandingPage: React.FC = () => {
             ) : (
               <>
                 <Link to="/register">
-                  <Button variant="primary" size="lg" className="w-full sm:w-auto">
+                  <Button variant="secondary" size="lg" className="w-full sm:w-auto">
                     Register as Student
                     <ArrowRight className="ml-2 h-4 w-4" />
                   </Button>

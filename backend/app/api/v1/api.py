@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1.admin import router as admin_router
 from app.api.v1.auth import router as auth_router
+from app.api.v1.leaderboard import router as leaderboard_router
 from app.api.v1.platforms import router as platforms_router
 from app.api.v1.scoring import router as scoring_router
 from app.api.v1.students import router as students_router
@@ -11,4 +12,5 @@ api_router.include_router(auth_router)
 api_router.include_router(students_router)
 api_router.include_router(platforms_router)
 api_router.include_router(scoring_router)
+api_router.include_router(leaderboard_router)
 api_router.include_router(admin_router)

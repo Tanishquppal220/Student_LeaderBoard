@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { Award, LogOut, UserCircle, Shield, Activity } from 'lucide-react';
+import { Award, LogOut, UserCircle, Shield, Activity, Trophy } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
@@ -47,6 +47,17 @@ export const Navbar: React.FC = () => {
             }`}
           >
             Overview
+          </Link>
+          <Link
+            to="/leaderboard"
+            className={`flex items-center space-x-1 transition-colors ${
+              location.pathname === '/leaderboard'
+                ? 'font-semibold text-primary'
+                : 'text-ink-secondary hover:text-ink'
+            }`}
+          >
+            <Trophy className="h-3.5 w-3.5 text-amber-500" />
+            <span>Leaderboard</span>
           </Link>
           {user?.role === 'student' && (
             <Link

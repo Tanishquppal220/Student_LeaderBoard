@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.redis import zadd_student_score, zrem_student_all
 from app.models.connected_account import ConnectedAccount, PlatformType
 from app.models.scoring import ScoringWeight
 from app.models.user import StudentProfile
@@ -258,6 +259,32 @@ async def get_active_scoring_weights(db: AsyncSession) -> Dict[str, float]:
     return DEFAULT_WEIGHTS
 
 
+async def sync_student_to_leaderboard(
+    profile: StudentProfile, breakdown: Dict[str, Any]
+) -> None:
+    """Sync student dimension scores to Redis Sorted Sets if verified, or remove if unverified."""
+    sid = str(profile.id)
+    if not profile.is_verified:
+        await zrem_student_all(sid)
+        return
+
+    overall_score = float(profile.composite_score or 0.0)
+    coding_score = round(
+        (float(profile.github_score or 0.0) + float(profile.leetcode_score or 0.0))
+        / 2.0,
+        2,
+    )
+    academics_score = round(float(profile.cgpa or 0.0) * 10.0, 2)
+    projects_norm = float(breakdown.get("projects", {}).get("normalized", 0.0))
+    hacks_norm = float(breakdown.get("hackathons", {}).get("normalized", 0.0))
+    innovation_score = round((projects_norm + hacks_norm) / 2.0, 2)
+
+    await zadd_student_score("overall", sid, overall_score)
+    await zadd_student_score("coding", sid, coding_score)
+    await zadd_student_score("academics", sid, academics_score)
+    await zadd_student_score("innovation", sid, innovation_score)
+
+
 async def recalculate_student_score(
     student_id: uuid.UUID, db: AsyncSession
 ) -> Tuple[float, Dict[str, Any]]:
@@ -295,6 +322,7 @@ async def recalculate_student_score(
 
     await db.commit()
     await db.refresh(profile)
+    await sync_student_to_leaderboard(profile, breakdown)
     return composite_score, breakdown
 
 
@@ -331,6 +359,7 @@ async def recompute_all_student_scores(db: AsyncSession) -> int:
         student.github_score = breakdown["github"]["normalized"]
         student.leetcode_score = breakdown["leetcode"]["normalized"]
         recalculated_count += 1
+        await sync_student_to_leaderboard(student, breakdown)
 
     await db.commit()
     return recalculated_count

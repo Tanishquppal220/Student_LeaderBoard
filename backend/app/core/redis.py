@@ -1,6 +1,6 @@
 import json
 import logging
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import redis.asyncio as aioredis
 from redis.asyncio import Redis
@@ -58,6 +58,9 @@ async def set_cached_json(key: str, data: Dict[str, Any], ttl_seconds: int = 432
         return False
 
 
+LEADERBOARD_DIMENSIONS = ("overall", "coding", "academics", "innovation")
+
+
 async def check_and_set_cooldown(
     key: str, cooldown_seconds: int = 3600
 ) -> Tuple[bool, int]:
@@ -79,3 +82,112 @@ async def check_and_set_cooldown(
         logger.warning("Redis cooldown check failed for key %s: %s", key, e)
         # In case Redis is down, allow action to proceed gracefully
         return True, 0
+
+
+# ============================================================================
+# Redis Sorted Set (ZSET) Leaderboard Indexing
+# ============================================================================
+
+
+def _leaderboard_key(dimension: str) -> str:
+    clean_dim = dimension.lower().strip()
+    return f"leaderboard:{clean_dim}"
+
+
+async def zadd_student_score(dimension: str, student_id: str, score: float) -> bool:
+    """Store or update a student's score in a dimension's Sorted Set."""
+    try:
+        client = await get_redis()
+        key = _leaderboard_key(dimension)
+        await client.zadd(key, {str(student_id): float(score)})
+        return True
+    except Exception as e:
+        logger.warning(
+            "Redis zadd failed for dim %s student %s: %s", dimension, student_id, e
+        )
+        return False
+
+
+async def zrem_student_all(student_id: str) -> bool:
+    """Remove student from all leaderboard dimensions (e.g. unverified/deleted)."""
+    try:
+        client = await get_redis()
+        for dim in LEADERBOARD_DIMENSIONS:
+            await client.zrem(_leaderboard_key(dim), str(student_id))
+        return True
+    except Exception as e:
+        logger.warning("Redis zrem failed for student %s: %s", student_id, e)
+        return False
+
+
+async def zget_student_rank(dimension: str, student_id: str) -> Optional[int]:
+    """
+    Get 1-indexed reverse rank for a student in a dimension.
+    Returns None if student is not found or not ranked.
+    """
+    try:
+        client = await get_redis()
+        key = _leaderboard_key(dimension)
+        rank_0 = await client.zrevrank(key, str(student_id))
+        return (rank_0 + 1) if rank_0 is not None else None
+    except Exception as e:
+        logger.warning(
+            "Redis zrevrank failed for dim %s student %s: %s", dimension, student_id, e
+        )
+        return None
+
+
+async def zget_student_score(dimension: str, student_id: str) -> Optional[float]:
+    """Get student score from Sorted Set."""
+    try:
+        client = await get_redis()
+        key = _leaderboard_key(dimension)
+        score = await client.zscore(key, str(student_id))
+        return float(score) if score is not None else None
+    except Exception as e:
+        logger.warning(
+            "Redis zscore failed for dim %s student %s: %s", dimension, student_id, e
+        )
+        return None
+
+
+async def zget_top_students(
+    dimension: str, offset: int = 0, limit: int = 20
+) -> List[Tuple[str, float]]:
+    """Retrieve top N students with scores from Sorted Set."""
+    try:
+        client = await get_redis()
+        key = _leaderboard_key(dimension)
+        # zrevrange returns list of (member, score)
+        results = await client.zrevrange(
+            key, offset, offset + limit - 1, withscores=True
+        )
+        return [(str(m), float(s)) for m, s in results]
+    except Exception as e:
+        logger.warning(
+            "Redis zrevrange failed for dim %s: %s", dimension, e
+        )
+        return []
+
+
+async def zget_total_ranked(dimension: str = "overall") -> int:
+    """Get total count of ranked students in a dimension."""
+    try:
+        client = await get_redis()
+        key = _leaderboard_key(dimension)
+        return int(await client.zcard(key))
+    except Exception as e:
+        logger.warning("Redis zcard failed for dim %s: %s", dimension, e)
+        return 0
+
+
+async def zclear_leaderboard(dimension: str) -> bool:
+    """Clear Sorted Set for a dimension."""
+    try:
+        client = await get_redis()
+        key = _leaderboard_key(dimension)
+        await client.delete(key)
+        return True
+    except Exception as e:
+        logger.warning("Redis zclear failed for dim %s: %s", dimension, e)
+        return False
