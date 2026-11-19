@@ -34,7 +34,9 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [studentProfile, setStudentProfile] = useState<StudentProfile | null>(null);
-  const [token, setToken] = useState<string | null>(localStorage.getItem('access_token'));
+  const [token, setToken] = useState<string | null>(
+    localStorage.getItem('access_token')
+  );
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   const fetchProfile = useCallback(async (currentUser: User) => {
@@ -87,7 +89,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const login = async (email: string, password: string): Promise<User> => {
     setIsLoading(true);
     try {
-      const tokenRes = await apiClient.post<TokenResponse>('/auth/login', { email, password });
+      const tokenRes = await apiClient.post<TokenResponse>('/auth/login', {
+        email,
+        password,
+      });
       const { access_token, refresh_token } = tokenRes.data;
 
       localStorage.setItem('access_token', access_token);

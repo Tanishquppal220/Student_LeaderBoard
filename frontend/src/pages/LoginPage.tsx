@@ -27,7 +27,7 @@ export const LoginPage: React.FC = () => {
     try {
       const loggedInUser = await login(email, password);
       success(`Welcome back, ${loggedInUser.email}!`);
-      
+
       const from = (location.state as { from?: { pathname: string } })?.from?.pathname;
       if (from) {
         navigate(from, { replace: true });

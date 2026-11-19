@@ -1,4 +1,5 @@
 import uuid
+
 import pytest
 from httpx import AsyncClient
 
@@ -122,7 +123,12 @@ async def test_student_score_breakdown_endpoint(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_github_oauth_unconfigured_graceful_error(client: AsyncClient):
+async def test_github_oauth_unconfigured_graceful_error(
+    client: AsyncClient, monkeypatch
+):
+    from app.services.platforms.github import settings as gh_settings
+
+    monkeypatch.setattr(gh_settings, "GITHUB_CLIENT_ID", "")
     headers = await _create_student_auth(client, "gh_auth_stu")
     resp = await client.get("/api/v1/platforms/github/authorize", headers=headers)
     assert resp.status_code == 503

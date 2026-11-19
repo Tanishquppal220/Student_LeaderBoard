@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import axios from 'axios';
 import {
   Code2,
   RefreshCw,
@@ -53,7 +54,7 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
     try {
       const res = await apiClient.get<ConnectedAccount[]>('/platforms/accounts');
       setAccounts(res.data);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to load connected platforms:', err);
     }
   };
@@ -72,15 +73,18 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
       if (res.data?.authorization_url) {
         window.location.href = res.data.authorization_url;
       }
-    } catch (err: any) {
-      if (err.response?.status === 503) {
+    } catch (err: unknown) {
+      if (axios.isAxiosError(err) && err.response?.status === 503) {
         setOauthHelpMessage(
-          err.response?.data?.detail ||
+          (err.response?.data?.detail as string) ||
             'GitHub OAuth is not configured. Please add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET to the root .env file.'
         );
         setIsOAuthHelpOpen(true);
       } else {
-        error(err.response?.data?.detail || 'Failed to start GitHub authorization.');
+        const detail = axios.isAxiosError(err)
+          ? (err.response?.data?.detail as string | undefined)
+          : undefined;
+        error(detail || 'Failed to start GitHub authorization.');
       }
     }
   };
@@ -100,8 +104,11 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
       setLeetCodeUsername('');
       await fetchAccounts();
       onScoreUpdated();
-    } catch (err: any) {
-      error(err.response?.data?.detail || 'Failed to connect LeetCode profile.');
+    } catch (err: unknown) {
+      const detail = axios.isAxiosError(err)
+        ? (err.response?.data?.detail as string | undefined)
+        : undefined;
+      error(detail || 'Failed to connect LeetCode profile.');
     } finally {
       setIsSubmittingLeetCode(false);
     }
@@ -115,11 +122,17 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
       success(`${platform.toUpperCase()} metrics synchronized!`);
       await fetchAccounts();
       onScoreUpdated();
-    } catch (err: any) {
-      if (err.response?.status === 429) {
-        info(err.response.data?.detail || 'Sync cooldown active (max 1 sync per hour).');
+    } catch (err: unknown) {
+      if (axios.isAxiosError(err) && err.response?.status === 429) {
+        info(
+          (err.response.data?.detail as string) ||
+            'Sync cooldown active (max 1 sync per hour).'
+        );
       } else {
-        error(err.response?.data?.detail || `Failed to sync ${platform}.`);
+        const detail = axios.isAxiosError(err)
+          ? (err.response?.data?.detail as string | undefined)
+          : undefined;
+        error(detail || `Failed to sync ${platform}.`);
       }
     } finally {
       setSyncingPlatform(null);
@@ -128,7 +141,10 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
 
   // Handle disconnect
   const handleDisconnect = async (platform: string) => {
-    if (!window.confirm(`Are you sure you want to disconnect ${platform.toUpperCase()}?`)) return;
+    if (
+      !window.confirm(`Are you sure you want to disconnect ${platform.toUpperCase()}?`)
+    )
+      return;
 
     try {
       await apiClient.delete(`/platforms/${platform}`);
@@ -152,7 +168,8 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
             Connected Coding Platforms
           </h2>
           <p className="text-xs text-ink-muted mt-0.5">
-            Link third-party engineering platforms to autonomously compute verified portfolio metrics.
+            Link third-party engineering platforms to autonomously compute verified
+            portfolio metrics.
           </p>
         </div>
       </div>
@@ -173,7 +190,9 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
                       <CheckCircle className="h-3.5 w-3.5 text-sticker-green" />
                     )}
                   </h3>
-                  <p className="text-xs text-ink-muted">Open Source & Git Engineering</p>
+                  <p className="text-xs text-ink-muted">
+                    Open Source & Git Engineering
+                  </p>
                 </div>
               </div>
               {ghAccount ? (
@@ -196,26 +215,36 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
                     <ExternalLink className="h-3 w-3" />
                   </a>
                   <div className="text-right">
-                    <span className="text-xs text-ink-muted block">Normalized Score</span>
-                    <span className="font-bold text-ink">{ghAccount.score.toFixed(1)} / 100</span>
+                    <span className="text-xs text-ink-muted block">
+                      Normalized Score
+                    </span>
+                    <span className="font-bold text-ink">
+                      {ghAccount.score.toFixed(1)} / 100
+                    </span>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 mt-3 text-center">
                   <div className="p-2 rounded bg-surface border border-hairline">
-                    <span className="text-[10px] uppercase font-semibold text-ink-muted block">Repos</span>
+                    <span className="text-[10px] uppercase font-semibold text-ink-muted block">
+                      Repos
+                    </span>
                     <span className="font-mono font-bold text-sm text-ink">
                       {ghAccount.metrics.public_repos ?? 0}
                     </span>
                   </div>
                   <div className="p-2 rounded bg-surface border border-hairline">
-                    <span className="text-[10px] uppercase font-semibold text-ink-muted block">Stars</span>
+                    <span className="text-[10px] uppercase font-semibold text-ink-muted block">
+                      Stars
+                    </span>
                     <span className="font-mono font-bold text-sm text-ink">
                       {ghAccount.metrics.total_stars ?? 0}
                     </span>
                   </div>
                   <div className="p-2 rounded bg-surface border border-hairline">
-                    <span className="text-[10px] uppercase font-semibold text-ink-muted block">Merged PRs</span>
+                    <span className="text-[10px] uppercase font-semibold text-ink-muted block">
+                      Merged PRs
+                    </span>
                     <span className="font-mono font-bold text-sm text-ink">
                       {ghAccount.metrics.merged_prs ?? 0}
                     </span>
@@ -225,14 +254,19 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
                 {ghAccount.last_synced_at && (
                   <p className="mt-3 text-[11px] text-ink-muted flex items-center gap-1">
                     <Clock className="h-3 w-3" />
-                    Last synced: {new Date(ghAccount.last_synced_at).toLocaleDateString()} at{' '}
-                    {new Date(ghAccount.last_synced_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    Last synced:{' '}
+                    {new Date(ghAccount.last_synced_at).toLocaleDateString()} at{' '}
+                    {new Date(ghAccount.last_synced_at).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
                   </p>
                 )}
               </div>
             ) : (
               <p className="mt-4 text-xs text-ink-muted">
-                Authorize via GitHub OAuth to track public repositories, star ratings, and pull requests with 5,000 req/hr rate limits.
+                Authorize via GitHub OAuth to track public repositories, star ratings,
+                and pull requests with 5,000 req/hr rate limits.
               </p>
             )}
           </div>
@@ -315,34 +349,48 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
                     <ExternalLink className="h-3 w-3" />
                   </a>
                   <div className="text-right">
-                    <span className="text-xs text-ink-muted block">Normalized Score</span>
-                    <span className="font-bold text-ink">{lcAccount.score.toFixed(1)} / 100</span>
+                    <span className="text-xs text-ink-muted block">
+                      Normalized Score
+                    </span>
+                    <span className="font-bold text-ink">
+                      {lcAccount.score.toFixed(1)} / 100
+                    </span>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-4 gap-1.5 mt-3 text-center">
                   <div className="p-2 rounded bg-surface border border-hairline">
-                    <span className="text-[10px] uppercase font-semibold text-sticker-green block">Easy</span>
+                    <span className="text-[10px] uppercase font-semibold text-sticker-green block">
+                      Easy
+                    </span>
                     <span className="font-mono font-bold text-xs text-ink">
                       {lcAccount.metrics.easy_solved ?? 0}
                     </span>
                   </div>
                   <div className="p-2 rounded bg-surface border border-hairline">
-                    <span className="text-[10px] uppercase font-semibold text-sticker-orange block">Med</span>
+                    <span className="text-[10px] uppercase font-semibold text-sticker-orange block">
+                      Med
+                    </span>
                     <span className="font-mono font-bold text-xs text-ink">
                       {lcAccount.metrics.medium_solved ?? 0}
                     </span>
                   </div>
                   <div className="p-2 rounded bg-surface border border-hairline">
-                    <span className="text-[10px] uppercase font-semibold text-sticker-pink block">Hard</span>
+                    <span className="text-[10px] uppercase font-semibold text-sticker-pink block">
+                      Hard
+                    </span>
                     <span className="font-mono font-bold text-xs text-ink">
                       {lcAccount.metrics.hard_solved ?? 0}
                     </span>
                   </div>
                   <div className="p-2 rounded bg-surface border border-hairline">
-                    <span className="text-[10px] uppercase font-semibold text-ink-muted block">Rating</span>
+                    <span className="text-[10px] uppercase font-semibold text-ink-muted block">
+                      Rating
+                    </span>
                     <span className="font-mono font-bold text-xs text-ink">
-                      {lcAccount.metrics.contest_rating ? Math.round(lcAccount.metrics.contest_rating) : '—'}
+                      {typeof lcAccount.metrics.contest_rating === 'number'
+                        ? Math.round(lcAccount.metrics.contest_rating)
+                        : '—'}
                     </span>
                   </div>
                 </div>
@@ -350,14 +398,19 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
                 {lcAccount.last_synced_at && (
                   <p className="mt-3 text-[11px] text-ink-muted flex items-center gap-1">
                     <Clock className="h-3 w-3" />
-                    Last synced: {new Date(lcAccount.last_synced_at).toLocaleDateString()} at{' '}
-                    {new Date(lcAccount.last_synced_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    Last synced:{' '}
+                    {new Date(lcAccount.last_synced_at).toLocaleDateString()} at{' '}
+                    {new Date(lcAccount.last_synced_at).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
                   </p>
                 )}
               </div>
             ) : (
               <p className="mt-4 text-xs text-ink-muted">
-                Link your LeetCode handle to evaluate verified algorithmic problem counts and contest performance.
+                Link your LeetCode handle to evaluate verified algorithmic problem
+                counts and contest performance.
               </p>
             )}
           </div>
@@ -416,7 +469,9 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
               </div>
               <div>
                 <span className="font-semibold text-ink text-sm">Codeforces</span>
-                <span className="block text-xs text-ink-muted">Contest rating and divisions</span>
+                <span className="block text-xs text-ink-muted">
+                  Contest rating and divisions
+                </span>
               </div>
             </div>
             <Badge variant="purple">Coming Soon</Badge>
@@ -429,7 +484,9 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
               </div>
               <div>
                 <span className="font-semibold text-ink text-sm">CodeChef</span>
-                <span className="block text-xs text-ink-muted">Star ranking & monthly long challenges</span>
+                <span className="block text-xs text-ink-muted">
+                  Star ranking & monthly long challenges
+                </span>
               </div>
             </div>
             <Badge variant="purple">Coming Soon</Badge>
@@ -455,7 +512,8 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
 
             <form onSubmit={handleConnectLeetCode} className="mt-5 space-y-4">
               <p className="text-xs text-ink-muted">
-                Enter your public LeetCode handle. We will query LeetCode's public GraphQL API to fetch your solved problem counts and contest rating.
+                Enter your public LeetCode handle. We will query LeetCode's public
+                GraphQL API to fetch your solved problem counts and contest rating.
               </p>
 
               <Input
@@ -517,15 +575,33 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
               <div className="text-xs text-ink space-y-2">
                 <p className="font-semibold text-ink">How to enable GitHub OAuth:</p>
                 <ol className="list-decimal pl-4 space-y-1 text-ink-muted">
-                  <li>Go to GitHub: <strong>Settings &gt; Developer settings &gt; OAuth Apps &gt; New OAuth App</strong>.</li>
-                  <li>Set Callback URL to: <code className="bg-canvas-soft px-1.5 py-0.5 rounded border border-hairline font-mono text-ink">http://localhost:5173/auth/callback/github</code></li>
-                  <li>Paste your <strong>Client ID</strong> and <strong>Client Secret</strong> into the root <code className="font-mono text-ink">.env</code> file:</li>
+                  <li>
+                    Go to GitHub:{' '}
+                    <strong>
+                      Settings &gt; Developer settings &gt; OAuth Apps &gt; New OAuth
+                      App
+                    </strong>
+                    .
+                  </li>
+                  <li>
+                    Set Callback URL to:{' '}
+                    <code className="bg-canvas-soft px-1.5 py-0.5 rounded border border-hairline font-mono text-ink">
+                      http://localhost:5173/auth/callback/github
+                    </code>
+                  </li>
+                  <li>
+                    Paste your <strong>Client ID</strong> and{' '}
+                    <strong>Client Secret</strong> into the root{' '}
+                    <code className="font-mono text-ink">.env</code> file:
+                  </li>
                 </ol>
                 <pre className="p-2.5 rounded bg-canvas-soft border border-hairline font-mono text-[11px] text-ink overflow-x-auto">
-{`GITHUB_CLIENT_ID=your_client_id_here
+                  {`GITHUB_CLIENT_ID=your_client_id_here
 GITHUB_CLIENT_SECRET=your_client_secret_here`}
                 </pre>
-                <p className="text-ink-muted">Then restart the backend container to apply the keys.</p>
+                <p className="text-ink-muted">
+                  Then restart the backend container to apply the keys.
+                </p>
               </div>
 
               <div className="flex justify-end pt-2">

@@ -34,7 +34,9 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+  const handleChange = (
+    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
+  ) => {
     setFormData((prev) => ({
       ...prev,
       [e.target.name]: e.target.value,
@@ -43,14 +45,22 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
 
   const getCategoryTitle = () => {
     switch (category) {
-      case 'certifications': return 'Certification';
-      case 'mooc-courses': return 'MOOC Course';
-      case 'hackathons': return 'Hackathon';
-      case 'projects': return 'Project';
-      case 'publications': return 'Research Publication';
-      case 'internships': return 'Internship';
-      case 'workshops': return 'Workshop';
-      case 'leadership': return 'Leadership Role';
+      case 'certifications':
+        return 'Certification';
+      case 'mooc-courses':
+        return 'MOOC Course';
+      case 'hackathons':
+        return 'Hackathon';
+      case 'projects':
+        return 'Project';
+      case 'publications':
+        return 'Research Publication';
+      case 'internships':
+        return 'Internship';
+      case 'workshops':
+        return 'Workshop';
+      case 'leadership':
+        return 'Leadership Role';
     }
   };
 
@@ -71,7 +81,9 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
       onAdded();
       onClose();
     } catch (err: unknown) {
-      const axiosErr = err as { response?: { data?: { detail?: string | Array<{ msg: string }> } } };
+      const axiosErr = err as {
+        response?: { data?: { detail?: string | Array<{ msg: string }> } };
+      };
       let msg = 'Failed to add achievement.';
       if (typeof axiosErr.response?.data?.detail === 'string') {
         msg = axiosErr.response.data.detail;
@@ -431,7 +443,12 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
           )}
 
           <div className="flex items-center justify-end space-x-2.5 pt-4 border-t border-hairline">
-            <Button type="button" variant="ghost" onClick={onClose} disabled={isLoading}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={onClose}
+              disabled={isLoading}
+            >
               Cancel
             </Button>
             <Button type="submit" variant="primary" isLoading={isLoading}>

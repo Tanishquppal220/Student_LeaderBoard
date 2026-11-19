@@ -32,7 +32,16 @@ const BRANCH_OPTIONS = [
   'Civil Engineering (CIVIL)',
 ];
 
-const BATCH_OPTIONS = ['All Batches', '2024', '2025', '2026', '2027', '2028', '2029', '2030'];
+const BATCH_OPTIONS = [
+  'All Batches',
+  '2024',
+  '2025',
+  '2026',
+  '2027',
+  '2028',
+  '2029',
+  '2030',
+];
 
 export const AdminDashboardPage: React.FC = () => {
   const { success, error } = useToast();
@@ -70,7 +79,9 @@ export const AdminDashboardPage: React.FC = () => {
       if (verificationStatus === 'Verified') params.is_verified = true;
       if (verificationStatus === 'Pending') params.is_verified = false;
 
-      const res = await apiClient.get<PaginatedStudentsResponse>('/admin/students', { params });
+      const res = await apiClient.get<PaginatedStudentsResponse>('/admin/students', {
+        params,
+      });
       setStudents(res.data.items);
       setTotal(res.data.total);
       setTotalPages(res.data.pages || Math.ceil(res.data.total / pageSize) || 1);
@@ -89,7 +100,9 @@ export const AdminDashboardPage: React.FC = () => {
     setTogglingId(student.id);
     const nextStatus = !student.is_verified;
     try {
-      await apiClient.patch(`/admin/students/${student.id}/verify`, { is_verified: nextStatus });
+      await apiClient.patch(`/admin/students/${student.id}/verify`, {
+        is_verified: nextStatus,
+      });
       success(`Updated verification status for ${student.name}.`);
       setStudents((prev) =>
         prev.map((s) => (s.id === student.id ? { ...s, is_verified: nextStatus } : s))
@@ -103,7 +116,11 @@ export const AdminDashboardPage: React.FC = () => {
 
   const handleDelete = async (student: StudentProfile) => {
     const regDisplay = student.registration_number || student.roll_number;
-    if (!window.confirm(`Are you sure you want to delete ${student.name} (${regDisplay})? This action cannot be undone.`)) {
+    if (
+      !window.confirm(
+        `Are you sure you want to delete ${student.name} (${regDisplay})? This action cannot be undone.`
+      )
+    ) {
       return;
     }
 
@@ -129,7 +146,8 @@ export const AdminDashboardPage: React.FC = () => {
               </h1>
             </div>
             <p className="text-sm text-ink-muted mt-1">
-              Verify credentials, inspect portfolio proofs, and enforce leaderboard integrity.
+              Verify credentials, inspect portfolio proofs, and enforce leaderboard
+              integrity.
             </p>
           </div>
 
@@ -177,274 +195,278 @@ export const AdminDashboardPage: React.FC = () => {
         ) : (
           <>
             {/* Filters Bar */}
-        <div className="mt-6 p-4 rounded-xl border border-hairline bg-surface shadow-level-1">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
-                Search Students
-              </label>
-              <div className="relative">
-                <Search className="h-3.5 w-3.5 text-ink-muted absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  placeholder="Filter name or reg no..."
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
-                    setPage(1);
-                  }}
-                  className="w-full rounded-xs border border-hairline bg-surface pl-8 pr-3 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                />
+            <div className="mt-6 p-4 rounded-xl border border-hairline bg-surface shadow-level-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
+                    Search Students
+                  </label>
+                  <div className="relative">
+                    <Search className="h-3.5 w-3.5 text-ink-muted absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      placeholder="Filter name or reg no..."
+                      value={search}
+                      onChange={(e) => {
+                        setSearch(e.target.value);
+                        setPage(1);
+                      }}
+                      className="w-full rounded-xs border border-hairline bg-surface pl-8 pr-3 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
+                    Program
+                  </label>
+                  <select
+                    value={program}
+                    onChange={(e) => {
+                      setProgram(e.target.value);
+                      setPage(1);
+                    }}
+                    className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                  >
+                    {PROGRAM_OPTIONS.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
+                    Branch
+                  </label>
+                  <select
+                    value={branch}
+                    onChange={(e) => {
+                      setBranch(e.target.value);
+                      setPage(1);
+                    }}
+                    className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary truncate"
+                  >
+                    {BRANCH_OPTIONS.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
+                    Batch (Passing Year)
+                  </label>
+                  <select
+                    value={batch}
+                    onChange={(e) => {
+                      setBatch(e.target.value);
+                      setPage(1);
+                    }}
+                    className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                  >
+                    {BATCH_OPTIONS.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
+                    Verification Status
+                  </label>
+                  <select
+                    value={verificationStatus}
+                    onChange={(e) => {
+                      setVerificationStatus(e.target.value);
+                      setPage(1);
+                    }}
+                    className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                  >
+                    <option value="All">All Statuses</option>
+                    <option value="Verified">Verified Only (Ranked)</option>
+                    <option value="Pending">Pending Review (Unranked)</option>
+                  </select>
+                </div>
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
-                Program
-              </label>
-              <select
-                value={program}
-                onChange={(e) => {
-                  setProgram(e.target.value);
-                  setPage(1);
-                }}
-                className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-              >
-                {PROGRAM_OPTIONS.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
-                Branch
-              </label>
-              <select
-                value={branch}
-                onChange={(e) => {
-                  setBranch(e.target.value);
-                  setPage(1);
-                }}
-                className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary truncate"
-              >
-                {BRANCH_OPTIONS.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
-                Batch (Passing Year)
-              </label>
-              <select
-                value={batch}
-                onChange={(e) => {
-                  setBatch(e.target.value);
-                  setPage(1);
-                }}
-                className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-              >
-                {BATCH_OPTIONS.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
-                Verification Status
-              </label>
-              <select
-                value={verificationStatus}
-                onChange={(e) => {
-                  setVerificationStatus(e.target.value);
-                  setPage(1);
-                }}
-                className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-              >
-                <option value="All">All Statuses</option>
-                <option value="Verified">Verified Only (Ranked)</option>
-                <option value="Pending">Pending Review (Unranked)</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        {/* Database Table */}
-        <div className="mt-6 rounded-xl border border-hairline bg-surface shadow-level-1 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-canvas-soft border-b border-hairline uppercase tracking-eyebrow text-ink-secondary">
-                <tr>
-                  <th className="py-3 px-3.5 font-semibold">Student Name</th>
-                  <th className="py-3 px-3.5 font-semibold">Registration No.</th>
-                  <th className="py-3 px-3.5 font-semibold">Program</th>
-                  <th className="py-3 px-3.5 font-semibold">Branch</th>
-                  <th className="py-3 px-3.5 font-semibold">Batch</th>
-                  <th className="py-3 px-3.5 font-semibold text-right">CGPA</th>
-                  <th className="py-3 px-3.5 font-semibold text-right">Score</th>
-                  <th className="py-3 px-3.5 font-semibold text-center">Status</th>
-                  <th className="py-3 px-3.5 font-semibold text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-hairline">
-                {isLoading ? (
-                  <tr>
-                    <td colSpan={9} className="py-12 text-center text-ink-muted">
-                      <div className="inline-flex items-center space-x-2">
-                        <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent"></div>
-                        <span>Querying student records...</span>
-                      </div>
-                    </td>
-                  </tr>
-                ) : students.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} className="py-12 text-center text-ink-muted">
-                      No students matching the selected criteria.
-                    </td>
-                  </tr>
-                ) : (
-                  students.map((s) => (
-                    <tr key={s.id} className="hover:bg-canvas-soft/70 transition-colors">
-                      <td className="py-3 px-3.5 font-semibold text-ink">
-                        {s.name}
-                        {s.github_username && (
-                          <span className="block font-mono text-[11px] text-ink-muted font-normal">
-                            @{s.github_username}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3.5 font-mono text-ink font-medium">
-                        {s.registration_number || s.roll_number}
-                      </td>
-                      <td className="py-3 px-3.5">
-                        <Badge variant="sky">{s.program || 'BTech'}</Badge>
-                      </td>
-                      <td className="py-3 px-3.5 text-ink-muted font-medium">
-                        {s.branch}
-                      </td>
-                      <td className="py-3 px-3.5">
-                        <Badge variant="purple">{s.batch || 2028}</Badge>
-                      </td>
-                      <td className="py-3 px-3.5 text-right font-medium text-ink">
-                        {s.cgpa.toFixed(2)}
-                      </td>
-                      <td className="py-3 px-3.5 text-right font-bold text-primary">
-                        {s.composite_score.toFixed(1)}
-                      </td>
-                      <td className="py-3 px-3.5 text-center">
-                        {s.is_verified ? (
-                          <Badge variant="green">
-                            <CheckCircle className="h-3 w-3 mr-1 inline" />
-                            Verified
-                          </Badge>
-                        ) : (
-                          <Badge variant="orange">
-                            <Clock className="h-3 w-3 mr-1 inline" />
-                            Pending
-                          </Badge>
-                        )}
-                      </td>
-                      <td className="py-3 px-3.5 text-right">
-                        <div className="flex items-center justify-end space-x-2">
-                          <Button
-                            variant="utility"
-                            size="sm"
-                            onClick={() => setSelectedStudentId(s.id)}
-                            title="Inspect credentials and proofs"
-                          >
-                            <Eye className="h-3.5 w-3.5 mr-1" />
-                            Inspect
-                          </Button>
-                          <Button
-                            variant={s.is_verified ? 'ghost' : 'primary'}
-                            size="sm"
-                            onClick={() => handleToggleVerify(s)}
-                            isLoading={togglingId === s.id}
-                          >
-                            {s.is_verified ? 'Revoke' : 'Verify'}
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleDelete(s)}
-                            title="Remove student"
-                          >
-                            <Trash2 className="h-3.5 w-3.5 text-ink-muted hover:text-red-500" />
-                          </Button>
-                        </div>
-                      </td>
+            {/* Database Table */}
+            <div className="mt-6 rounded-xl border border-hairline bg-surface shadow-level-1 overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-canvas-soft border-b border-hairline uppercase tracking-eyebrow text-ink-secondary">
+                    <tr>
+                      <th className="py-3 px-3.5 font-semibold">Student Name</th>
+                      <th className="py-3 px-3.5 font-semibold">Registration No.</th>
+                      <th className="py-3 px-3.5 font-semibold">Program</th>
+                      <th className="py-3 px-3.5 font-semibold">Branch</th>
+                      <th className="py-3 px-3.5 font-semibold">Batch</th>
+                      <th className="py-3 px-3.5 font-semibold text-right">CGPA</th>
+                      <th className="py-3 px-3.5 font-semibold text-right">Score</th>
+                      <th className="py-3 px-3.5 font-semibold text-center">Status</th>
+                      <th className="py-3 px-3.5 font-semibold text-right">Actions</th>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody className="divide-y divide-hairline">
+                    {isLoading ? (
+                      <tr>
+                        <td colSpan={9} className="py-12 text-center text-ink-muted">
+                          <div className="inline-flex items-center space-x-2">
+                            <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent"></div>
+                            <span>Querying student records...</span>
+                          </div>
+                        </td>
+                      </tr>
+                    ) : students.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="py-12 text-center text-ink-muted">
+                          No students matching the selected criteria.
+                        </td>
+                      </tr>
+                    ) : (
+                      students.map((s) => (
+                        <tr
+                          key={s.id}
+                          className="hover:bg-canvas-soft/70 transition-colors"
+                        >
+                          <td className="py-3 px-3.5 font-semibold text-ink">
+                            {s.name}
+                            {s.github_username && (
+                              <span className="block font-mono text-[11px] text-ink-muted font-normal">
+                                @{s.github_username}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3.5 font-mono text-ink font-medium">
+                            {s.registration_number || s.roll_number}
+                          </td>
+                          <td className="py-3 px-3.5">
+                            <Badge variant="sky">{s.program || 'BTech'}</Badge>
+                          </td>
+                          <td className="py-3 px-3.5 text-ink-muted font-medium">
+                            {s.branch}
+                          </td>
+                          <td className="py-3 px-3.5">
+                            <Badge variant="purple">{s.batch || 2028}</Badge>
+                          </td>
+                          <td className="py-3 px-3.5 text-right font-medium text-ink">
+                            {s.cgpa.toFixed(2)}
+                          </td>
+                          <td className="py-3 px-3.5 text-right font-bold text-primary">
+                            {s.composite_score.toFixed(1)}
+                          </td>
+                          <td className="py-3 px-3.5 text-center">
+                            {s.is_verified ? (
+                              <Badge variant="green">
+                                <CheckCircle className="h-3 w-3 mr-1 inline" />
+                                Verified
+                              </Badge>
+                            ) : (
+                              <Badge variant="orange">
+                                <Clock className="h-3 w-3 mr-1 inline" />
+                                Pending
+                              </Badge>
+                            )}
+                          </td>
+                          <td className="py-3 px-3.5 text-right">
+                            <div className="flex items-center justify-end space-x-2">
+                              <Button
+                                variant="utility"
+                                size="sm"
+                                onClick={() => setSelectedStudentId(s.id)}
+                                title="Inspect credentials and proofs"
+                              >
+                                <Eye className="h-3.5 w-3.5 mr-1" />
+                                Inspect
+                              </Button>
+                              <Button
+                                variant={s.is_verified ? 'ghost' : 'primary'}
+                                size="sm"
+                                onClick={() => handleToggleVerify(s)}
+                                isLoading={togglingId === s.id}
+                              >
+                                {s.is_verified ? 'Revoke' : 'Verify'}
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleDelete(s)}
+                                title="Remove student"
+                              >
+                                <Trash2 className="h-3.5 w-3.5 text-ink-muted hover:text-red-500" />
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
 
-          {/* Pagination Footer */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-hairline bg-canvas-soft text-xs text-ink-muted">
-            <div className="flex items-center space-x-4">
-              <span>
-                Showing {students.length ? (page - 1) * pageSize + 1 : 0} to {Math.min(page * pageSize, total)} of {total} registered students
-              </span>
-              <div className="flex items-center space-x-1.5">
-                <span className="text-ink-secondary">Per page:</span>
-                <select
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
-                    setPage(1);
-                  }}
-                  className="rounded-xs border border-hairline bg-surface px-2 py-0.5 text-xs text-ink focus:border-primary focus:outline-none"
-                >
-                  <option value={10}>10</option>
-                  <option value={25}>25</option>
-                  <option value={50}>50</option>
-                </select>
+              {/* Pagination Footer */}
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-hairline bg-canvas-soft text-xs text-ink-muted">
+                <div className="flex items-center space-x-4">
+                  <span>
+                    Showing {students.length ? (page - 1) * pageSize + 1 : 0} to{' '}
+                    {Math.min(page * pageSize, total)} of {total} registered students
+                  </span>
+                  <div className="flex items-center space-x-1.5">
+                    <span className="text-ink-secondary">Per page:</span>
+                    <select
+                      value={pageSize}
+                      onChange={(e) => {
+                        setPageSize(Number(e.target.value));
+                        setPage(1);
+                      }}
+                      className="rounded-xs border border-hairline bg-surface px-2 py-0.5 text-xs text-ink focus:border-primary focus:outline-none"
+                    >
+                      <option value={10}>10</option>
+                      <option value={25}>25</option>
+                      <option value={50}>50</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex items-center space-x-2">
+                  <span className="text-ink-secondary">
+                    Page {page} of {totalPages}
+                  </span>
+                  <div className="flex items-center space-x-1">
+                    <Button
+                      variant="utility"
+                      size="sm"
+                      disabled={page <= 1 || isLoading}
+                      onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+                      title="Previous page"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5 mr-0.5" />
+                      Previous
+                    </Button>
+                    <Button
+                      variant="utility"
+                      size="sm"
+                      disabled={page >= totalPages || isLoading}
+                      onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
+                      title="Next page"
+                    >
+                      Next
+                      <ChevronRight className="h-3.5 w-3.5 ml-0.5" />
+                    </Button>
+                  </div>
+                </div>
               </div>
             </div>
+          </>
+        )}
 
-            <div className="flex items-center space-x-2">
-              <span className="text-ink-secondary">
-                Page {page} of {totalPages}
-              </span>
-              <div className="flex items-center space-x-1">
-                <Button
-                  variant="utility"
-                  size="sm"
-                  disabled={page <= 1 || isLoading}
-                  onClick={() => setPage((prev) => Math.max(1, prev - 1))}
-                  title="Previous page"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5 mr-0.5" />
-                  Previous
-                </Button>
-                <Button
-                  variant="utility"
-                  size="sm"
-                  disabled={page >= totalPages || isLoading}
-                  onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
-                  title="Next page"
-                >
-                  Next
-                  <ChevronRight className="h-3.5 w-3.5 ml-0.5" />
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </>
-    )}
-
-    {/* Student Inspection Modal */}
+        {/* Student Inspection Modal */}
         <StudentInspectionModal
           studentId={selectedStudentId}
           onClose={() => setSelectedStudentId(null)}

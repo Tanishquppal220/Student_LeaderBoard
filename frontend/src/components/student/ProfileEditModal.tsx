@@ -21,7 +21,9 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
 }) => {
   const { success, error } = useToast();
   const [cgpa, setCgpa] = useState<string>(profile.cgpa.toString());
-  const [githubUsername, setGithubUsername] = useState<string>(profile.github_username || '');
+  const [githubUsername, setGithubUsername] = useState<string>(
+    profile.github_username || ''
+  );
   const [isLoading, setIsLoading] = useState(false);
 
   if (!isOpen) return null;
@@ -103,7 +105,12 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
           </div>
 
           <div className="flex items-center justify-end space-x-2.5 pt-4 border-t border-hairline">
-            <Button type="button" variant="ghost" onClick={onClose} disabled={isLoading}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={onClose}
+              disabled={isLoading}
+            >
               Cancel
             </Button>
             <Button type="submit" variant="primary" isLoading={isLoading}>

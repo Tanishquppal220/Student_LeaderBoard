@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
+import axios from 'axios';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, AlertCircle, ArrowLeft } from 'lucide-react';
 import { apiClient } from '../api/client';
@@ -22,7 +23,9 @@ export const GitHubCallbackPage: React.FC = () => {
   const { refreshProfile } = useAuth();
   const { success, error } = useToast();
 
-  const [status, setStatus] = useState<'exchanging' | 'success' | 'error'>('exchanging');
+  const [status, setStatus] = useState<'exchanging' | 'success' | 'error'>(
+    'exchanging'
+  );
   const [errorMessage, setErrorMessage] = useState<string>('');
   const exchangeAttempted = useRef(false);
 
@@ -32,7 +35,9 @@ export const GitHubCallbackPage: React.FC = () => {
 
     if (errorParam) {
       setStatus('error');
-      setErrorMessage(searchParams.get('error_description') || 'GitHub authorization was denied.');
+      setErrorMessage(
+        searchParams.get('error_description') || 'GitHub authorization was denied.'
+      );
       return;
     }
 
@@ -54,11 +59,14 @@ export const GitHubCallbackPage: React.FC = () => {
         setTimeout(() => {
           navigate('/student');
         }, 1500);
-      } catch (err: any) {
+      } catch (err: unknown) {
         setStatus('error');
-        const detail = err.response?.data?.detail || 'Failed to exchange authorization code.';
-        setErrorMessage(detail);
-        error(detail);
+        const detail = axios.isAxiosError(err)
+          ? (err.response?.data?.detail as string | undefined)
+          : undefined;
+        const msg = detail || 'Failed to exchange authorization code.';
+        setErrorMessage(msg);
+        error(msg);
       }
     };
 
@@ -93,7 +101,8 @@ export const GitHubCallbackPage: React.FC = () => {
               GitHub Connected!
             </h2>
             <p className="mt-2 text-sm text-ink-muted">
-              Your open-source metrics and contributions have been verified. Redirecting to your dashboard...
+              Your open-source metrics and contributions have been verified. Redirecting
+              to your dashboard...
             </p>
           </div>
         )}

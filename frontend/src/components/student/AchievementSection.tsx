@@ -45,14 +45,62 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const tabs: TabConfig[] = [
-    { key: 'certifications', label: 'Certifications', icon: Award, variant: 'sky', count: profile.certifications?.length || 0 },
-    { key: 'mooc-courses', label: 'MOOCs', icon: BookOpen, variant: 'purple', count: profile.mooc_courses?.length || 0 },
-    { key: 'hackathons', label: 'Hackathons', icon: Trophy, variant: 'orange', count: profile.hackathons?.length || 0 },
-    { key: 'projects', label: 'Projects', icon: Code2, variant: 'teal', count: profile.projects?.length || 0 },
-    { key: 'publications', label: 'Publications', icon: FileText, variant: 'pink', count: profile.publications?.length || 0 },
-    { key: 'internships', label: 'Internships', icon: Briefcase, variant: 'green', count: profile.internships?.length || 0 },
-    { key: 'workshops', label: 'Workshops', icon: Wrench, variant: 'brown', count: profile.workshops?.length || 0 },
-    { key: 'leadership', label: 'Leadership', icon: Users, variant: 'indigo', count: profile.leadership_roles?.length || 0 },
+    {
+      key: 'certifications',
+      label: 'Certifications',
+      icon: Award,
+      variant: 'sky',
+      count: profile.certifications?.length || 0,
+    },
+    {
+      key: 'mooc-courses',
+      label: 'MOOCs',
+      icon: BookOpen,
+      variant: 'purple',
+      count: profile.mooc_courses?.length || 0,
+    },
+    {
+      key: 'hackathons',
+      label: 'Hackathons',
+      icon: Trophy,
+      variant: 'orange',
+      count: profile.hackathons?.length || 0,
+    },
+    {
+      key: 'projects',
+      label: 'Projects',
+      icon: Code2,
+      variant: 'teal',
+      count: profile.projects?.length || 0,
+    },
+    {
+      key: 'publications',
+      label: 'Publications',
+      icon: FileText,
+      variant: 'pink',
+      count: profile.publications?.length || 0,
+    },
+    {
+      key: 'internships',
+      label: 'Internships',
+      icon: Briefcase,
+      variant: 'green',
+      count: profile.internships?.length || 0,
+    },
+    {
+      key: 'workshops',
+      label: 'Workshops',
+      icon: Wrench,
+      variant: 'brown',
+      count: profile.workshops?.length || 0,
+    },
+    {
+      key: 'leadership',
+      label: 'Leadership',
+      icon: Users,
+      variant: 'indigo',
+      count: profile.leadership_roles?.length || 0,
+    },
   ];
 
   const handleDelete = async (category: AchievementCategory, id: string) => {
@@ -75,11 +123,15 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
   const renderActiveList = () => {
     switch (activeTab) {
       case 'certifications':
-        if (!profile.certifications?.length) return renderEmptyState('No certifications added yet.');
+        if (!profile.certifications?.length)
+          return renderEmptyState('No certifications added yet.');
         return (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {profile.certifications.map((item) => (
-              <div key={item.id} className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 transition-all">
+              <div
+                key={item.id}
+                className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 transition-all"
+              >
                 <div className="flex items-start justify-between">
                   <div>
                     <h4 className="font-semibold text-sm text-ink">{item.title}</h4>
@@ -118,15 +170,23 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
         );
 
       case 'mooc-courses':
-        if (!profile.mooc_courses?.length) return renderEmptyState('No MOOC courses added yet.');
+        if (!profile.mooc_courses?.length)
+          return renderEmptyState('No MOOC courses added yet.');
         return (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {profile.mooc_courses.map((item) => (
-              <div key={item.id} className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 transition-all">
+              <div
+                key={item.id}
+                className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 transition-all"
+              >
                 <div className="flex items-start justify-between">
                   <div>
-                    <h4 className="font-semibold text-sm text-ink">{item.course_name}</h4>
-                    <Badge variant="purple" className="mt-1">{item.platform}</Badge>
+                    <h4 className="font-semibold text-sm text-ink">
+                      {item.course_name}
+                    </h4>
+                    <Badge variant="purple" className="mt-1">
+                      {item.platform}
+                    </Badge>
                   </div>
                   <Button
                     variant="ghost"
@@ -157,17 +217,27 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
         );
 
       case 'hackathons':
-        if (!profile.hackathons?.length) return renderEmptyState('No hackathons added yet.');
+        if (!profile.hackathons?.length)
+          return renderEmptyState('No hackathons added yet.');
         return (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {profile.hackathons.map((item) => (
-              <div key={item.id} className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 transition-all">
+              <div
+                key={item.id}
+                className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 transition-all"
+              >
                 <div className="flex items-start justify-between">
                   <div>
-                    <h4 className="font-semibold text-sm text-ink">{item.event_name}</h4>
-                    <p className="text-xs text-ink-secondary mt-0.5">Project: {item.project_title}</p>
+                    <h4 className="font-semibold text-sm text-ink">
+                      {item.event_name}
+                    </h4>
+                    <p className="text-xs text-ink-secondary mt-0.5">
+                      Project: {item.project_title}
+                    </p>
                     {item.position && (
-                      <Badge variant="orange" className="mt-1.5">{item.position}</Badge>
+                      <Badge variant="orange" className="mt-1.5">
+                        {item.position}
+                      </Badge>
                     )}
                   </div>
                   <Button
@@ -198,16 +268,22 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
         );
 
       case 'projects':
-        if (!profile.projects?.length) return renderEmptyState('No projects added yet.');
+        if (!profile.projects?.length)
+          return renderEmptyState('No projects added yet.');
         return (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {profile.projects.map((item) => (
-              <div key={item.id} className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 transition-all">
+              <div
+                key={item.id}
+                className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 transition-all"
+              >
                 <div className="flex items-start justify-between">
                   <div>
                     <h4 className="font-semibold text-sm text-ink">{item.title}</h4>
                     {item.description && (
-                      <p className="text-xs text-ink-muted mt-1 line-clamp-2">{item.description}</p>
+                      <p className="text-xs text-ink-muted mt-1 line-clamp-2">
+                        {item.description}
+                      </p>
                     )}
                   </div>
                   <Button
@@ -226,13 +302,23 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
                 )}
                 <div className="mt-3 flex items-center space-x-3 text-xs border-t border-hairline pt-2.5">
                   {item.repo_url && (
-                    <a href={item.repo_url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-medium flex items-center space-x-1">
+                    <a
+                      href={item.repo_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline font-medium flex items-center space-x-1"
+                    >
                       <span>Source</span>
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   )}
                   {item.demo_url && (
-                    <a href={item.demo_url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-medium flex items-center space-x-1">
+                    <a
+                      href={item.demo_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline font-medium flex items-center space-x-1"
+                    >
                       <span>Live Demo</span>
                       <ExternalLink className="h-3 w-3" />
                     </a>
@@ -244,22 +330,38 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
         );
 
       case 'publications':
-        if (!profile.publications?.length) return renderEmptyState('No publications added yet.');
+        if (!profile.publications?.length)
+          return renderEmptyState('No publications added yet.');
         return (
           <div className="grid grid-cols-1 gap-3">
             {profile.publications.map((item) => (
-              <div key={item.id} className="p-4 rounded-lg border border-hairline bg-surface flex items-start justify-between">
+              <div
+                key={item.id}
+                className="p-4 rounded-lg border border-hairline bg-surface flex items-start justify-between"
+              >
                 <div>
                   <h4 className="font-semibold text-sm text-ink">{item.title}</h4>
-                  <p className="text-xs text-ink-muted mt-0.5">{item.journal_or_conference} • Published: {item.publication_date}</p>
+                  <p className="text-xs text-ink-muted mt-0.5">
+                    {item.journal_or_conference} • Published: {item.publication_date}
+                  </p>
                   {item.doi_or_url && (
-                    <a href={item.doi_or_url} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline font-medium flex items-center space-x-1 mt-2">
+                    <a
+                      href={item.doi_or_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-primary hover:underline font-medium flex items-center space-x-1 mt-2"
+                    >
                       <span>DOI / Paper Link</span>
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   )}
                 </div>
-                <Button variant="ghost" size="sm" onClick={() => handleDelete('publications', item.id)} isLoading={deletingId === item.id}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleDelete('publications', item.id)}
+                  isLoading={deletingId === item.id}
+                >
                   <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
                 </Button>
               </div>
@@ -268,24 +370,42 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
         );
 
       case 'internships':
-        if (!profile.internships?.length) return renderEmptyState('No internships added yet.');
+        if (!profile.internships?.length)
+          return renderEmptyState('No internships added yet.');
         return (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {profile.internships.map((item) => (
-              <div key={item.id} className="p-4 rounded-lg border border-hairline bg-surface">
+              <div
+                key={item.id}
+                className="p-4 rounded-lg border border-hairline bg-surface"
+              >
                 <div className="flex items-start justify-between">
                   <div>
-                    <h4 className="font-semibold text-sm text-ink">{item.company_name}</h4>
+                    <h4 className="font-semibold text-sm text-ink">
+                      {item.company_name}
+                    </h4>
                     <p className="text-xs text-ink-secondary">{item.role}</p>
                   </div>
-                  <Button variant="ghost" size="sm" onClick={() => handleDelete('internships', item.id)} isLoading={deletingId === item.id}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => handleDelete('internships', item.id)}
+                    isLoading={deletingId === item.id}
+                  >
                     <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
                   </Button>
                 </div>
                 <div className="mt-3 flex items-center justify-between text-xs text-ink-muted border-t border-hairline pt-2">
-                  <span>{item.start_date} to {item.end_date || 'Present'}</span>
+                  <span>
+                    {item.start_date} to {item.end_date || 'Present'}
+                  </span>
                   {item.certificate_url && (
-                    <a href={item.certificate_url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline flex items-center space-x-1 font-medium">
+                    <a
+                      href={item.certificate_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline flex items-center space-x-1 font-medium"
+                    >
                       <span>Experience Letter</span>
                       <ExternalLink className="h-3 w-3" />
                     </a>
@@ -297,24 +417,38 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
         );
 
       case 'workshops':
-        if (!profile.workshops?.length) return renderEmptyState('No workshops added yet.');
+        if (!profile.workshops?.length)
+          return renderEmptyState('No workshops added yet.');
         return (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {profile.workshops.map((item) => (
-              <div key={item.id} className="p-4 rounded-lg border border-hairline bg-surface">
+              <div
+                key={item.id}
+                className="p-4 rounded-lg border border-hairline bg-surface"
+              >
                 <div className="flex items-start justify-between">
                   <div>
                     <h4 className="font-semibold text-sm text-ink">{item.title}</h4>
                     <p className="text-xs text-ink-muted">{item.organizer}</p>
                   </div>
-                  <Button variant="ghost" size="sm" onClick={() => handleDelete('workshops', item.id)} isLoading={deletingId === item.id}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => handleDelete('workshops', item.id)}
+                    isLoading={deletingId === item.id}
+                  >
                     <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
                   </Button>
                 </div>
                 <div className="mt-3 flex items-center justify-between text-xs text-ink-muted border-t border-hairline pt-2">
                   <span>Attended: {item.attended_date}</span>
                   {item.certificate_url && (
-                    <a href={item.certificate_url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline flex items-center space-x-1 font-medium">
+                    <a
+                      href={item.certificate_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline flex items-center space-x-1 font-medium"
+                    >
                       <span>Proof</span>
                       <ExternalLink className="h-3 w-3" />
                     </a>
@@ -326,22 +460,37 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
         );
 
       case 'leadership':
-        if (!profile.leadership_roles?.length) return renderEmptyState('No leadership roles recorded yet.');
+        if (!profile.leadership_roles?.length)
+          return renderEmptyState('No leadership roles recorded yet.');
         return (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {profile.leadership_roles.map((item) => (
-              <div key={item.id} className="p-4 rounded-lg border border-hairline bg-surface">
+              <div
+                key={item.id}
+                className="p-4 rounded-lg border border-hairline bg-surface"
+              >
                 <div className="flex items-start justify-between">
                   <div>
-                    <h4 className="font-semibold text-sm text-ink">{item.organization}</h4>
-                    <Badge variant="indigo" className="mt-1">{item.position}</Badge>
+                    <h4 className="font-semibold text-sm text-ink">
+                      {item.organization}
+                    </h4>
+                    <Badge variant="indigo" className="mt-1">
+                      {item.position}
+                    </Badge>
                   </div>
-                  <Button variant="ghost" size="sm" onClick={() => handleDelete('leadership', item.id)} isLoading={deletingId === item.id}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => handleDelete('leadership', item.id)}
+                    isLoading={deletingId === item.id}
+                  >
                     <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
                   </Button>
                 </div>
                 <div className="mt-3 text-xs text-ink-muted border-t border-hairline pt-2">
-                  <span>Tenure: {item.start_date} to {item.end_date || 'Present'}</span>
+                  <span>
+                    Tenure: {item.start_date} to {item.end_date || 'Present'}
+                  </span>
                 </div>
               </div>
             ))}
@@ -356,7 +505,9 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
         <Plus className="h-5 w-5" />
       </div>
       <p className="mt-3 text-sm font-medium text-ink-secondary">{message}</p>
-      <p className="mt-1 text-xs text-ink-muted">Add verified records to build your comprehensive student rank.</p>
+      <p className="mt-1 text-xs text-ink-muted">
+        Add verified records to build your comprehensive student rank.
+      </p>
       <Button
         variant="utility"
         size="sm"
@@ -403,14 +554,11 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
             {tabs.find((t) => t.key === activeTab)?.label} Portfolio
           </h3>
           <p className="text-xs text-ink-muted">
-            All submitted items are reviewed by administrators prior to final public leaderboard display.
+            All submitted items are reviewed by administrators prior to final public
+            leaderboard display.
           </p>
         </div>
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={() => setIsAddModalOpen(true)}
-        >
+        <Button variant="primary" size="sm" onClick={() => setIsAddModalOpen(true)}>
           <Plus className="h-4 w-4 mr-1" />
           Add Entry
         </Button>

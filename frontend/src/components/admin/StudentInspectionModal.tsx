@@ -41,7 +41,9 @@ export const StudentInspectionModal: React.FC<StudentInspectionModalProps> = ({
     setIsToggling(true);
     try {
       const nextStatus = !student.is_verified;
-      await apiClient.patch(`/admin/students/${student.id}/verify`, { is_verified: nextStatus });
+      await apiClient.patch(`/admin/students/${student.id}/verify`, {
+        is_verified: nextStatus,
+      });
       setStudent((prev) => (prev ? { ...prev, is_verified: nextStatus } : null));
       success(`Student marked as ${nextStatus ? 'Verified' : 'Unverified'}.`);
       onStatusChanged();
@@ -78,17 +80,33 @@ export const StudentInspectionModal: React.FC<StudentInspectionModalProps> = ({
               <div>
                 <h4 className="text-base font-bold text-ink">{student.name}</h4>
                 <p className="text-xs text-ink-muted mt-0.5">
-                  Reg No: <span className="font-mono text-ink-secondary font-semibold">{student.registration_number || student.roll_number}</span> • Program: <span className="font-semibold text-ink">{student.program || 'BTech'}</span> • Branch: <span className="font-semibold text-ink">{student.branch}</span> • Batch: <span className="font-semibold text-ink">{student.batch || '2028'}</span> • CGPA: {student.cgpa.toFixed(2)}
+                  Reg No:{' '}
+                  <span className="font-mono text-ink-secondary font-semibold">
+                    {student.registration_number || student.roll_number}
+                  </span>{' '}
+                  • Program:{' '}
+                  <span className="font-semibold text-ink">
+                    {student.program || 'BTech'}
+                  </span>{' '}
+                  • Branch:{' '}
+                  <span className="font-semibold text-ink">{student.branch}</span> •
+                  Batch:{' '}
+                  <span className="font-semibold text-ink">
+                    {student.batch || '2028'}
+                  </span>{' '}
+                  • CGPA: {student.cgpa.toFixed(2)}
                 </p>
                 <div className="flex flex-wrap gap-3 mt-1.5 text-xs font-mono">
                   {student.github_username && (
                     <span className="text-primary">
-                      GitHub: @{student.github_username} ({student.github_score?.toFixed(1) || 0} pts)
+                      GitHub: @{student.github_username} (
+                      {student.github_score?.toFixed(1) || 0} pts)
                     </span>
                   )}
                   {student.leetcode_username && (
                     <span className="text-sticker-orange">
-                      LeetCode: @{student.leetcode_username} ({(student.leetcode_score || 0).toFixed(1)} pts)
+                      LeetCode: @{student.leetcode_username} (
+                      {(student.leetcode_score || 0).toFixed(1)} pts)
                     </span>
                   )}
                 </div>
@@ -121,7 +139,10 @@ export const StudentInspectionModal: React.FC<StudentInspectionModalProps> = ({
             {/* Achievement Auditing Sections */}
             <div className="space-y-4">
               <h4 className="text-xs font-semibold text-ink-secondary uppercase tracking-eyebrow">
-                Submitted Sub-Resources ({student.certifications?.length || 0} Certs, {student.mooc_courses?.length || 0} MOOCs, {student.hackathons?.length || 0} Hacks, {student.projects?.length || 0} Projects)
+                Submitted Sub-Resources ({student.certifications?.length || 0} Certs,{' '}
+                {student.mooc_courses?.length || 0} MOOCs,{' '}
+                {student.hackathons?.length || 0} Hacks, {student.projects?.length || 0}{' '}
+                Projects)
               </h4>
 
               {/* Certifications */}
@@ -132,10 +153,20 @@ export const StudentInspectionModal: React.FC<StudentInspectionModalProps> = ({
                 {student.certifications?.length ? (
                   <ul className="space-y-2 text-xs">
                     {student.certifications.map((c) => (
-                      <li key={c.id} className="flex items-center justify-between p-2 rounded bg-canvas-soft">
-                        <span><strong>{c.title}</strong> — {c.issuer} ({c.issue_date})</span>
+                      <li
+                        key={c.id}
+                        className="flex items-center justify-between p-2 rounded bg-canvas-soft"
+                      >
+                        <span>
+                          <strong>{c.title}</strong> — {c.issuer} ({c.issue_date})
+                        </span>
                         {c.credential_url && (
-                          <a href={c.credential_url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline flex items-center space-x-1">
+                          <a
+                            href={c.credential_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-primary hover:underline flex items-center space-x-1"
+                          >
                             <span>Proof</span>
                             <ExternalLink className="h-3 w-3" />
                           </a>
@@ -156,10 +187,21 @@ export const StudentInspectionModal: React.FC<StudentInspectionModalProps> = ({
                 {student.mooc_courses?.length ? (
                   <ul className="space-y-2 text-xs">
                     {student.mooc_courses.map((m) => (
-                      <li key={m.id} className="flex items-center justify-between p-2 rounded bg-canvas-soft">
-                        <span><strong>{m.course_name}</strong> — {m.platform} ({m.completion_date})</span>
+                      <li
+                        key={m.id}
+                        className="flex items-center justify-between p-2 rounded bg-canvas-soft"
+                      >
+                        <span>
+                          <strong>{m.course_name}</strong> — {m.platform} (
+                          {m.completion_date})
+                        </span>
                         {m.certificate_url && (
-                          <a href={m.certificate_url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline flex items-center space-x-1">
+                          <a
+                            href={m.certificate_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-primary hover:underline flex items-center space-x-1"
+                          >
                             <span>Certificate</span>
                             <ExternalLink className="h-3 w-3" />
                           </a>
@@ -180,10 +222,21 @@ export const StudentInspectionModal: React.FC<StudentInspectionModalProps> = ({
                 {student.hackathons?.length ? (
                   <ul className="space-y-2 text-xs">
                     {student.hackathons.map((h) => (
-                      <li key={h.id} className="flex items-center justify-between p-2 rounded bg-canvas-soft">
-                        <span><strong>{h.event_name}</strong>: {h.project_title} {h.position && `(${h.position})`}</span>
+                      <li
+                        key={h.id}
+                        className="flex items-center justify-between p-2 rounded bg-canvas-soft"
+                      >
+                        <span>
+                          <strong>{h.event_name}</strong>: {h.project_title}{' '}
+                          {h.position && `(${h.position})`}
+                        </span>
                         {h.project_url && (
-                          <a href={h.project_url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline flex items-center space-x-1">
+                          <a
+                            href={h.project_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-primary hover:underline flex items-center space-x-1"
+                          >
                             <span>Link</span>
                             <ExternalLink className="h-3 w-3" />
                           </a>
@@ -204,11 +257,34 @@ export const StudentInspectionModal: React.FC<StudentInspectionModalProps> = ({
                 {student.projects?.length ? (
                   <ul className="space-y-2 text-xs">
                     {student.projects.map((p) => (
-                      <li key={p.id} className="flex items-center justify-between p-2 rounded bg-canvas-soft">
-                        <span><strong>{p.title}</strong> — {p.tech_stack || 'No stack'}</span>
+                      <li
+                        key={p.id}
+                        className="flex items-center justify-between p-2 rounded bg-canvas-soft"
+                      >
+                        <span>
+                          <strong>{p.title}</strong> — {p.tech_stack || 'No stack'}
+                        </span>
                         <div className="flex space-x-2">
-                          {p.repo_url && <a href={p.repo_url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Repo</a>}
-                          {p.demo_url && <a href={p.demo_url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Demo</a>}
+                          {p.repo_url && (
+                            <a
+                              href={p.repo_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-primary hover:underline"
+                            >
+                              Repo
+                            </a>
+                          )}
+                          {p.demo_url && (
+                            <a
+                              href={p.demo_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-primary hover:underline"
+                            >
+                              Demo
+                            </a>
+                          )}
                         </div>
                       </li>
                     ))}

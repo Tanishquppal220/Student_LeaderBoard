@@ -41,7 +41,9 @@ export const Navbar: React.FC = () => {
           <Link
             to="/"
             className={`transition-colors ${
-              location.pathname === '/' ? 'font-semibold text-primary' : 'text-ink-secondary hover:text-ink'
+              location.pathname === '/'
+                ? 'font-semibold text-primary'
+                : 'text-ink-secondary hover:text-ink'
             }`}
           >
             Overview
@@ -50,7 +52,9 @@ export const Navbar: React.FC = () => {
             <Link
               to="/student"
               className={`transition-colors ${
-                location.pathname === '/student' ? 'font-semibold text-primary' : 'text-ink-secondary hover:text-ink'
+                location.pathname === '/student'
+                  ? 'font-semibold text-primary'
+                  : 'text-ink-secondary hover:text-ink'
               }`}
             >
               My Profile & Achievements
@@ -60,7 +64,9 @@ export const Navbar: React.FC = () => {
             <Link
               to="/admin"
               className={`transition-colors ${
-                location.pathname === '/admin' ? 'font-semibold text-primary' : 'text-ink-secondary hover:text-ink'
+                location.pathname === '/admin'
+                  ? 'font-semibold text-primary'
+                  : 'text-ink-secondary hover:text-ink'
               }`}
             >
               Admin Governance
@@ -72,10 +78,18 @@ export const Navbar: React.FC = () => {
         <div className="flex items-center space-x-3">
           {/* Live API Health indicator */}
           <div
-            title={isApiAlive === true ? 'Backend Connected' : isApiAlive === false ? 'Backend Offline' : 'Connecting...'}
+            title={
+              isApiAlive === true
+                ? 'Backend Connected'
+                : isApiAlive === false
+                  ? 'Backend Offline'
+                  : 'Connecting...'
+            }
             className="hidden sm:flex items-center space-x-1 px-2 py-0.5 rounded-full bg-canvas-soft border border-hairline text-xs"
           >
-            <Activity className={`h-3 w-3 ${isApiAlive ? 'text-sticker-green animate-pulse' : 'text-red-500'}`} />
+            <Activity
+              className={`h-3 w-3 ${isApiAlive ? 'text-sticker-green animate-pulse' : 'text-red-500'}`}
+            />
             <span className="text-ink-muted text-[11px]">
               {isApiAlive ? 'Live API' : isApiAlive === false ? 'Offline' : 'Checking'}
             </span>

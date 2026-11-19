@@ -87,7 +87,10 @@ export const RegisterPage: React.FC = () => {
       navigate('/login');
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { detail?: string } } };
-      error(axiosErr.response?.data?.detail || 'Registration failed. Email or Registration Number may already exist.');
+      error(
+        axiosErr.response?.data?.detail ||
+          'Registration failed. Email or Registration Number may already exist.'
+      );
     } finally {
       setIsLoading(false);
     }
@@ -105,7 +108,8 @@ export const RegisterPage: React.FC = () => {
             Create Student Profile
           </h2>
           <p className="mt-1 text-sm text-ink-muted">
-            Join the student leaderboard, record verified achievements, and track rankings.
+            Join the student leaderboard, record verified achievements, and track
+            rankings.
           </p>
         </div>
 

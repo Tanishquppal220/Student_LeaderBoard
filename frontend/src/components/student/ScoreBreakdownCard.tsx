@@ -20,24 +20,34 @@ const CATEGORY_COLORS: Record<string, string> = {
   moocs_workshops: 'bg-sticker-green',
 };
 
-export const ScoreBreakdownCard: React.FC<ScoreBreakdownCardProps> = ({ lastUpdated }) => {
+export const ScoreBreakdownCard: React.FC<ScoreBreakdownCardProps> = ({
+  lastUpdated,
+}) => {
   const [breakdown, setBreakdown] = useState<StudentScoreBreakdown | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const fetchBreakdown = async () => {
-    try {
-      setIsLoading(true);
-      const res = await apiClient.get<StudentScoreBreakdown>('/scoring/breakdown/me');
-      setBreakdown(res.data);
-    } catch (err: any) {
-      console.error('Failed to load score breakdown:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   useEffect(() => {
+    let isMounted = true;
+    const fetchBreakdown = async () => {
+      try {
+        setIsLoading(true);
+        const res = await apiClient.get<StudentScoreBreakdown>('/scoring/breakdown/me');
+        if (isMounted) {
+          setBreakdown(res.data);
+        }
+      } catch (err: unknown) {
+        console.error('Failed to load score breakdown:', err);
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
+      }
+    };
+
     fetchBreakdown();
+    return () => {
+      isMounted = false;
+    };
   }, [lastUpdated]);
 
   if (isLoading && !breakdown) {
@@ -71,7 +81,8 @@ export const ScoreBreakdownCard: React.FC<ScoreBreakdownCardProps> = ({ lastUpda
             <Badge variant={tier.variant}>{tier.label}</Badge>
           </div>
           <p className="text-xs text-ink-muted mt-1">
-            Transparent breakdown of your weighted points computed via diminishing-returns saturation curves.
+            Transparent breakdown of your weighted points computed via
+            diminishing-returns saturation curves.
           </p>
         </div>
 
@@ -94,7 +105,10 @@ export const ScoreBreakdownCard: React.FC<ScoreBreakdownCardProps> = ({ lastUpda
         {Object.entries(breakdown.dimensions).map(([key, dim]) => {
           const colorClass = CATEGORY_COLORS[key] || 'bg-primary';
           return (
-            <div key={key} className="p-3 rounded-lg bg-canvas-soft border border-hairline">
+            <div
+              key={key}
+              className="p-3 rounded-lg bg-canvas-soft border border-hairline"
+            >
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <span className="font-semibold text-ink">{dim.name}</span>
                 <div className="flex items-center gap-2">
@@ -127,7 +141,9 @@ export const ScoreBreakdownCard: React.FC<ScoreBreakdownCardProps> = ({ lastUpda
       <div className="mt-6 p-3 rounded-lg bg-canvas-soft border border-hairline flex items-center gap-2 text-xs text-ink-muted">
         <Info className="h-4 w-4 shrink-0 text-primary" />
         <span>
-          Diminishing returns curves ensure fair progression: consistent quality across varied categories yields higher ranks than spamming low-effort items in a single category.
+          Diminishing returns curves ensure fair progression: consistent quality across
+          varied categories yields higher ranks than spamming low-effort items in a
+          single category.
         </span>
       </div>
     </div>

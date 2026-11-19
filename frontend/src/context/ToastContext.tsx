@@ -26,18 +26,30 @@ export const ToastProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const showToast = useCallback((message: string, type: ToastType = 'info') => {
-    const id = Math.random().toString(36).substring(2, 9);
-    setToasts((prev) => [...prev, { id, message, type }]);
+  const showToast = useCallback(
+    (message: string, type: ToastType = 'info') => {
+      const id = Math.random().toString(36).substring(2, 9);
+      setToasts((prev) => [...prev, { id, message, type }]);
 
-    setTimeout(() => {
-      removeToast(id);
-    }, 4000);
-  }, [removeToast]);
+      setTimeout(() => {
+        removeToast(id);
+      }, 4000);
+    },
+    [removeToast]
+  );
 
-  const success = useCallback((message: string) => showToast(message, 'success'), [showToast]);
-  const error = useCallback((message: string) => showToast(message, 'error'), [showToast]);
-  const info = useCallback((message: string) => showToast(message, 'info'), [showToast]);
+  const success = useCallback(
+    (message: string) => showToast(message, 'success'),
+    [showToast]
+  );
+  const error = useCallback(
+    (message: string) => showToast(message, 'error'),
+    [showToast]
+  );
+  const info = useCallback(
+    (message: string) => showToast(message, 'info'),
+    [showToast]
+  );
 
   return (
     <ToastContext.Provider value={{ showToast, success, error, info }}>
@@ -50,13 +62,17 @@ export const ToastProvider: React.FC<{ children: ReactNode }> = ({ children }) =
               t.type === 'success'
                 ? 'border-sticker-green/40'
                 : t.type === 'error'
-                ? 'border-red-300'
-                : 'border-hairline'
+                  ? 'border-red-300'
+                  : 'border-hairline'
             }`}
           >
             <div className="flex items-center space-x-2.5">
-              {t.type === 'success' && <CheckCircle2 className="h-4 w-4 text-sticker-green shrink-0" />}
-              {t.type === 'error' && <AlertCircle className="h-4 w-4 text-red-500 shrink-0" />}
+              {t.type === 'success' && (
+                <CheckCircle2 className="h-4 w-4 text-sticker-green shrink-0" />
+              )}
+              {t.type === 'error' && (
+                <AlertCircle className="h-4 w-4 text-red-500 shrink-0" />
+              )}
               {t.type === 'info' && <Info className="h-4 w-4 text-primary shrink-0" />}
               <span className="text-sm font-medium text-ink">{t.message}</span>
             </div>

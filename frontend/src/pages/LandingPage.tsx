@@ -17,8 +17,14 @@ import { useAuth } from '../context/AuthContext';
 
 export const LandingPage: React.FC = () => {
   const { user } = useAuth();
-  const [apiHealth, setApiHealth] = useState<{ status: string; environment?: string } | null>(null);
-  const [dbHealth, setDbHealth] = useState<{ status: string; database?: string } | null>(null);
+  const [apiHealth, setApiHealth] = useState<{
+    status: string;
+    environment?: string;
+  } | null>(null);
+  const [dbHealth, setDbHealth] = useState<{
+    status: string;
+    database?: string;
+  } | null>(null);
 
   useEffect(() => {
     checkHealth()
@@ -56,7 +62,8 @@ export const LandingPage: React.FC = () => {
           </h1>
 
           <p className="mt-6 text-lg sm:text-xl text-white/80 max-w-2xl mx-auto leading-relaxed">
-            A real-time ranking engine evaluating CGPA, technical certifications, hackathon podiums, research publications, and GitHub contributions.
+            A real-time ranking engine evaluating CGPA, technical certifications,
+            hackathon podiums, research publications, and GitHub contributions.
           </p>
 
           <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
@@ -103,7 +110,9 @@ export const LandingPage: React.FC = () => {
                 </p>
               </div>
             </div>
-            <div className={`h-2.5 w-2.5 rounded-full ${apiHealth?.status === 'ok' ? 'bg-sticker-green animate-pulse' : 'bg-red-400'}`} />
+            <div
+              className={`h-2.5 w-2.5 rounded-full ${apiHealth?.status === 'ok' ? 'bg-sticker-green animate-pulse' : 'bg-red-400'}`}
+            />
           </div>
 
           <div className="p-4 rounded-xl border border-hairline bg-surface shadow-level-1 flex items-center justify-between">
@@ -120,7 +129,9 @@ export const LandingPage: React.FC = () => {
                 </p>
               </div>
             </div>
-            <div className={`h-2.5 w-2.5 rounded-full ${dbHealth?.status === 'ok' ? 'bg-sticker-green animate-pulse' : 'bg-red-400'}`} />
+            <div
+              className={`h-2.5 w-2.5 rounded-full ${dbHealth?.status === 'ok' ? 'bg-sticker-green animate-pulse' : 'bg-red-400'}`}
+            />
           </div>
 
           <div className="p-4 rounded-xl border border-hairline bg-surface shadow-level-1 flex items-center justify-between">
@@ -149,7 +160,8 @@ export const LandingPage: React.FC = () => {
             Complete Student Ecosystem
           </h2>
           <p className="mt-2 text-sm text-ink-muted max-w-xl mx-auto">
-            Explore the multi-dimensional tracking dimensions and governance policies built directly into the system.
+            Explore the multi-dimensional tracking dimensions and governance policies
+            built directly into the system.
           </p>
         </div>
 
@@ -162,7 +174,9 @@ export const LandingPage: React.FC = () => {
               Self-Service Student Hub
             </h3>
             <p className="mt-2 text-xs text-ink-muted leading-relaxed">
-              Students record verified credentials across 8 dimensions: Certifications, MOOCs, Hackathons, Projects, Publications, Internships, Workshops, and Leadership.
+              Students record verified credentials across 8 dimensions: Certifications,
+              MOOCs, Hackathons, Projects, Publications, Internships, Workshops, and
+              Leadership.
             </p>
           </div>
 
@@ -174,7 +188,9 @@ export const LandingPage: React.FC = () => {
               Dynamic Verification Gate
             </h3>
             <p className="mt-2 text-xs text-ink-muted leading-relaxed">
-              New accounts default to unverified status until reviewed by administrators, preventing fraudulent claims from entering public rankings.
+              New accounts default to unverified status until reviewed by
+              administrators, preventing fraudulent claims from entering public
+              rankings.
             </p>
           </div>
 
@@ -186,7 +202,8 @@ export const LandingPage: React.FC = () => {
               GitHub Metrics Integration
             </h3>
             <p className="mt-2 text-xs text-ink-muted leading-relaxed">
-              Students connect their GitHub profiles to sync contributions, repositories, and technical impact directly into their scoring profile.
+              Students connect their GitHub profiles to sync contributions,
+              repositories, and technical impact directly into their scoring profile.
             </p>
           </div>
         </div>
@@ -194,7 +211,10 @@ export const LandingPage: React.FC = () => {
 
       {/* Footer */}
       <footer className="border-t border-hairline bg-canvas-soft py-10 px-4 sm:px-6 lg:px-8 text-center text-xs text-ink-muted">
-        <p>© 2026 Student Leaderboard System • Built with FastAPI, PostgreSQL, Redis, React & Tailwind v4.</p>
+        <p>
+          © 2026 Student Leaderboard System • Built with FastAPI, PostgreSQL, Redis,
+          React & Tailwind v4.
+        </p>
       </footer>
     </div>
   );

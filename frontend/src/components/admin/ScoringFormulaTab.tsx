@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import axios from 'axios';
 import {
   Sliders,
   CheckCircle2,
@@ -44,7 +45,8 @@ const CATEGORY_METADATA: Record<
   },
   internships: {
     label: 'Internships & Experience',
-    description: 'Industry work duration, stipend validation, and practical experience.',
+    description:
+      'Industry work duration, stipend validation, and practical experience.',
     step: 1,
     color: 'bg-sticker-indigo',
   },
@@ -83,7 +85,7 @@ export const ScoringFormulaTab: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [isRecomputing, setIsRecomputing] = useState(false);
 
-  const fetchActiveFormula = async () => {
+  const fetchActiveFormula = useCallback(async () => {
     try {
       setIsLoading(true);
       const res = await apiClient.get<ScoringWeight>('/scoring/weights/active');
@@ -95,13 +97,16 @@ export const ScoringFormulaTab: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [error]);
 
   useEffect(() => {
     fetchActiveFormula();
-  }, []);
+  }, [fetchActiveFormula]);
 
-  const totalSum = Object.values(weights).reduce((sum, val) => sum + (Number(val) || 0), 0);
+  const totalSum = Object.values(weights).reduce(
+    (sum, val) => sum + (Number(val) || 0),
+    0
+  );
   const isValidTotal = Math.abs(totalSum - 100.0) < 0.05;
 
   const handleSliderChange = (category: string, value: number) => {
@@ -132,8 +137,11 @@ export const ScoringFormulaTab: React.FC = () => {
       setActiveFormula(res.data);
       setNotes(`Formula revision v${res.data.version + 1}`);
       success(`Formula v${res.data.version} activated! Student scores recalculated.`);
-    } catch (err: any) {
-      error(err.response?.data?.detail || 'Failed to save formula.');
+    } catch (err: unknown) {
+      const detail = axios.isAxiosError(err)
+        ? (err.response?.data?.detail as string | undefined)
+        : undefined;
+      error(detail || 'Failed to save formula.');
     } finally {
       setIsSaving(false);
     }
@@ -176,7 +184,8 @@ export const ScoringFormulaTab: React.FC = () => {
               )}
             </div>
             <p className="text-xs text-ink-muted mt-1">
-              Adjust the weight percentage assigned to each dimension. Total sum must strictly equal 100%.
+              Adjust the weight percentage assigned to each dimension. Total sum must
+              strictly equal 100%.
             </p>
           </div>
 

@@ -1,12 +1,5 @@
 import React, { useState } from 'react';
-import {
-  User,
-  CheckCircle,
-  Clock,
-  Edit3,
-  Award,
-  GraduationCap,
-} from 'lucide-react';
+import { User, CheckCircle, Clock, Edit3, Award, GraduationCap } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
@@ -18,11 +11,11 @@ import { ScoreBreakdownCard } from '../components/student/ScoreBreakdownCard';
 export const StudentProfilePage: React.FC = () => {
   const { studentProfile, refreshProfile, isLoading } = useAuth();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-  const [scoreRefreshKey, setScoreRefreshKey] = useState(Date.now());
+  const [scoreRefreshKey, setScoreRefreshKey] = useState(0);
 
   const handleScoreUpdated = async () => {
     await refreshProfile();
-    setScoreRefreshKey(Date.now());
+    setScoreRefreshKey((prev) => prev + 1);
   };
 
   if (isLoading || !studentProfile) {
@@ -123,7 +116,9 @@ export const StudentProfilePage: React.FC = () => {
             <div className="p-4 rounded-lg bg-canvas-soft border border-hairline">
               <div className="flex items-center justify-between text-xs font-semibold text-ink-muted uppercase tracking-eyebrow">
                 <span>GitHub Score</span>
-                <span className="font-mono text-[11px] font-bold text-ink bg-surface px-1.5 py-0.5 rounded border border-hairline">GH</span>
+                <span className="font-mono text-[11px] font-bold text-ink bg-surface px-1.5 py-0.5 rounded border border-hairline">
+                  GH
+                </span>
               </div>
               <div className="mt-2 flex items-baseline justify-between">
                 <p className="text-2xl font-bold text-ink">
@@ -145,7 +140,9 @@ export const StudentProfilePage: React.FC = () => {
             <div className="p-4 rounded-lg bg-canvas-soft border border-hairline">
               <div className="flex items-center justify-between text-xs font-semibold text-ink-muted uppercase tracking-eyebrow">
                 <span>LeetCode Score</span>
-                <span className="font-mono text-[11px] font-bold text-sticker-orange bg-surface px-1.5 py-0.5 rounded border border-hairline">LC</span>
+                <span className="font-mono text-[11px] font-bold text-sticker-orange bg-surface px-1.5 py-0.5 rounded border border-hairline">
+                  LC
+                </span>
               </div>
               <div className="mt-2 flex items-baseline justify-between">
                 <p className="text-2xl font-bold text-ink">
@@ -173,10 +170,7 @@ export const StudentProfilePage: React.FC = () => {
         <ConnectedPlatformsSection onScoreUpdated={handleScoreUpdated} />
 
         {/* 8-Dimension Achievement Portfolio */}
-        <AchievementSection
-          profile={studentProfile}
-          onRefresh={handleScoreUpdated}
-        />
+        <AchievementSection profile={studentProfile} onRefresh={handleScoreUpdated} />
 
         {/* Profile Edit Modal */}
         <ProfileEditModal

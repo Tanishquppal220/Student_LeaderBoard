@@ -28,6 +28,7 @@ export interface StudentProfileSummary {
 
 export type PlatformType = 'github' | 'leetcode' | 'codeforces' | 'codechef';
 export type SyncStatus = 'synced' | 'syncing' | 'failed' | 'pending';
+export type MetricValue = string | number | boolean | null | undefined;
 
 export interface ConnectedAccount {
   id: string;
@@ -38,7 +39,7 @@ export interface ConnectedAccount {
   avatar_url: string | null;
   profile_url: string;
   is_verified: boolean;
-  metrics: Record<string, any>;
+  metrics: Record<string, MetricValue>;
   score: number;
   sync_status: SyncStatus;
   last_synced_at: string | null;
