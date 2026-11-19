@@ -63,7 +63,7 @@ async def test_get_leaderboard_public_endpoint(client: AsyncClient):
     p2 = await _create_test_student("Bob Verified", f"2028{int(uuid.uuid4().int % 100000):05d}", "BTech", "CSE", 2028, 7.5)
     p_unverified = await _create_test_student("Charlie Ghost", f"2028{int(uuid.uuid4().int % 100000):05d}", "BTech", "CSE", 2028, 9.9, is_verified=False)
 
-    resp = await client.get("/api/v1/leaderboard?dimension=overall&page=1&size=50")
+    resp = await client.get("/api/v1/leaderboard?dimension=overall&batch=2028&size=50")
     assert resp.status_code == 200
     data = resp.json()
 

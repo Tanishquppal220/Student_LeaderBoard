@@ -14,7 +14,11 @@ import {
 import { apiClient } from '../../api/client';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
-import type { PublicStudentShowcase } from '../../types';
+import type {
+  BadgeDefinition,
+  PublicStudentShowcase,
+  StudentBadgesResponse,
+} from '../../types';
 
 interface StudentShowcaseModalProps {
   studentId: string | null;
@@ -28,12 +32,14 @@ export const StudentShowcaseModal: React.FC<StudentShowcaseModalProps> = ({
   onClose,
 }) => {
   const [showcase, setShowcase] = useState<PublicStudentShowcase | null>(null);
+  const [studentBadges, setStudentBadges] = useState<BadgeDefinition[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen || !studentId) {
       setShowcase(null);
+      setStudentBadges([]);
       setErrorMsg(null);
       return;
     }
@@ -42,10 +48,18 @@ export const StudentShowcaseModal: React.FC<StudentShowcaseModalProps> = ({
       try {
         setIsLoading(true);
         setErrorMsg(null);
-        const res = await apiClient.get<PublicStudentShowcase>(
-          `/leaderboard/students/${studentId}/public`
-        );
+        const [res, badgesRes] = await Promise.all([
+          apiClient.get<PublicStudentShowcase>(
+            `/leaderboard/students/${studentId}/public`
+          ),
+          apiClient
+            .get<StudentBadgesResponse>(`/badges/students/${studentId}`)
+            .catch(() => null),
+        ]);
         setShowcase(res.data);
+        if (badgesRes) {
+          setStudentBadges(badgesRes.data.earned_badges);
+        }
       } catch (err: unknown) {
         if (axios.isAxiosError(err)) {
           if (err.response?.status === 401) {
@@ -152,7 +166,23 @@ export const StudentShowcaseModal: React.FC<StudentShowcaseModalProps> = ({
             </div>
 
             {/* Badges Highlights */}
-            {showcase.top_badges.length > 0 && (
+            {studentBadges.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {studentBadges.map((b) => (
+                  <span
+                    key={b.id}
+                    title={b.description}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-surface border border-primary/20 text-ink shadow-2xs"
+                  >
+                    <Award className="h-3.5 w-3.5 text-amber-500" />
+                    <span>{b.name}</span>
+                    <span className="text-[9px] uppercase font-bold text-ink-muted px-1.5 py-0.5 rounded-full bg-canvas-soft border border-hairline">
+                      {b.tier}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            ) : showcase.top_badges.length > 0 ? (
               <div className="flex flex-wrap gap-1.5">
                 {showcase.top_badges.map((b) => (
                   <span
@@ -163,7 +193,7 @@ export const StudentShowcaseModal: React.FC<StudentShowcaseModalProps> = ({
                   </span>
                 ))}
               </div>
-            )}
+            ) : null}
 
             {/* Connected Platforms Strip */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

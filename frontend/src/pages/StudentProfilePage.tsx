@@ -1,17 +1,40 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { User, CheckCircle, Clock, Edit3, Award, GraduationCap } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { apiClient } from '../api/client';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { ProfileEditModal } from '../components/student/ProfileEditModal';
 import { AchievementSection } from '../components/student/AchievementSection';
 import { ConnectedPlatformsSection } from '../components/student/ConnectedPlatformsSection';
 import { ScoreBreakdownCard } from '../components/student/ScoreBreakdownCard';
+import { BadgeGallery } from '../components/badges/BadgeGallery';
+import type { BadgeDefinition, StudentBadgesResponse } from '../types';
 
 export const StudentProfilePage: React.FC = () => {
   const { studentProfile, refreshProfile, isLoading } = useAuth();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [scoreRefreshKey, setScoreRefreshKey] = useState(0);
+  const [badges, setBadges] = useState<BadgeDefinition[]>([]);
+  const [isLoadingBadges, setIsLoadingBadges] = useState(false);
+
+  const fetchBadges = async () => {
+    try {
+      setIsLoadingBadges(true);
+      const res = await apiClient.get<StudentBadgesResponse>('/badges/me');
+      setBadges(res.data.all_badges);
+    } catch {
+      // Fallback
+    } finally {
+      setIsLoadingBadges(false);
+    }
+  };
+
+  useEffect(() => {
+    if (studentProfile) {
+      fetchBadges();
+    }
+  }, [studentProfile, scoreRefreshKey]);
 
   const handleScoreUpdated = async () => {
     await refreshProfile();
@@ -168,6 +191,25 @@ export const StudentProfilePage: React.FC = () => {
 
         {/* Connected External Coding Platforms */}
         <ConnectedPlatformsSection onScoreUpdated={handleScoreUpdated} />
+
+        {/* Badges & University Honors Gallery */}
+        <div className="mt-8 rounded-xl border border-hairline bg-surface p-6 shadow-level-1">
+          <div className="flex items-center gap-2.5 mb-5 pb-3 border-b border-hairline">
+            <div className="p-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+              <Award className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-ink">
+                Badges & Honors Collection
+              </h2>
+              <p className="text-xs text-ink-muted">
+                Milestones and honors computed in real time from verified profile
+                achievements
+              </p>
+            </div>
+          </div>
+          <BadgeGallery badges={badges} isLoading={isLoadingBadges} />
+        </div>
 
         {/* 8-Dimension Achievement Portfolio */}
         <AchievementSection profile={studentProfile} onRefresh={handleScoreUpdated} />

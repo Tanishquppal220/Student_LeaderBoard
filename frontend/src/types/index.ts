@@ -326,3 +326,79 @@ export interface LeaderboardEvent {
   total_students?: number;
   message?: string;
 }
+
+export type BadgeTier = 'bronze' | 'silver' | 'gold' | 'platinum';
+export type BadgeCategory =
+  'academics' | 'coding' | 'innovation' | 'leadership' | 'honors';
+
+export interface BadgeDefinition {
+  id: string;
+  name: string;
+  category: BadgeCategory;
+  tier: BadgeTier;
+  description: string;
+  icon: string;
+  criteria: string;
+  is_unlocked: boolean;
+  progress_percentage: number;
+}
+
+export interface StudentBadgesResponse {
+  student_id: string;
+  student_name: string;
+  earned_badges: BadgeDefinition[];
+  all_badges: BadgeDefinition[];
+  total_unlocked: number;
+  total_available: number;
+}
+
+export interface AnalyticsOverview {
+  total_students: number;
+  verified_students: number;
+  unverified_students: number;
+  verified_percentage: number;
+  average_composite_score: number;
+  top_composite_score: number;
+  average_cgpa: number;
+  total_github_connected: number;
+  total_leetcode_connected: number;
+}
+
+export interface BranchComparisonItem {
+  branch: string;
+  student_count: number;
+  avg_composite_score: number;
+  avg_cgpa: number;
+  avg_github_score: number;
+  avg_leetcode_score: number;
+  top_score: number;
+}
+
+export interface BatchTrendItem {
+  batch: number;
+  student_count: number;
+  avg_composite_score: number;
+  avg_cgpa: number;
+  top_score: number;
+}
+
+export interface ScoreDistributionItem {
+  bracket: string;
+  label: string;
+  student_count: number;
+  percentage: number;
+}
+
+export interface DimensionAverageItem {
+  dimension: string;
+  label: string;
+  average_score: number;
+}
+
+export interface AnalyticsDashboardResponse {
+  overview: AnalyticsOverview;
+  branches: BranchComparisonItem[];
+  batches: BatchTrendItem[];
+  distribution: ScoreDistributionItem[];
+  dimensions: DimensionAverageItem[];
+}

@@ -11,6 +11,8 @@ import {
   ChevronRight,
   Users,
   Sliders,
+  BarChart3,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
 import type { StudentProfile, PaginatedStudentsResponse } from '../types';
@@ -19,6 +21,8 @@ import { Badge } from '../components/ui/Badge';
 import { useToast } from '../context/ToastContext';
 import { StudentInspectionModal } from '../components/admin/StudentInspectionModal';
 import { ScoringFormulaTab } from '../components/admin/ScoringFormulaTab';
+import { AnalyticsDashboardTab } from '../components/admin/AnalyticsDashboardTab';
+import { PlacementExportModal } from '../components/admin/PlacementExportModal';
 
 const PROGRAM_OPTIONS = ['All Programs', 'BTech', 'MTech', 'BCA', 'MCA', 'BSc', 'MSc'];
 
@@ -45,7 +49,10 @@ const BATCH_OPTIONS = [
 
 export const AdminDashboardPage: React.FC = () => {
   const { success, error } = useToast();
-  const [activeTab, setActiveTab] = useState<'directory' | 'scoring'>('directory');
+  const [activeTab, setActiveTab] = useState<'directory' | 'scoring' | 'analytics'>(
+    'directory'
+  );
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [students, setStudents] = useState<StudentProfile[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -151,15 +158,26 @@ export const AdminDashboardPage: React.FC = () => {
             </p>
           </div>
 
-          <Button
-            variant="utility"
-            size="sm"
-            onClick={fetchStudents}
-            isLoading={isLoading}
-          >
-            <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
-            Refresh Records
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setIsExportModalOpen(true)}
+              className="inline-flex items-center gap-1.5"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              Export Placement CSV
+            </Button>
+            <Button
+              variant="utility"
+              size="sm"
+              onClick={fetchStudents}
+              isLoading={isLoading}
+            >
+              <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+              Refresh Records
+            </Button>
+          </div>
         </div>
 
         {/* Navigation Tabs */}
@@ -186,11 +204,26 @@ export const AdminDashboardPage: React.FC = () => {
             <Sliders className="h-4 w-4" />
             Scoring Formula
           </button>
+          <button
+            onClick={() => setActiveTab('analytics')}
+            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors cursor-pointer ${
+              activeTab === 'analytics'
+                ? 'border-primary text-primary'
+                : 'border-transparent text-ink-muted hover:text-ink'
+            }`}
+          >
+            <BarChart3 className="h-4 w-4" />
+            Analytics & Insights
+          </button>
         </div>
 
         {activeTab === 'scoring' ? (
           <div className="mt-6">
             <ScoringFormulaTab />
+          </div>
+        ) : activeTab === 'analytics' ? (
+          <div className="mt-6">
+            <AnalyticsDashboardTab />
           </div>
         ) : (
           <>
@@ -471,6 +504,12 @@ export const AdminDashboardPage: React.FC = () => {
           studentId={selectedStudentId}
           onClose={() => setSelectedStudentId(null)}
           onStatusChanged={fetchStudents}
+        />
+
+        {/* Placement CSV Export Modal */}
+        <PlacementExportModal
+          isOpen={isExportModalOpen}
+          onClose={() => setIsExportModalOpen(false)}
         />
       </div>
     </div>

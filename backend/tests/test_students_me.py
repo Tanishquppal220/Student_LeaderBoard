@@ -81,27 +81,30 @@ async def test_get_and_update_my_profile(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_update_profile_validation_rejection(client: AsyncClient):
     """Ensure invalid profile update inputs return 422 Unprocessable Entity."""
-    suffix = uuid.uuid4().hex[:6]
-    email = f"student.{suffix}@univ.edu"
+    suffix = uuid.uuid4().hex
+    email = f"student.{suffix[:10]}@univ.edu"
     password = "SecurePassword123!"
+    reg_num = f"2026{int(uuid.uuid4().int % 100000000):08d}"
 
-    await client.post(
+    reg_res = await client.post(
         "/api/v1/auth/register",
         json={
             "email": email,
             "password": password,
             "name": "Validation Test",
-            "registration_number": f"2026{int(uuid.uuid4().int % 1000000):06d}",
+            "registration_number": reg_num,
             "program": "BTech",
             "branch": "ECE",
             "batch": 2028,
         },
     )
+    assert reg_res.status_code == 201
 
     login_res = await client.post(
         "/api/v1/auth/login",
         json={"email": email, "password": password},
     )
+    assert login_res.status_code == 200
     token = login_res.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
