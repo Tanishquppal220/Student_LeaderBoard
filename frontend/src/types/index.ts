@@ -22,8 +22,6 @@ export interface StudentProfileSummary {
   leetcode_username?: string | null;
   composite_score: number;
   is_verified: boolean;
-  roll_number?: string;
-  year?: number;
 }
 
 export type PlatformType = 'github' | 'leetcode' | 'codeforces' | 'codechef';
@@ -65,8 +63,6 @@ export interface StudentProfile {
   is_verified: boolean;
   created_at: string;
   updated_at: string;
-  roll_number?: string;
-  year?: number;
   certifications: Certification[];
   mooc_courses: MoocCourse[];
   hackathons: Hackathon[];

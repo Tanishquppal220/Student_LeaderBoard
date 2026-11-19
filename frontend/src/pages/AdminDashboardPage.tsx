@@ -115,7 +115,7 @@ export const AdminDashboardPage: React.FC = () => {
   };
 
   const handleDelete = async (student: StudentProfile) => {
-    const regDisplay = student.registration_number || student.roll_number;
+    const regDisplay = student.registration_number;
     if (
       !window.confirm(
         `Are you sure you want to delete ${student.name} (${regDisplay})? This action cannot be undone.`
@@ -344,7 +344,7 @@ export const AdminDashboardPage: React.FC = () => {
                             )}
                           </td>
                           <td className="py-3 px-3.5 font-mono text-ink font-medium">
-                            {s.registration_number || s.roll_number}
+                            {s.registration_number}
                           </td>
                           <td className="py-3 px-3.5">
                             <Badge variant="sky">{s.program || 'BTech'}</Badge>

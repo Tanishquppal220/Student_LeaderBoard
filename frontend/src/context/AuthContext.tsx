@@ -12,8 +12,6 @@ export interface RegisterPayload {
   program?: string;
   branch?: string;
   batch?: number;
-  roll_number?: string;
-  year?: number;
   cgpa?: number;
   github_username?: string;
 }

@@ -80,9 +80,9 @@ export const StudentInspectionModal: React.FC<StudentInspectionModalProps> = ({
               <div>
                 <h4 className="text-base font-bold text-ink">{student.name}</h4>
                 <p className="text-xs text-ink-muted mt-0.5">
-                  Reg No:{' '}
+                  Registration No:{' '}
                   <span className="font-mono text-ink-secondary font-semibold">
-                    {student.registration_number || student.roll_number}
+                    {student.registration_number}
                   </span>{' '}
                   • Program:{' '}
                   <span className="font-semibold text-ink">

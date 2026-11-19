@@ -145,25 +145,6 @@ class StudentProfileBrief(BaseModel):
     composite_score: NonNegativeFloat = 0.0
     is_verified: bool
 
-    @property
-    def roll_number(self) -> str:
-        return self.registration_number
-
-    @property
-    def year(self) -> int:
-        from datetime import datetime, timezone
-
-        curr_year = datetime.now(timezone.utc).year
-        diff = self.batch - curr_year
-        if diff <= 0:
-            return 4
-        elif diff == 1:
-            return 3
-        elif diff == 2:
-            return 2
-        else:
-            return 1
-
 
 class UserResponse(BaseModel):
     """Schema for user account representation."""

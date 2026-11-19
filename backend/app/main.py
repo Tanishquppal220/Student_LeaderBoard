@@ -99,7 +99,6 @@ async def student_only_route(profile: StudentProfile = Depends(require_student))
         "program": profile.program,
         "branch": profile.branch,
         "batch": profile.batch,
-        "roll_number": profile.registration_number,
     }
 
 

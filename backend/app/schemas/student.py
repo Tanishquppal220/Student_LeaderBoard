@@ -82,25 +82,6 @@ class StudentProfileDetailResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    @property
-    def roll_number(self) -> str:
-        return self.registration_number
-
-    @property
-    def year(self) -> int:
-        from datetime import datetime, timezone
-
-        curr_year = datetime.now(timezone.utc).year
-        diff = self.batch - curr_year
-        if diff <= 0:
-            return 4
-        elif diff == 1:
-            return 3
-        elif diff == 2:
-            return 2
-        else:
-            return 1
-
     # Nested achievement lists
     certifications: List[CertificationResponse] = Field(default_factory=list)
     mooc_courses: List[MoocCourseResponse] = Field(default_factory=list)

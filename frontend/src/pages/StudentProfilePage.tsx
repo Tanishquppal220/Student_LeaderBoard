@@ -66,9 +66,9 @@ export const StudentProfilePage: React.FC = () => {
                 </div>
                 <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-ink-muted">
                   <span>
-                    Reg. No:{' '}
+                    Registration No:{' '}
                     <span className="font-mono text-ink font-semibold">
-                      {studentProfile.registration_number || studentProfile.roll_number}
+                      {studentProfile.registration_number}
                     </span>
                   </span>
                   <span className="text-hairline">•</span>
