@@ -1,5 +1,6 @@
 import json
 import logging
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import redis.asyncio as aioredis
@@ -30,7 +31,10 @@ async def close_redis() -> None:
     """Close the global Redis client connection pool."""
     global _redis_client
     if _redis_client is not None:
-        await _redis_client.close()
+        if hasattr(_redis_client, "aclose"):
+            await _redis_client.aclose()
+        else:
+            await _redis_client.close()
         _redis_client = None
 
 
@@ -59,6 +63,27 @@ async def set_cached_json(key: str, data: Dict[str, Any], ttl_seconds: int = 432
 
 
 LEADERBOARD_DIMENSIONS = ("overall", "coding", "academics", "innovation")
+LEADERBOARD_EVENTS_CHANNEL = "leaderboard:events"
+
+
+async def publish_leaderboard_event(
+    event_type: str, payload: Dict[str, Any]
+) -> bool:
+    """
+    Publish an event message to the leaderboard Redis Pub/Sub channel.
+    """
+    try:
+        client = await get_redis()
+        event_data = {
+            "type": event_type,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            **payload,
+        }
+        await client.publish(LEADERBOARD_EVENTS_CHANNEL, json.dumps(event_data))
+        return True
+    except Exception as e:
+        logger.warning("Failed to publish event %s to Redis: %s", event_type, e)
+        return False
 
 
 async def check_and_set_cooldown(

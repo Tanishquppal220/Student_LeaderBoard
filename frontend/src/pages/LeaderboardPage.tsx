@@ -7,16 +7,20 @@ import {
   Search,
   RefreshCw,
   Users,
+  Zap,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useLeaderboardSocket } from '../hooks/useLeaderboardSocket';
 import { Input } from '../components/ui/Input';
 import { PodiumSection } from '../components/leaderboard/PodiumSection';
 import { LeaderboardTable } from '../components/leaderboard/LeaderboardTable';
 import { MyRankBar } from '../components/leaderboard/MyRankBar';
+import { LiveActivityBanner } from '../components/leaderboard/LiveActivityBanner';
 import { StudentShowcaseModal } from '../components/leaderboard/StudentShowcaseModal';
 import type {
   LeaderboardDimension,
+  LeaderboardEvent,
   LeaderboardResponse,
   LeaderboardStudentItem,
   MyRankResponse,
@@ -114,6 +118,14 @@ export const LeaderboardPage: React.FC = () => {
   );
   const [isShowcaseOpen, setIsShowcaseOpen] = useState(false);
 
+  // Real-Time Interactivity State
+  const [isLiveEnabled, setIsLiveEnabled] = useState(true);
+  const [recentlyUpdatedId, setRecentlyUpdatedId] = useState<string | null>(null);
+  const [rankDeltas, setRankDeltas] = useState<Record<string, number>>({});
+  const [activeBannerEvent, setActiveBannerEvent] = useState<LeaderboardEvent | null>(
+    null
+  );
+
   // Debounce search input
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -189,6 +201,52 @@ export const LeaderboardPage: React.FC = () => {
     }
   }, [studentProfile, dimension]);
 
+  // Handle incoming live events from WebSocket
+  const handleLiveEvent = useCallback(
+    (event: LeaderboardEvent) => {
+      if (event.type === 'CONNECTED' || event.type === 'PONG') return;
+
+      setActiveBannerEvent(event);
+
+      if (event.type === 'SCORE_UPDATED' || event.type === 'PODIUM_CHANGED') {
+        if (event.student_id) {
+          setRecentlyUpdatedId(event.student_id);
+          setTimeout(() => {
+            setRecentlyUpdatedId(null);
+          }, 4000);
+
+          if (event.rank_delta !== undefined && event.rank_delta !== 0) {
+            setRankDeltas((prev) => ({
+              ...prev,
+              [event.student_id!]: event.rank_delta!,
+            }));
+          }
+        }
+
+        if (studentProfile && event.student_id === studentProfile.id) {
+          fetchMyRank();
+        }
+
+        fetchLeaderboard();
+      } else if (
+        event.type === 'FORMULA_UPDATED' ||
+        event.type === 'BATCH_RECALCULATION_COMPLETED' ||
+        event.type === 'STUDENT_VERIFIED' ||
+        event.type === 'STUDENT_UNVERIFIED' ||
+        event.type === 'STUDENT_REMOVED'
+      ) {
+        fetchLeaderboard();
+        fetchMyRank();
+      }
+    },
+    [studentProfile, fetchMyRank, fetchLeaderboard]
+  );
+
+  const { connectionStatus } = useLeaderboardSocket({
+    enabled: isLiveEnabled,
+    onEvent: handleLiveEvent,
+  });
+
   useEffect(() => {
     fetchLeaderboard();
   }, [fetchLeaderboard]);
@@ -242,14 +300,64 @@ export const LeaderboardPage: React.FC = () => {
             </div>
           </div>
 
-          {/* College Total Verified Count */}
-          {leaderboardData && (
-            <div className="flex items-center space-x-2 self-start sm:self-auto px-3 py-1.5 rounded-full bg-surface border border-hairline shadow-level-1 text-xs">
-              <Users className="h-3.5 w-3.5 text-primary" />
-              <span className="font-semibold text-ink">{leaderboardData.total}</span>
-              <span className="text-ink-muted">Verified Students</span>
-            </div>
-          )}
+          {/* Status Controls */}
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {/* Live Sync Status Indicator */}
+            {connectionStatus === 'connected' ? (
+              <div
+                title="Connected to real-time event stream"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 dark:bg-emerald-950/40 dark:text-emerald-400 text-xs font-semibold shadow-2xs"
+              >
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                </span>
+                <span>Live Sync</span>
+              </div>
+            ) : connectionStatus === 'connecting' ? (
+              <div
+                title="Reconnecting to real-time event stream..."
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200/60 dark:bg-amber-950/40 dark:text-amber-400 text-xs font-semibold shadow-2xs"
+              >
+                <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse"></span>
+                <span>Connecting...</span>
+              </div>
+            ) : (
+              <div
+                title="Real-time live sync disconnected"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface text-ink-muted border border-hairline text-xs font-medium shadow-2xs"
+              >
+                <span className="h-2 w-2 rounded-full bg-ink-muted"></span>
+                <span>Offline</span>
+              </div>
+            )}
+
+            {/* Live Toggle */}
+            <button
+              type="button"
+              onClick={() => setIsLiveEnabled(!isLiveEnabled)}
+              title={isLiveEnabled ? 'Pause live updates' : 'Resume live updates'}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+                isLiveEnabled
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                  : 'border-hairline bg-surface text-ink-muted hover:text-ink'
+              }`}
+            >
+              <Zap
+                className={`h-3 w-3 ${isLiveEnabled ? 'fill-emerald-500 text-emerald-500' : ''}`}
+              />
+              <span>{isLiveEnabled ? 'Live On' : 'Paused'}</span>
+            </button>
+
+            {/* College Total Verified Count */}
+            {leaderboardData && (
+              <div className="flex items-center space-x-2 px-3 py-1.5 rounded-full bg-surface border border-hairline shadow-level-1 text-xs">
+                <Users className="h-3.5 w-3.5 text-primary" />
+                <span className="font-semibold text-ink">{leaderboardData.total}</span>
+                <span className="text-ink-muted">Verified</span>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Dimension Tabs */}
@@ -434,8 +542,16 @@ export const LeaderboardPage: React.FC = () => {
           </div>
         </div>
 
+        {/* Real-Time Live Activity Notification Banner */}
+        <div className="mt-4">
+          <LiveActivityBanner
+            event={activeBannerEvent}
+            onDismiss={() => setActiveBannerEvent(null)}
+          />
+        </div>
+
         {/* Grand Podium Section (Top 3) */}
-        <div className="mt-8">
+        <div className="mt-6">
           <PodiumSection
             podium={podiumData}
             dimensionName={activeDimObj.shortLabel}
@@ -462,6 +578,8 @@ export const LeaderboardPage: React.FC = () => {
             total={leaderboardData?.total || 0}
             dimensionName={activeDimObj.shortLabel}
             currentStudentId={studentProfile?.id}
+            rankDeltas={rankDeltas}
+            recentlyUpdatedId={recentlyUpdatedId}
             onPageChange={(p) => setPage(p)}
             onSelectStudent={handleOpenShowcase}
           />

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import require_admin
 from app.api.v1.students import _fetch_full_profile
 from app.core.database import get_db
-from app.core.redis import zrem_student_all
+from app.core.redis import publish_leaderboard_event, zrem_student_all
 from app.models.user import StudentProfile, User
 from app.schemas.admin import PaginatedStudentsResponse, VerificationUpdate
 from app.schemas.auth import StudentProfileBrief
@@ -152,6 +152,17 @@ async def set_student_verification(
     # Re-sync score & rank in Redis Sorted Sets
     await recalculate_student_score(student.id, db)
 
+    full_name = student.name or ""
+    await publish_leaderboard_event(
+        "STUDENT_VERIFIED" if payload.is_verified else "STUDENT_UNVERIFIED",
+        {
+            "student_id": str(student.id),
+            "student_name": full_name,
+            "registration_number": student.registration_number,
+            "is_verified": payload.is_verified,
+        },
+    )
+
     return student
 
 
@@ -177,6 +188,12 @@ async def delete_student(
 
     # Remove from Redis Sorted Sets
     await zrem_student_all(str(id))
+    await publish_leaderboard_event(
+        "STUDENT_REMOVED",
+        {
+            "student_id": str(id),
+        },
+    )
 
     # Deleting the parent User automatically cascades to StudentProfile and all 8 achievements
     user_stmt = select(User).where(User.id == student.user_id)

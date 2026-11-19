@@ -37,6 +37,7 @@ services:
       - leaderboard_network
 
   backend:
+    profiles: ["app", "full"]
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -69,6 +70,7 @@ services:
       - leaderboard_network
 
   frontend:
+    profiles: ["app", "full"]
     build:
       context: ./frontend
       dockerfile: Dockerfile

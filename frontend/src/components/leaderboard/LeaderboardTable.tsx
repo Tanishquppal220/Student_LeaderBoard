@@ -2,6 +2,7 @@ import React from 'react';
 import { ExternalLink, ChevronLeft, ChevronRight, User } from 'lucide-react';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { RankShiftBadge } from './RankShiftBadge';
 import type { LeaderboardStudentItem } from '../../types';
 
 interface LeaderboardTableProps {
@@ -12,6 +13,8 @@ interface LeaderboardTableProps {
   total: number;
   dimensionName: string;
   currentStudentId?: string;
+  rankDeltas?: Record<string, number>;
+  recentlyUpdatedId?: string | null;
   onPageChange: (newPage: number) => void;
   onSelectStudent: (student: LeaderboardStudentItem) => void;
 }
@@ -24,6 +27,8 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
   total,
   dimensionName,
   currentStudentId,
+  rankDeltas,
+  recentlyUpdatedId,
   onPageChange,
   onSelectStudent,
 }) => {
@@ -70,32 +75,39 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
             ) : (
               students.map((student) => {
                 const isCurrent = student.id === currentStudentId;
+                const isRecentlyUpdated = student.id === recentlyUpdatedId;
+                const delta = rankDeltas?.[student.id];
                 return (
                   <tr
                     key={student.id}
                     id={`student-row-${student.id}`}
                     onClick={() => onSelectStudent(student)}
-                    className={`cursor-pointer transition-colors ${
-                      isCurrent
-                        ? 'bg-primary/5 hover:bg-primary/10 border-l-4 border-l-primary'
-                        : 'hover:bg-canvas-soft/80'
+                    className={`cursor-pointer transition-all duration-300 ${
+                      isRecentlyUpdated
+                        ? 'bg-emerald-50/60 dark:bg-emerald-950/30 ring-1 ring-inset ring-emerald-400'
+                        : isCurrent
+                          ? 'bg-primary/5 hover:bg-primary/10 border-l-4 border-l-primary'
+                          : 'hover:bg-canvas-soft/80'
                     }`}
                   >
                     {/* Rank Number */}
                     <td className="py-3.5 px-4 font-mono font-bold text-center">
-                      <span
-                        className={`inline-flex items-center justify-center w-7 h-7 rounded-full text-xs ${
-                          student.rank === 1
-                            ? 'bg-amber-400/20 text-amber-800 font-black'
-                            : student.rank === 2
-                              ? 'bg-slate-200 text-slate-800 font-bold'
-                              : student.rank === 3
-                                ? 'bg-orange-200 text-orange-900 font-bold'
-                                : 'text-ink-muted bg-canvas-soft'
-                        }`}
-                      >
-                        #{student.rank}
-                      </span>
+                      <div className="flex items-center justify-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center justify-center w-7 h-7 rounded-full text-xs ${
+                            student.rank === 1
+                              ? 'bg-amber-400/20 text-amber-800 font-black'
+                              : student.rank === 2
+                                ? 'bg-slate-200 text-slate-800 font-bold'
+                                : student.rank === 3
+                                  ? 'bg-orange-200 text-orange-900 font-bold'
+                                  : 'text-ink-muted bg-canvas-soft'
+                          }`}
+                        >
+                          #{student.rank}
+                        </span>
+                        <RankShiftBadge delta={delta} />
+                      </div>
                     </td>
 
                     {/* Student Name & Handles */}

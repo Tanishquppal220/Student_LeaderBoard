@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -8,6 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_admin, require_student
 from app.api.v1.api import api_router
+from app.api.v1.websockets import (
+    leaderboard_websocket_endpoint,
+    redis_pubsub_listener,
+    ws_manager,
+)
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.init_db import init_db
@@ -20,12 +26,27 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan context manager for startup and shutdown routines."""
+    listener_task = None
     try:
         await init_db()
         logger.info("Application startup: Demo database accounts ready.")
     except Exception as exc:
         logger.warning("Could not auto-initialize demo database accounts: %s", exc)
+
+    try:
+        listener_task = asyncio.create_task(redis_pubsub_listener(ws_manager))
+        logger.info("Application startup: Redis Pub/Sub WebSocket listener active.")
+    except Exception as exc:
+        logger.warning("Could not start Redis Pub/Sub WebSocket listener: %s", exc)
+
     yield
+
+    if listener_task:
+        listener_task.cancel()
+        try:
+            await listener_task
+        except asyncio.CancelledError:
+            pass
     await close_redis()
 
 
@@ -48,6 +69,9 @@ app.add_middleware(
 
 # Mount API Routers
 app.include_router(api_router, prefix="/api/v1")
+
+# Convenience root WebSocket endpoint
+app.add_api_websocket_route("/ws/leaderboard", leaderboard_websocket_endpoint)
 
 
 @app.get("/health", tags=["Health"])

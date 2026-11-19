@@ -7,7 +7,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.redis import zadd_student_score, zrem_student_all
+from app.core.redis import (
+    publish_leaderboard_event,
+    zadd_student_score,
+    zget_student_rank,
+    zrem_student_all,
+)
 from app.models.connected_account import ConnectedAccount, PlatformType
 from app.models.scoring import ScoringWeight
 from app.models.user import StudentProfile
@@ -312,6 +317,13 @@ async def recalculate_student_score(
         raise ValueError(f"Student profile {student_id} not found")
 
     weights = await get_active_scoring_weights(db)
+    old_score = float(profile.composite_score or 0.0)
+    old_rank = (
+        await zget_student_rank("overall", str(profile.id))
+        if profile.is_verified
+        else None
+    )
+
     composite_score, breakdown = ScoringEngine.evaluate_student(
         profile, profile.connected_accounts, weights
     )
@@ -323,6 +335,60 @@ async def recalculate_student_score(
     await db.commit()
     await db.refresh(profile)
     await sync_student_to_leaderboard(profile, breakdown)
+
+    if profile.is_verified:
+        new_rank = await zget_student_rank("overall", str(profile.id))
+        rank_delta = (
+            (old_rank - new_rank)
+            if (old_rank is not None and new_rank is not None)
+            else 0
+        )
+        full_name = profile.name or ""
+        event_payload = {
+            "student_id": str(profile.id),
+            "student_name": full_name,
+            "registration_number": profile.registration_number,
+            "program": profile.program,
+            "branch": profile.branch,
+            "batch": profile.batch,
+            "dimension": "overall",
+            "old_score": old_score,
+            "new_score": composite_score,
+            "old_rank": old_rank,
+            "new_rank": new_rank,
+            "rank_delta": rank_delta,
+            "breakdown": {
+                "coding": round(
+                    (
+                        float(profile.github_score or 0.0)
+                        + float(profile.leetcode_score or 0.0)
+                    )
+                    / 2.0,
+                    2,
+                ),
+                "academics": round(float(profile.cgpa or 0.0) * 10.0, 2),
+                "innovation": round(
+                    (
+                        float(breakdown.get("projects", {}).get("normalized", 0.0))
+                        + float(breakdown.get("hackathons", {}).get("normalized", 0.0))
+                    )
+                    / 2.0,
+                    2,
+                ),
+            },
+        }
+        await publish_leaderboard_event("SCORE_UPDATED", event_payload)
+        if (old_rank is not None and old_rank <= 3) or (
+            new_rank is not None and new_rank <= 3
+        ):
+            await publish_leaderboard_event(
+                "PODIUM_CHANGED",
+                {
+                    **event_payload,
+                    "podium_rank": new_rank,
+                },
+            )
+
     return composite_score, breakdown
 
 
@@ -362,4 +428,10 @@ async def recompute_all_student_scores(db: AsyncSession) -> int:
         await sync_student_to_leaderboard(student, breakdown)
 
     await db.commit()
+    await publish_leaderboard_event(
+        "BATCH_RECALCULATION_COMPLETED",
+        {
+            "total_students": recalculated_count,
+        },
+    )
     return recalculated_count

@@ -7,6 +7,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import require_admin, require_student
 from app.core.database import get_db
+from app.core.redis import publish_leaderboard_event
 from app.models.scoring import ScoringWeight
 from app.models.user import StudentProfile
 from app.schemas.scoring import (
@@ -109,6 +110,15 @@ async def update_scoring_formula(
 
     # 4. Trigger bulk recomputation across all student profiles
     await recompute_all_student_scores(db)
+
+    await publish_leaderboard_event(
+        "FORMULA_UPDATED",
+        {
+            "version": next_v,
+            "notes": new_weights.notes,
+            "weights": new_weights.weights,
+        },
+    )
 
     return new_weights
 

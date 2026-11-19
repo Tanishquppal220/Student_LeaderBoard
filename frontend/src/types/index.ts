@@ -293,3 +293,36 @@ export interface PublicStudentShowcase {
   internships: Internship[];
   connected_accounts: ConnectedAccount[];
 }
+
+export type LeaderboardEventType =
+  | 'CONNECTED'
+  | 'PONG'
+  | 'SCORE_UPDATED'
+  | 'PODIUM_CHANGED'
+  | 'STUDENT_VERIFIED'
+  | 'STUDENT_UNVERIFIED'
+  | 'STUDENT_REMOVED'
+  | 'FORMULA_UPDATED'
+  | 'BATCH_RECALCULATION_COMPLETED';
+
+export interface LeaderboardEvent {
+  type: LeaderboardEventType;
+  timestamp?: string;
+  student_id?: string;
+  student_name?: string;
+  registration_number?: string;
+  program?: string;
+  branch?: string;
+  batch?: number;
+  dimension?: LeaderboardDimension;
+  old_score?: number;
+  new_score?: number;
+  old_rank?: number | null;
+  new_rank?: number | null;
+  rank_delta?: number;
+  podium_rank?: number;
+  is_verified?: boolean;
+  version?: number;
+  total_students?: number;
+  message?: string;
+}
