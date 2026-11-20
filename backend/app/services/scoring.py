@@ -58,12 +58,23 @@ class ScoringEngine:
         return round(min(100.0, max(0.0, (float(cgpa) / 10.0) * 100.0)), 2)
 
     @staticmethod
-    def calculate_projects_score(projects: Optional[List[Any]]) -> float:
-        """Projects saturation score based on verified dynamic scores and architectural depth."""
+    def calculate_projects_score(
+        projects: Optional[List[Any]],
+        decay_factor: float = 0.70,
+    ) -> float:
+        """Projects score using Rank-Ordered Geometric Decay with exponential saturation (K=60.0).
+
+        Verified projects are sorted descending by score:
+          - Rank 0 (Flagship project) receives 100% weight (gamma^0 = 1.0)
+          - Rank 1 (2nd best) receives 70% weight (gamma^1 = 0.70)
+          - Rank 2 (3rd best) receives 49% weight (gamma^2 = 0.49), etc.
+
+        Guarantees that a student's best work is never diluted or penalized by early smaller projects.
+        """
         if not projects:
             return 0.0
 
-        total_pts = 0.0
+        project_points: List[float] = []
         for p in projects:
             if not _is_achievement_verified(p):
                 continue
@@ -71,7 +82,7 @@ class ScoringEngine:
             awarded = getattr(p, "score_awarded", None)
             if awarded is not None and type(awarded).__name__ != "MagicMock":
                 try:
-                    total_pts += float(awarded)
+                    project_points.append(float(awarded))
                     continue
                 except (ValueError, TypeError):
                     pass
@@ -91,12 +102,21 @@ class ScoringEngine:
                 and type(p.demo_url).__name__ != "MagicMock"
             ):
                 pts += 10.0
-            total_pts += pts
+            project_points.append(pts)
 
-        if total_pts <= 0.0:
+        if not project_points:
             return 0.0
+
+        # Sort descending: best project receives 100% weight at rank 0
+        project_points.sort(reverse=True)
+
+        effective_points = 0.0
+        for rank, pts in enumerate(project_points):
+            weight = decay_factor**rank
+            effective_points += pts * weight
+
         # Saturation K = 60.0
-        score = 100.0 * (1.0 - math.exp(-total_pts / 60.0))
+        score = 100.0 * (1.0 - math.exp(-effective_points / 60.0))
         return round(min(100.0, max(0.0, score)), 2)
 
     @staticmethod

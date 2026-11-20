@@ -155,7 +155,12 @@ def test_verified_dynamic_score_awarded_projects():
     # 100 * (1 - e^(-45 / 60)) = 100 * (1 - e^(-0.75)) = 100 * (1 - 0.472366) = 52.76
     assert score == 52.76
 
-    # Adding a Tier 2 Todo project (10 pts) -> Total = 55 pts
+    # Adding a Tier 2 Todo project (10 pts)
+    # Under Rank-Ordered Decay (gamma=0.70):
+    # p_saas is Rank 0 (100% weight) -> 45.0 pts
+    # p_todo is Rank 1 (70% weight)  -> 7.0 pts
+    # Effective Points = 52.0 pts
+    # 100 * (1 - e^(-52 / 60)) = 57.96
     p_todo = MagicMock(
         verification_status="VERIFIED",
         score_awarded=10.0,
@@ -164,8 +169,70 @@ def test_verified_dynamic_score_awarded_projects():
         demo_url=None,
     )
     score_both = ScoringEngine.calculate_projects_score([p_saas, p_todo])
-    # 100 * (1 - e^(-55 / 60)) = 100 * (1 - e^(-0.9167)) = 100 * (1 - 0.3998) = 60.01
-    assert score_both == 60.02
+    assert score_both == 57.96
+
+
+def test_projects_rank_ordered_decay_order_independence():
+    """Verify that uploading order does not affect the final cumulative score."""
+    p_early_sem1 = MagicMock(
+        verification_status="VERIFIED",
+        score_awarded=15.0,
+        score=None,
+        repo_url=None,
+        demo_url=None,
+    )
+    p_late_sem5 = MagicMock(
+        verification_status="VERIFIED",
+        score_awarded=38.5,
+        score=None,
+        repo_url=None,
+        demo_url=None,
+    )
+
+    # Order 1: Sem 1 first, then Sem 5
+    score_order_1 = ScoringEngine.calculate_projects_score([p_early_sem1, p_late_sem5])
+    # Order 2: Sem 5 first, then Sem 1
+    score_order_2 = ScoringEngine.calculate_projects_score([p_late_sem5, p_early_sem1])
+
+    # Both must be strictly identical:
+    # Effective Points = 38.5 * 1.0 + 15.0 * 0.70 = 38.5 + 10.5 = 49.0
+    # 100 * (1 - e^(-49 / 60)) = 55.81
+    assert score_order_1 == score_order_2 == 55.81
+
+
+def test_projects_rank_ordered_decay_flagship_dominance():
+    """Verify that a high-value late project is never diluted by multiple small early projects."""
+    # 5 toy projects (10 pts each)
+    toy_projects = [
+        MagicMock(
+            verification_status="VERIFIED",
+            score_awarded=10.0,
+            score=None,
+            repo_url=None,
+            demo_url=None,
+        )
+        for _ in range(5)
+    ]
+    score_toys = ScoringEngine.calculate_projects_score(toy_projects)
+    # 10 * (1 + 0.7 + 0.49 + 0.343 + 0.2401) = 27.731 effective pts -> score = 37.01
+    assert score_toys == 37.01
+
+    # Student adds 1 stellar flagship project (40.0 pts)
+    flagship = MagicMock(
+        verification_status="VERIFIED",
+        score_awarded=40.0,
+        score=None,
+        repo_url=None,
+        demo_url=None,
+    )
+    score_with_flagship = ScoringEngine.calculate_projects_score(
+        toy_projects + [flagship]
+    )
+    # Flagship claims Rank 0 (40.0 * 1.0)
+    # Effective points = 40.0 + 27.73 * 0.70 = 40.0 + 19.41 = 59.41
+    # 100 * (1 - e^(-59.41 / 60)) = 62.85
+    assert score_with_flagship == 62.85
+    assert score_with_flagship > score_toys + 25.0
 
 
 def test_verified_dynamic_score_awarded_certifications():
