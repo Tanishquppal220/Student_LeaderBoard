@@ -71,17 +71,41 @@ class Settings(BaseSettings):
         description="GitHub OAuth Callback Redirect URI",
     )
 
-    # AWS Bedrock AI Evaluation Engine
+    # Model-Agnostic AI Evaluation Engine
+    LLM_PROVIDER: str = Field(
+        default="bedrock",
+        description="Active AI provider: 'bedrock', 'ollama', 'openai_compatible', 'mock'",
+    )
+    LLM_REPO_MODEL: str = Field(
+        default="us.anthropic.claude-haiku-4-5-20251001-v1:0",
+        description="Model for code analysis & project complexity (e.g. Claude Haiku, Qwen 2.5 7B, Gemma 4)",
+    )
+    LLM_DOC_MODEL: str = Field(
+        default="us.anthropic.claude-sonnet-4-20250514-v1:0",
+        description="Model for multimodal document & certificate OCR (e.g. Claude Sonnet 4, Qwen2-VL)",
+    )
+    LLM_BASE_URL: str = Field(
+        default="http://localhost:11434/v1",
+        description="Base URL for Ollama / vLLM / OpenAI-compatible endpoint",
+    )
+    LLM_API_KEY: str = Field(
+        default="ollama",
+        description="API key for OpenAI-compatible endpoint (dummy key for local Ollama)",
+    )
+    LLM_TEMPERATURE: float = 0.1
+    LLM_MAX_TOKENS: int = 2000
+
+    # AWS Bedrock Specific Settings (used when LLM_PROVIDER="bedrock")
     AWS_ACCESS_KEY_ID: str = Field(default="", description="AWS Access Key ID")
     AWS_SECRET_ACCESS_KEY: str = Field(default="", description="AWS Secret Access Key")
     AWS_REGION: str = Field(default="us-east-1", description="AWS Bedrock Region")
     BEDROCK_REPO_MODEL_ID: str = Field(
         default="us.anthropic.claude-haiku-4-5-20251001-v1:0",
-        description="Bedrock model for GitHub code & project complexity evaluation",
+        description="Legacy alias for Bedrock repo model ID",
     )
     BEDROCK_DOC_MODEL_ID: str = Field(
         default="us.anthropic.claude-sonnet-4-20250514-v1:0",
-        description="Bedrock model for multimodal document & certificate OCR",
+        description="Legacy alias for Bedrock doc model ID",
     )
 
     # Document Upload & Storage Settings

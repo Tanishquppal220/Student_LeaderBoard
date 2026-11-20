@@ -83,5 +83,68 @@ async def test_evaluation_worker_process_project_job(client: AsyncClient):
         assert project.confidence_score is not None
         assert project.confidence_score > 0.8
         assert project.ai_evaluation is not None
-        assert project.verified_by == "AI_ENGINE_HAIKU_4_5"
+        assert "AI_ENGINE" in project.verified_by
         assert project.verified_at is not None
+
+
+@pytest.mark.asyncio
+async def test_evaluation_worker_needs_clarification_triage(client: AsyncClient):
+    headers, student_id = await _register_student(client, "clarify_worker")
+
+    # Create a project
+    proj_res = await client.post(
+        "/api/v1/students/me/projects",
+        headers=headers,
+        json={
+            "title": "Ambiguous Prototype",
+            "description": "Simple prototype with minimal commits",
+            "tech_stack": ["Python"],
+        },
+    )
+    assert proj_res.status_code == 201
+    proj_id = proj_res.json()["id"]
+
+    # Mock an evaluation result in the 60-84% confidence range
+    from unittest.mock import patch
+
+    from app.core.llm.mock_provider import MockLLMProvider
+    from app.models.achievements import AchievementClarification
+
+    custom_mock = {
+        "tier": 2,
+        "score_awarded": 15.0,
+        "confidence_score": 0.72,
+        "fraud_flag": False,
+        "justification": "Repository lacks tests and deployment proof.",
+        "clarification_prompt": "Please provide repository commit logs or a working demo link.",
+    }
+
+    worker = EvaluationWorker(consumer_name="test-worker-clarify", concurrency=1)
+    job_payload = {
+        "achievement_type": "project",
+        "achievement_id": str(proj_id),
+        "student_id": str(student_id),
+    }
+
+    with patch(
+        "app.services.evaluators.project_evaluator.get_llm_client",
+        return_value=MockLLMProvider(custom_mock),
+    ):
+        await worker.process_job("test-msg-clarify", job_payload)
+
+    # Verify status is NEEDS_CLARIFICATION and inquiry was saved in DB
+    async with AsyncSessionLocal() as session:
+        p_stmt = select(Project).where(Project.id == uuid.UUID(proj_id))
+        project = (await session.execute(p_stmt)).scalar_one_or_none()
+        assert (
+            project.verification_status == VerificationStatus.NEEDS_CLARIFICATION.value
+        )
+        assert project.score_awarded is None
+
+        c_stmt = select(AchievementClarification).where(
+            AchievementClarification.achievement_id == uuid.UUID(proj_id)
+        )
+        clarification = (await session.execute(c_stmt)).scalar_one_or_none()
+        assert clarification is not None
+        assert clarification.sender == "AI_AGENT"
+        assert "working demo link" in clarification.message

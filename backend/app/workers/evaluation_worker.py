@@ -15,12 +15,22 @@ from app.core.redis import (
     read_evaluation_stream_batch,
 )
 from app.models.achievements import (
+    AchievementClarification,
     Certification,
     Hackathon,
     Internship,
     Project,
     Publication,
     VerificationStatus,
+)
+from app.models.user import StudentProfile
+from app.services.evaluators import (
+    CertificateEvaluator,
+    EvaluationResult,
+    HackathonEvaluator,
+    InternshipEvaluator,
+    ProjectEvaluator,
+    PublicationEvaluator,
 )
 from app.services.scoring import recalculate_student_score
 
@@ -39,11 +49,24 @@ ACHIEVEMENT_MODEL_MAP: Dict[str, Type[Any]] = {
     "publications": Publication,
 }
 
+EVALUATOR_REGISTRY: Dict[str, Any] = {
+    "project": ProjectEvaluator(),
+    "projects": ProjectEvaluator(),
+    "certification": CertificateEvaluator(),
+    "certifications": CertificateEvaluator(),
+    "internship": InternshipEvaluator(),
+    "internships": InternshipEvaluator(),
+    "hackathon": HackathonEvaluator(),
+    "hackathons": HackathonEvaluator(),
+    "publication": PublicationEvaluator(),
+    "publications": PublicationEvaluator(),
+}
+
 
 class EvaluationWorker:
     """
-    Asynchronous consumer worker that reads evaluation tasks from Redis Streams
-    and processes them within bounded concurrency limits.
+    Asynchronous consumer worker that reads evaluation tasks from Redis Streams,
+    dispatches them to domain-specific AI evaluators, and triages decisions.
     """
 
     def __init__(
@@ -119,7 +142,8 @@ class EvaluationWorker:
 
     async def process_job(self, msg_id: str, payload: Dict[str, Any]):
         """
-        Processes an individual evaluation task, updates DB verification status,
+        Processes an individual evaluation task using the domain evaluator,
+        applies confidence threshold triage, updates DB verification status,
         recalculates leaderboard score, and emits WebSocket notification.
         """
         achievement_type = str(payload.get("achievement_type", "")).lower().strip()
@@ -160,40 +184,81 @@ class EvaluationWorker:
                 )
                 return
 
+            profile_stmt = select(StudentProfile).where(StudentProfile.id == student_id)
+            profile_res = await session.execute(profile_stmt)
+            student_profile = profile_res.scalar_one_or_none()
+
             # Mark as processing
             achievement.verification_status = VerificationStatus.PROCESSING.value
             await session.commit()
 
-            # Placeholder/Baseline Evaluation for Sprint 7
-            # Note: In Sprint 8, domain-specific evaluators (GitHubCrawler, BedrockOCR, etc.)
-            # will be dispatched here.
-            score_awarded = getattr(achievement, "score_awarded", None) or 15.0
-            confidence = 0.90
-            verification_status = VerificationStatus.VERIFIED.value
+            # 1. Dispatch to Domain Evaluator
+            evaluator = EVALUATOR_REGISTRY.get(achievement_type)
+            if evaluator:
+                eval_result: EvaluationResult = await evaluator.evaluate(
+                    achievement, student_profile
+                )
+            else:
+                eval_result = EvaluationResult(
+                    tier=2,
+                    tier_label="Standard Verified Submission",
+                    score_awarded=15.0,
+                    confidence_score=0.90,
+                    justification=f"Automated evaluation for {achievement_type}.",
+                )
 
+            # 2. Confidence & Two-Way Dialogue Triage
+            auto_approve_thresh = settings.AI_AUTO_APPROVE_THRESHOLD
+            score_to_award: Optional[float] = None
+
+            if (
+                eval_result.confidence_score >= auto_approve_thresh
+                and not eval_result.fraud_flag
+            ):
+                # AUTO-APPROVE
+                verification_status = VerificationStatus.VERIFIED.value
+                score_to_award = eval_result.score_awarded
+            elif (
+                0.60 <= eval_result.confidence_score < auto_approve_thresh
+                or eval_result.clarification_prompt
+            ):
+                # TWO-WAY CLARIFICATION: Post inquiry to student
+                verification_status = VerificationStatus.NEEDS_CLARIFICATION.value
+                score_to_award = None
+
+                clarification = AchievementClarification(
+                    achievement_type=achievement_type,
+                    achievement_id=achievement_id,
+                    student_id=student_id,
+                    sender="AI_AGENT",
+                    message=(
+                        eval_result.clarification_prompt
+                        or "Please provide additional supporting documentation or details for this achievement."
+                    ),
+                )
+                session.add(clarification)
+            else:
+                # FLAGGED FOR HUMAN / ADMIN REVIEW
+                verification_status = VerificationStatus.FLAGGED_FOR_REVIEW.value
+                score_to_award = (
+                    0.0 if eval_result.fraud_flag else eval_result.score_awarded
+                )
+
+            # 3. Update Database Record
             achievement.verification_status = verification_status
-            achievement.score_awarded = float(score_awarded)
-            achievement.confidence_score = confidence
-            achievement.ai_evaluation = {
-                "tier": 2,
-                "tier_label": "Standard Verified Submission",
-                "score_awarded": float(score_awarded),
-                "confidence": confidence,
-                "fraud_flag": False,
-                "justification": f"Automated verification for {achievement_type} submission.",
-                "actionable_tips": [
-                    "Keep your submissions up to date with proof documentation."
-                ],
-            }
+            achievement.score_awarded = score_to_award
+            achievement.confidence_score = eval_result.confidence_score
+            achievement.ai_evaluation = eval_result.model_dump()
             achievement.verified_at = datetime.now(timezone.utc)
-            achievement.verified_by = "AI_ENGINE_HAIKU_4_5"
+            achievement.verified_by = f"AI_ENGINE_{settings.LLM_PROVIDER.upper()}"
 
             await session.commit()
 
-            # Recalculate student scores & update Redis Sorted Sets
-            await recalculate_student_score(student_id, session)
+            # 4. If verified, recalculate student scores & update Redis Sorted Sets
+            if verification_status == VerificationStatus.VERIFIED.value:
+                await recalculate_student_score(student_id, session)
 
-            # Broadcast live update over WebSockets
+            # 5. Broadcast live update over WebSockets
             await publish_leaderboard_event(
                 "ACHIEVEMENT_EVALUATED",
                 {
@@ -201,17 +266,19 @@ class EvaluationWorker:
                     "achievement_type": achievement_type,
                     "achievement_id": str(achievement_id),
                     "status": verification_status,
-                    "score_awarded": float(score_awarded),
-                    "confidence": confidence,
+                    "score_awarded": score_to_award,
+                    "confidence": eval_result.confidence_score,
+                    "clarification_prompt": eval_result.clarification_prompt,
                 },
             )
 
             logger.info(
-                "Successfully evaluated %s %s for student %s (Score: %.2f)",
+                "Evaluated %s %s for student %s -> Status: %s (Score: %s)",
                 achievement_type,
                 achievement_id,
                 student_id,
-                float(score_awarded),
+                verification_status,
+                score_to_award,
             )
 
     async def stop(self):
