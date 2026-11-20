@@ -212,6 +212,18 @@ async def delete_certification(
     status_code=status.HTTP_201_CREATED,
     summary="Add a completed MOOC course",
 )
+@router.post(
+    "/me/mooc-courses",
+    response_model=MoocCourseResponse,
+    status_code=status.HTTP_201_CREATED,
+    include_in_schema=False,
+)
+@router.post(
+    "/me/mooc_courses",
+    response_model=MoocCourseResponse,
+    status_code=status.HTTP_201_CREATED,
+    include_in_schema=False,
+)
 async def add_mooc_course(
     payload: MoocCourseCreate,
     current_profile: StudentProfile = Depends(require_student),
@@ -232,6 +244,16 @@ async def add_mooc_course(
     "/me/moocs/{id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a MOOC course",
+)
+@router.delete(
+    "/me/mooc-courses/{id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    include_in_schema=False,
+)
+@router.delete(
+    "/me/mooc_courses/{id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    include_in_schema=False,
 )
 async def delete_mooc_course(
     id: uuid.UUID,
@@ -474,6 +496,18 @@ async def delete_workshop(
     status_code=status.HTTP_201_CREATED,
     summary="Add a leadership or club role",
 )
+@router.post(
+    "/me/leadership-roles",
+    response_model=LeadershipRoleResponse,
+    status_code=status.HTTP_201_CREATED,
+    include_in_schema=False,
+)
+@router.post(
+    "/me/leadership_roles",
+    response_model=LeadershipRoleResponse,
+    status_code=status.HTTP_201_CREATED,
+    include_in_schema=False,
+)
 async def add_leadership_role(
     payload: LeadershipRoleCreate,
     current_profile: StudentProfile = Depends(require_student),
@@ -494,6 +528,16 @@ async def add_leadership_role(
     "/me/leadership/{id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a leadership role",
+)
+@router.delete(
+    "/me/leadership-roles/{id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    include_in_schema=False,
+)
+@router.delete(
+    "/me/leadership_roles/{id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    include_in_schema=False,
 )
 async def delete_leadership_role(
     id: uuid.UUID,

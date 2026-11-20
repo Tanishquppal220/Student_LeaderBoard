@@ -145,3 +145,77 @@ async def test_admin_cannot_access_student_me(client: AsyncClient):
     )
     assert res.status_code == 403
     assert "student role required" in res.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_mooc_courses_and_leadership_aliases(client: AsyncClient):
+    """Ensure frontend category aliases (/mooc-courses, /leadership-roles) succeed with 201 and 204."""
+    suffix = uuid.uuid4().hex[:6]
+    email = f"student.{suffix}@univ.edu"
+    password = "SecurePassword123!"
+    reg_number = f"2026{int(uuid.uuid4().int % 1000000):06d}"
+
+    reg_res = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": email,
+            "password": password,
+            "name": "MOOC Test Student",
+            "registration_number": reg_number,
+            "program": "BTech",
+            "branch": "CSE",
+            "batch": 2026,
+            "cgpa": 8.5,
+        },
+    )
+    assert reg_res.status_code == 201
+
+    login_res = await client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": password},
+    )
+    token = login_res.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # 1. POST /api/v1/students/me/mooc-courses (the exact user payload)
+    mooc_payload = {
+        "course_name": "Advanced Distributed System",
+        "platform": "NPTEL",
+        "duration_hours": 40,
+        "completion_date": "2026-11-20",
+        "certificate_url": "https://beta.nptel.ac.in/certificates/download/NOC-21NN-HRRF-EWBJA/",
+    }
+    mooc_res = await client.post(
+        "/api/v1/students/me/mooc-courses",
+        json=mooc_payload,
+        headers=headers,
+    )
+    assert mooc_res.status_code == 201
+    mooc_id = mooc_res.json()["id"]
+
+    # 2. DELETE /api/v1/students/me/mooc-courses/{id}
+    del_res = await client.delete(
+        f"/api/v1/students/me/mooc-courses/{mooc_id}",
+        headers=headers,
+    )
+    assert del_res.status_code == 204
+
+    # 3. POST /api/v1/students/me/leadership-roles
+    ldr_payload = {
+        "club_or_org": "Google Developer Student Club",
+        "role": "Technical Lead",
+    }
+    ldr_res = await client.post(
+        "/api/v1/students/me/leadership-roles",
+        json=ldr_payload,
+        headers=headers,
+    )
+    assert ldr_res.status_code == 201
+    ldr_id = ldr_res.json()["id"]
+
+    # 4. DELETE /api/v1/students/me/leadership-roles/{id}
+    del_ldr = await client.delete(
+        f"/api/v1/students/me/leadership-roles/{ldr_id}",
+        headers=headers,
+    )
+    assert del_ldr.status_code == 204

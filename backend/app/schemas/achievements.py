@@ -97,7 +97,7 @@ class MoocCourseCreate(BaseAchievementSchema):
     platform: str = Field(min_length=1, max_length=100)
     course_name: str = Field(min_length=1, max_length=200)
     duration_hours: PositiveInt = Field(
-        le=10000, description="Duration in hours (at least 1)"
+        default=40, le=10000, description="Duration in hours (at least 1)"
     )
     completion_date: Optional[date] = None
     certificate_url: Optional[HttpUrl] = None
