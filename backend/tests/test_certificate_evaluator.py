@@ -29,10 +29,14 @@ async def test_certificate_evaluator_standard():
     )
     profile = StudentProfile(name="Mock Student")
 
-    result = await evaluator.evaluate(cert, profile)
-    assert result.tier >= 1 and result.tier <= 5
-    assert result.score_awarded > 0
-    assert result.fraud_flag is False
+    with patch(
+        "app.services.evaluators.certificate_evaluator.get_llm_client",
+        return_value=MockLLMProvider({"recipient_name": "Mock Student"}),
+    ):
+        result = await evaluator.evaluate(cert, profile)
+        assert result.tier >= 1 and result.tier <= 5
+        assert result.score_awarded > 0
+        assert result.fraud_flag is False
 
 
 @pytest.mark.asyncio
@@ -45,10 +49,14 @@ async def test_certificate_evaluator_identity_mismatch_fraud():
     # Profile name does not match the certificate recipient name "Mock Student" returned by mock LLM
     profile = StudentProfile(name="Completely Different Person")
 
-    result = await evaluator.evaluate(cert, profile)
-    assert result.fraud_flag is True
-    assert result.score_awarded == 0.0
-    assert "Identity Mismatch" in result.justification
+    with patch(
+        "app.services.evaluators.certificate_evaluator.get_llm_client",
+        return_value=MockLLMProvider({"recipient_name": "Mock Student"}),
+    ):
+        result = await evaluator.evaluate(cert, profile)
+        assert result.fraud_flag is True
+        assert result.score_awarded == 0.0
+        assert "Identity Mismatch" in result.justification
 
 
 @pytest.mark.asyncio

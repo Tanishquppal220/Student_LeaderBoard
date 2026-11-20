@@ -141,7 +141,9 @@ Student Co-Authorship Verified: {author_matched}
         justification = raw_result.get(
             "justification", f"Evaluated as Tier {tier} publication."
         )
-        clarification_prompt = None
+        clarification_prompt = raw_result.get("clarification_prompt")
+        if 0.60 <= confidence < 0.85 and not clarification_prompt:
+            clarification_prompt = "Please provide a valid CrossRef DOI or direct link to the indexed proceedings."
 
         # Authorship enforcement if CrossRef returned authors but student wasn't among them
         if crossref_data and authors_found and not author_matched and profile_name:

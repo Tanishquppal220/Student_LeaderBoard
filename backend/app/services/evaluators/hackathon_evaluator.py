@@ -116,7 +116,7 @@ Has Uploaded Proof Document: {bool(doc_bytes)}
         justification = raw_result.get(
             "justification", f"Evaluated as Tier {tier} hackathon."
         )
-        clarification_prompt = None
+        clarification_prompt = raw_result.get("clarification_prompt")
 
         # 3. Name & Identity Verification
         if profile_name and extracted_name:
@@ -135,6 +135,8 @@ Has Uploaded Proof Document: {bool(doc_bytes)}
                     f"The name on your hackathon certificate appears as '{extracted_name}', while your "
                     f"profile name is '{profile_name}'. Please verify your team roster or upload student ID."
                 )
+        elif 0.60 <= confidence < 0.85 and not clarification_prompt:
+            clarification_prompt = "Please provide a link to the official hackathon project gallery or upload certificate proof."
 
         return EvaluationResult(
             tier=tier,

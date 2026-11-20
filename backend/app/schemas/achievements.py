@@ -4,6 +4,7 @@ from datetime import date as py_date
 from typing import Any, Dict, List, Optional
 
 from pydantic import (
+    AliasChoices,
     BaseModel,
     ConfigDict,
     Field,
@@ -179,8 +180,14 @@ class ProjectCreate(BaseAchievementSchema):
     title: str = Field(min_length=1, max_length=200)
     description: Optional[str] = None
     tech_stack: List[str] = Field(default_factory=list, description="Technologies used")
-    github_url: Optional[HttpUrl] = None
-    live_url: Optional[HttpUrl] = None
+    github_url: Optional[HttpUrl] = Field(
+        default=None,
+        validation_alias=AliasChoices("github_url", "repo_url"),
+    )
+    live_url: Optional[HttpUrl] = Field(
+        default=None,
+        validation_alias=AliasChoices("live_url", "demo_url"),
+    )
 
     @field_validator("title", mode="before")
     @classmethod
@@ -196,11 +203,16 @@ class ProjectCreate(BaseAchievementSchema):
     def clean_desc(cls, v: Optional[str]) -> Optional[str]:
         return cls.sanitize_string(v)
 
-    @field_validator("tech_stack")
+    @field_validator("tech_stack", mode="before")
     @classmethod
-    def clean_tech_stack(cls, v: List[str]) -> List[str]:
-        cleaned = [t.strip() for t in v if isinstance(t, str) and t.strip()]
-        return cleaned
+    def clean_tech_stack(cls, v: Any) -> List[str]:
+        if isinstance(v, str):
+            return [t.strip() for t in v.split(",") if t.strip()]
+        if isinstance(v, (list, tuple)):
+            return [str(t).strip() for t in v if str(t).strip()]
+        if v is None:
+            return []
+        return v
 
     @field_validator("github_url", "live_url", mode="before")
     @classmethod

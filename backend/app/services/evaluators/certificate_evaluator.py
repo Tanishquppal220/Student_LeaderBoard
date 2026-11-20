@@ -139,7 +139,7 @@ Has Uploaded Proof Document: {bool(doc_bytes)}
         justification = raw_result.get(
             "justification", f"Evaluated as Tier {tier} certificate."
         )
-        clarification_prompt = None
+        clarification_prompt = raw_result.get("clarification_prompt")
 
         # 3. Name Match & Fraud Verification
         if profile_name and extracted_name:
@@ -161,6 +161,8 @@ Has Uploaded Proof Document: {bool(doc_bytes)}
                     f"profile name is '{profile_name}'. Please confirm if this is your legal name or upload "
                     "institutional photo ID verification."
                 )
+        elif 0.60 <= confidence < 0.85 and not clarification_prompt:
+            clarification_prompt = "Please provide a verifiable credential URL or upload your official certificate PDF."
 
         return EvaluationResult(
             tier=tier,

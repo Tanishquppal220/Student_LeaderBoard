@@ -119,7 +119,7 @@ Has Uploaded Proof Document: {bool(doc_bytes)}
         justification = raw_result.get(
             "justification", f"Evaluated as Tier {tier} internship."
         )
-        clarification_prompt = None
+        clarification_prompt = raw_result.get("clarification_prompt")
 
         # 3. Name & Identity Verification
         if profile_name and extracted_name:
@@ -138,6 +138,8 @@ Has Uploaded Proof Document: {bool(doc_bytes)}
                     f"The name on your internship offer letter appears as '{extracted_name}', while your "
                     f"profile name is '{profile_name}'. Please upload proof of your institutional student ID."
                 )
+        elif 0.60 <= confidence < 0.85 and not clarification_prompt:
+            clarification_prompt = "Please provide an official corporate email verification or offer letter document."
 
         return EvaluationResult(
             tier=tier,

@@ -237,3 +237,16 @@ def test_achievement_schemas_numerical_boundaries():
         tech_stack=["  FastAPI  ", "Next.js", " "],
     )
     assert proj.tech_stack == ["FastAPI", "Next.js"]
+
+    # Project tech stack parses comma-separated strings and URL aliases
+    proj_str = ProjectCreate.model_validate(
+        {
+            "title": "Cloud Stream Ingest",
+            "tech_stack": "Python, FastAPI, Redis, Docker",
+            "repo_url": "https://github.com/test/cloud-stream",
+            "demo_url": "https://stream.demo.app",
+        }
+    )
+    assert proj_str.tech_stack == ["Python", "FastAPI", "Redis", "Docker"]
+    assert str(proj_str.github_url) == "https://github.com/test/cloud-stream"
+    assert "https://stream.demo.app" in str(proj_str.live_url)

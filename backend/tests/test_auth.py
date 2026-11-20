@@ -161,3 +161,44 @@ async def test_login_failure_with_wrong_password(client: AsyncClient):
     )
     assert bad_login.status_code == 401
     assert "invalid email or password" in bad_login.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_oauth2_password_form_login_token_endpoint(client: AsyncClient):
+    """Verify standard OAuth2 form-data login at /api/v1/auth/token works for Swagger UI."""
+    suffix = uuid.uuid4().hex[:6]
+    email = f"swagger.{suffix}@univ.edu"
+    password = "SwaggerSecret123!"
+    reg_number = f"2026{int(uuid.uuid4().int % 1000000):06d}"
+
+    await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": email,
+            "password": password,
+            "name": "Swagger User",
+            "registration_number": reg_number,
+            "program": "BTech",
+            "branch": "CSE",
+            "batch": 2026,
+        },
+    )
+
+    # 1. Form-data login (OAuth2 password flow)
+    token_res = await client.post(
+        "/api/v1/auth/token",
+        data={"username": email, "password": password},
+    )
+    assert token_res.status_code == 200
+    token_data = token_res.json()
+    assert "access_token" in token_data
+    assert token_data["token_type"] == "bearer"
+
+    # 2. Authenticate with returned token on /auth/me
+    token = token_data["access_token"]
+    me_res = await client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert me_res.status_code == 200
+    assert me_res.json()["email"] == email

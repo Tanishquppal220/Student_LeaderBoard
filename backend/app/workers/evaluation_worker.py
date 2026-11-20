@@ -188,6 +188,8 @@ class EvaluationWorker:
             profile_res = await session.execute(profile_stmt)
             student_profile = profile_res.scalar_one_or_none()
 
+            previous_status = achievement.verification_status
+
             # Mark as processing
             achievement.verification_status = VerificationStatus.PROCESSING.value
             await session.commit()
@@ -254,8 +256,11 @@ class EvaluationWorker:
 
             await session.commit()
 
-            # 4. If verified, recalculate student scores & update Redis Sorted Sets
-            if verification_status == VerificationStatus.VERIFIED.value:
+            # 4. If newly verified OR previously verified (revocation/re-eval), recalculate student scores
+            if (
+                verification_status == VerificationStatus.VERIFIED.value
+                or previous_status == VerificationStatus.VERIFIED.value
+            ):
                 await recalculate_student_score(student_id, session)
 
             # 5. Broadcast live update over WebSockets
@@ -268,6 +273,11 @@ class EvaluationWorker:
                     "status": verification_status,
                     "score_awarded": score_to_award,
                     "confidence": eval_result.confidence_score,
+                    "tier": eval_result.tier,
+                    "tier_label": eval_result.tier_label,
+                    "justification": eval_result.justification,
+                    "actionable_tips": eval_result.actionable_tips,
+                    "fraud_flag": eval_result.fraud_flag,
                     "clarification_prompt": eval_result.clarification_prompt,
                 },
             )
