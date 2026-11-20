@@ -1,5 +1,5 @@
 import uuid
-from typing import Type
+from typing import List, Type
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, HttpUrl
@@ -11,6 +11,7 @@ from app.api.deps import require_student
 from app.core.database import get_db
 from app.core.redis import enqueue_evaluation_job
 from app.models.achievements import (
+    AchievementClarification,
     Certification,
     Hackathon,
     Internship,
@@ -18,11 +19,14 @@ from app.models.achievements import (
     MoocCourse,
     Project,
     Publication,
+    VerificationStatus,
     Workshop,
 )
 from app.models.base import TimeStampedModel
 from app.models.user import StudentProfile
 from app.schemas.achievements import (
+    AchievementClarificationCreate,
+    AchievementClarificationResponse,
     CertificationCreate,
     CertificationResponse,
     HackathonCreate,
@@ -498,3 +502,130 @@ async def delete_leadership_role(
 ):
     await _delete_achievement(LeadershipRole, id, current_profile.id, db)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- 9. Achievement Clarifications & Two-Way Interrogation ---
+
+ACHIEVEMENT_CATEGORY_MAP = {
+    "certifications": (Certification, "certification"),
+    "hackathons": (Hackathon, "hackathon"),
+    "projects": (Project, "project"),
+    "publications": (Publication, "publication"),
+    "internships": (Internship, "internship"),
+}
+
+
+@router.get(
+    "/me/{category}/{id}/clarifications",
+    response_model=List[AchievementClarificationResponse],
+    summary="Get clarification dialogue history for an achievement",
+)
+@router.get(
+    "/me/{category}/{id}/clarification",
+    response_model=List[AchievementClarificationResponse],
+    include_in_schema=False,
+)
+async def get_achievement_clarifications(
+    category: str,
+    id: uuid.UUID,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    if category not in ACHIEVEMENT_CATEGORY_MAP:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Category '{category}' does not support AI evaluations or clarifications",
+        )
+    model_cls, _ = ACHIEVEMENT_CATEGORY_MAP[category]
+    stmt = select(model_cls).where(
+        model_cls.id == id,
+        model_cls.student_id == current_profile.id,
+    )
+    res = await db.execute(stmt)
+    if not res.scalar_one_or_none():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Achievement not found",
+        )
+
+    c_stmt = (
+        select(AchievementClarification)
+        .where(
+            AchievementClarification.achievement_id == id,
+            AchievementClarification.student_id == current_profile.id,
+        )
+        .order_by(AchievementClarification.created_at.asc())
+    )
+    c_res = await db.execute(c_stmt)
+    return c_res.scalars().all()
+
+
+@router.post(
+    "/me/{category}/{id}/clarifications",
+    response_model=AchievementClarificationResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Submit student response to an AI clarification inquiry",
+)
+@router.post(
+    "/me/{category}/{id}/clarification",
+    response_model=AchievementClarificationResponse,
+    status_code=status.HTTP_201_CREATED,
+    include_in_schema=False,
+)
+async def submit_achievement_clarification(
+    category: str,
+    id: uuid.UUID,
+    payload: AchievementClarificationCreate,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    if category not in ACHIEVEMENT_CATEGORY_MAP:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Category '{category}' does not support AI evaluations or clarifications",
+        )
+    model_cls, ach_type = ACHIEVEMENT_CATEGORY_MAP[category]
+    stmt = select(model_cls).where(
+        model_cls.id == id,
+        model_cls.student_id == current_profile.id,
+    )
+    res = await db.execute(stmt)
+    achievement = res.scalar_one_or_none()
+    if not achievement:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Achievement not found",
+        )
+
+    # If supporting document was uploaded, update the achievement's document_path if empty
+    if payload.supporting_document_path and not getattr(
+        achievement, "document_path", None
+    ):
+        if hasattr(achievement, "document_path"):
+            achievement.document_path = payload.supporting_document_path
+
+    clarification = AchievementClarification(
+        achievement_type=ach_type,
+        achievement_id=id,
+        student_id=current_profile.id,
+        sender="STUDENT",
+        message=payload.message.strip(),
+        supporting_document_path=payload.supporting_document_path,
+        supporting_url=payload.supporting_url,
+    )
+    db.add(clarification)
+
+    # Set status to PROCESSING and re-enqueue for AI re-evaluation
+    achievement.verification_status = VerificationStatus.PROCESSING.value
+    await db.commit()
+    await db.refresh(clarification)
+
+    await enqueue_evaluation_job(
+        {
+            "achievement_type": ach_type,
+            "achievement_id": str(id),
+            "student_id": str(current_profile.id),
+        }
+    )
+
+    return clarification

@@ -131,9 +131,22 @@ class MoocCourseResponse(BaseAchievementSchema):
 
 # --- Hackathons ---
 class HackathonCreate(BaseAchievementSchema):
-    name: str = Field(min_length=1, max_length=200)
-    organizer: str = Field(min_length=1, max_length=150)
-    year: int = Field(ge=2015, le=2100)
+    name: str = Field(
+        min_length=1,
+        max_length=200,
+        validation_alias=AliasChoices("name", "event_name", "project_title"),
+    )
+    organizer: str = Field(
+        default="Independent",
+        min_length=1,
+        max_length=150,
+        validation_alias=AliasChoices("organizer", "event_name"),
+    )
+    year: int = Field(
+        default_factory=lambda: py_date.today().year,
+        ge=2015,
+        le=2100,
+    )
     position: str = Field(
         default="participant",
         max_length=50,
@@ -242,8 +255,15 @@ class ProjectResponse(BaseAchievementSchema):
 class PublicationCreate(BaseAchievementSchema):
     title: str = Field(min_length=1, max_length=300)
     journal_or_conference: str = Field(min_length=1, max_length=250)
-    year: int = Field(ge=2015, le=2100)
-    doi_url: Optional[HttpUrl] = None
+    year: int = Field(
+        default_factory=lambda: py_date.today().year,
+        ge=2015,
+        le=2100,
+    )
+    doi_url: Optional[HttpUrl] = Field(
+        default=None,
+        validation_alias=AliasChoices("doi_url", "doi_or_url"),
+    )
     impact_factor: Optional[NonNegativeFloat] = None
 
     @field_validator("title", "journal_or_conference", mode="before")
@@ -281,10 +301,16 @@ class PublicationResponse(BaseAchievementSchema):
 
 # --- Internships ---
 class InternshipCreate(BaseAchievementSchema):
-    company: str = Field(min_length=1, max_length=150)
+    company: str = Field(
+        min_length=1,
+        max_length=150,
+        validation_alias=AliasChoices("company", "company_name"),
+    )
     role: str = Field(min_length=1, max_length=100)
     duration_months: PositiveInt = Field(
-        le=36, description="Duration in months (1 to 36)"
+        default=3,
+        le=36,
+        description="Duration in months (1 to 36)",
     )
     stipend_monthly: Optional[NonNegativeFloat] = None
     document_path: Optional[str] = None
@@ -404,6 +430,8 @@ class AchievementClarificationCreate(BaseModel):
 
 
 class AchievementClarificationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     achievement_type: str
     achievement_id: uuid.UUID
@@ -424,3 +452,33 @@ class ScorecardBreakdown(BaseModel):
     justification: str
     dimensions: Dict[str, float] = Field(default_factory=dict)
     actionable_tips: List[str] = Field(default_factory=list)
+
+
+# --- Admin Triage Schemas ---
+class TriageActionRequest(BaseModel):
+    action: str = Field(
+        ...,
+        description="'APPROVE' | 'REQUEST_CLARIFICATION' | 'REJECT'",
+    )
+    notes: Optional[str] = None
+    clarification_prompt: Optional[str] = None
+    score_override: Optional[float] = None
+
+
+class TriageItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    achievement_type: str
+    student_id: uuid.UUID
+    student_name: str
+    registration_number: str
+    title: str
+    details: Dict[str, Any]
+    verification_status: str
+    score_awarded: Optional[float] = None
+    confidence_score: Optional[float] = None
+    ai_evaluation: Optional[Dict[str, Any]] = None
+    document_path: Optional[str] = None
+    clarifications: List[AchievementClarificationResponse] = Field(default_factory=list)
+    created_at: datetime

@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { X, Plus } from 'lucide-react';
+import { X, Plus, Sparkles } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { apiClient } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
+import { DocumentDropzone } from './DocumentDropzone';
+import type { UploadSuccessData } from './DocumentDropzone';
 
 export type AchievementCategory =
   | 'certifications'
@@ -14,6 +16,8 @@ export type AchievementCategory =
   | 'internships'
   | 'workshops'
   | 'leadership';
+
+const CURRENT_YEAR = new Date().getFullYear();
 
 interface AddAchievementModalProps {
   isOpen: boolean;
@@ -31,6 +35,7 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
   const { success, error } = useToast();
   const [isLoading, setIsLoading] = useState(false);
   const [formData, setFormData] = useState<Record<string, string>>({});
+  const [documentUpload, setDocumentUpload] = useState<UploadSuccessData | null>(null);
 
   if (!isOpen) return null;
 
@@ -52,11 +57,11 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
       case 'hackathons':
         return 'Hackathon';
       case 'projects':
-        return 'Project';
+        return 'Technical Project';
       case 'publications':
         return 'Research Publication';
       case 'internships':
-        return 'Internship';
+        return 'Internship Experience';
       case 'workshops':
         return 'Workshop';
       case 'leadership':
@@ -64,20 +69,102 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
     }
   };
 
+  const isEvaluatedCategory = [
+    'projects',
+    'certifications',
+    'hackathons',
+    'internships',
+    'publications',
+  ].includes(category);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
 
     try {
-      // Build payload and convert empty strings to null
       const payload: Record<string, unknown> = {};
-      Object.entries(formData).forEach(([key, val]) => {
-        payload[key] = val.trim() === '' ? null : val.trim();
-      });
+
+      if (category === 'projects') {
+        payload.title = formData.title?.trim();
+        payload.description = formData.description?.trim() || null;
+        // Parse comma-separated tech stack into Array<string>
+        if (formData.tech_stack) {
+          payload.tech_stack = formData.tech_stack
+            .split(',')
+            .map((t) => t.trim())
+            .filter((t) => t.length > 0);
+        } else {
+          payload.tech_stack = [];
+        }
+        payload.github_url = formData.github_url?.trim() || formData.repo_url?.trim() || null;
+        payload.live_url = formData.live_url?.trim() || formData.demo_url?.trim() || null;
+      } else if (category === 'hackathons') {
+        payload.name = formData.name?.trim() || formData.event_name?.trim();
+        payload.organizer = formData.organizer?.trim() || 'Independent';
+        payload.year = formData.year
+          ? parseInt(formData.year, 10)
+          : new Date().getFullYear();
+        payload.position = formData.position?.trim() || 'participant';
+        payload.prize_amount = formData.prize_amount
+          ? parseFloat(formData.prize_amount)
+          : null;
+      } else if (category === 'internships') {
+        payload.company = formData.company?.trim() || formData.company_name?.trim();
+        payload.role = formData.role?.trim();
+        payload.duration_months = formData.duration_months
+          ? parseInt(formData.duration_months, 10)
+          : 3;
+        payload.stipend_monthly = formData.stipend_monthly
+          ? parseFloat(formData.stipend_monthly)
+          : null;
+      } else if (category === 'publications') {
+        payload.title = formData.title?.trim();
+        payload.journal_or_conference = formData.journal_or_conference?.trim();
+        payload.year = formData.year
+          ? parseInt(formData.year, 10)
+          : new Date().getFullYear();
+        payload.doi_url = formData.doi_url?.trim() || formData.doi_or_url?.trim() || null;
+        payload.impact_factor = formData.impact_factor
+          ? parseFloat(formData.impact_factor)
+          : null;
+      } else if (category === 'certifications') {
+        payload.title = formData.title?.trim();
+        payload.issuer = formData.issuer?.trim();
+        payload.issue_date = formData.issue_date?.trim() || null;
+        payload.expiry_date = formData.expiry_date?.trim() || null;
+        payload.credential_url = formData.credential_url?.trim() || null;
+      } else if (category === 'mooc-courses') {
+        payload.course_name = formData.course_name?.trim();
+        payload.platform = formData.platform?.trim();
+        payload.duration_hours = formData.duration_hours
+          ? parseInt(formData.duration_hours, 10)
+          : 40;
+        payload.completion_date = formData.completion_date?.trim() || null;
+        payload.certificate_url = formData.certificate_url?.trim() || null;
+      } else if (category === 'workshops') {
+        payload.name = formData.name?.trim() || formData.title?.trim();
+        payload.role = formData.role?.trim() || 'attendee';
+        payload.date = formData.date?.trim() || formData.attended_date?.trim() || null;
+      } else if (category === 'leadership') {
+        payload.club_or_org =
+          formData.club_or_org?.trim() || formData.organization?.trim();
+        payload.role = formData.role?.trim() || formData.position?.trim();
+        payload.start_date = formData.start_date?.trim() || null;
+        payload.end_date = formData.end_date?.trim() || null;
+        payload.description = formData.description?.trim() || null;
+      }
+
+      // Attach document metadata if uploaded
+      if (documentUpload) {
+        payload.document_path = documentUpload.document_path;
+        payload.document_hash = documentUpload.document_hash;
+        payload.document_mime_type = documentUpload.mime_type;
+      }
 
       await apiClient.post(`/students/me/${category}`, payload);
-      success(`${getCategoryTitle()} recorded successfully!`);
+      success(`${getCategoryTitle()} recorded and queued for verification!`);
       setFormData({});
+      setDocumentUpload(null);
       onAdded();
       onClose();
     } catch (err: unknown) {
@@ -96,19 +183,51 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
     }
   };
 
+  const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.target === e.currentTarget && !isLoading) {
+      onClose();
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/30 backdrop-blur-xs animate-in fade-in">
-      <div className="w-full max-w-lg rounded-xl border border-hairline bg-surface p-6 shadow-level-2 max-h-[90vh] overflow-y-auto">
+    <div
+      onClick={handleBackdropClick}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/30 backdrop-blur-xs overscroll-contain animate-in fade-in"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="add-achievement-modal-title"
+    >
+      <div
+        className="w-full max-w-lg rounded-xl border border-hairline bg-surface p-6 shadow-level-2 max-h-[90vh] overflow-y-auto overscroll-contain"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between pb-4 border-b border-hairline">
           <div>
-            <h3 className="text-lg font-bold tracking-heading-3 text-ink">
-              Add {getCategoryTitle()}
-            </h3>
-            <p className="text-xs text-ink-muted">
-              Record new credential with verifiable proof link.
+            <div className="flex items-center space-x-2">
+              <h3
+                id="add-achievement-modal-title"
+                className="text-lg font-bold tracking-heading-3 text-ink"
+              >
+                Add {getCategoryTitle()}
+              </h3>
+              {isEvaluatedCategory && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-primary/10 text-primary">
+                  <Sparkles className="h-3 w-3 mr-1" />
+                  AI Verified
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-ink-muted mt-0.5">
+              Submit details and verifiable proof for automated evaluation.
             </p>
           </div>
-          <button onClick={onClose} className="text-ink-muted hover:text-ink">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isLoading}
+            className="text-ink-muted hover:text-ink p-1 rounded-md transition-colors"
+            aria-label="Close dialog"
+          >
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -157,6 +276,15 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
                 value={formData.credential_url || ''}
                 onChange={handleChange}
               />
+
+              <DocumentDropzone
+                label="Official Certificate Proof"
+                description="Upload Certificate PDF or image for automated OCR name validation."
+                uploadedFileName={documentUpload?.file_name}
+                onUploadSuccess={(data) => setDocumentUpload(data)}
+                onRemove={() => setDocumentUpload(null)}
+                disabled={isLoading}
+              />
             </>
           )}
 
@@ -170,14 +298,24 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
                 value={formData.course_name || ''}
                 onChange={handleChange}
               />
-              <Input
-                label="Platform / Provider"
-                name="platform"
-                required
-                placeholder="e.g. Coursera / edX / NPTEL"
-                value={formData.platform || ''}
-                onChange={handleChange}
-              />
+              <div className="grid grid-cols-2 gap-3">
+                <Input
+                  label="Platform / Provider"
+                  name="platform"
+                  required
+                  placeholder="e.g. Coursera / edX / NPTEL"
+                  value={formData.platform || ''}
+                  onChange={handleChange}
+                />
+                <Input
+                  label="Duration (Hours)"
+                  type="number"
+                  name="duration_hours"
+                  placeholder="40"
+                  value={formData.duration_hours || ''}
+                  onChange={handleChange}
+                />
+              </div>
               <Input
                 label="Completion Date"
                 type="date"
@@ -201,34 +339,54 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
             <>
               <Input
                 label="Hackathon / Event Name"
-                name="event_name"
+                name="name"
                 required
                 placeholder="e.g. Smart India Hackathon 2026"
-                value={formData.event_name || ''}
+                value={formData.name || ''}
                 onChange={handleChange}
               />
-              <Input
-                label="Project Title"
-                name="project_title"
-                required
-                placeholder="e.g. AI Disaster Management Portal"
-                value={formData.project_title || ''}
-                onChange={handleChange}
-              />
-              <Input
-                label="Position / Standing"
-                name="position"
-                placeholder="e.g. 1st Place / Finalist / Participant"
-                value={formData.position || ''}
-                onChange={handleChange}
-              />
-              <Input
-                label="Devpost / Submission URL"
-                type="url"
-                name="project_url"
-                placeholder="https://devpost.com/software/..."
-                value={formData.project_url || ''}
-                onChange={handleChange}
+              <div className="grid grid-cols-2 gap-3">
+                <Input
+                  label="Organizing Body"
+                  name="organizer"
+                  placeholder="e.g. AICTE / Major League Hacking"
+                  value={formData.organizer || ''}
+                  onChange={handleChange}
+                />
+                <Input
+                  label="Year"
+                  type="number"
+                  name="year"
+                  placeholder={CURRENT_YEAR.toString()}
+                  value={formData.year || ''}
+                  onChange={handleChange}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <Input
+                  label="Position / Standing"
+                  name="position"
+                  placeholder="e.g. 1st Place / Finalist / Participant"
+                  value={formData.position || ''}
+                  onChange={handleChange}
+                />
+                <Input
+                  label="Prize Amount (₹ / $)"
+                  type="number"
+                  name="prize_amount"
+                  placeholder="e.g. 50000"
+                  value={formData.prize_amount || ''}
+                  onChange={handleChange}
+                />
+              </div>
+
+              <DocumentDropzone
+                label="Hackathon Certificate / Proof"
+                description="Upload participation or winning certificate PDF/PNG."
+                uploadedFileName={documentUpload?.file_name}
+                onUploadSuccess={(data) => setDocumentUpload(data)}
+                onRemove={() => setDocumentUpload(null)}
+                disabled={isLoading}
               />
             </>
           )}
@@ -257,7 +415,7 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
                 />
               </div>
               <Input
-                label="Tech Stack"
+                label="Tech Stack (comma-separated)"
                 name="tech_stack"
                 placeholder="e.g. Python, FastAPI, Redis, React, Docker"
                 value={formData.tech_stack || ''}
@@ -265,19 +423,19 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
               />
               <div className="grid grid-cols-2 gap-3">
                 <Input
-                  label="Repository URL"
+                  label="GitHub Repository URL"
                   type="url"
-                  name="repo_url"
+                  name="github_url"
                   placeholder="https://github.com/..."
-                  value={formData.repo_url || ''}
+                  value={formData.github_url || formData.repo_url || ''}
                   onChange={handleChange}
                 />
                 <Input
                   label="Live Demo URL"
                   type="url"
-                  name="demo_url"
+                  name="live_url"
                   placeholder="https://demo.app.com"
-                  value={formData.demo_url || ''}
+                  value={formData.live_url || formData.demo_url || ''}
                   onChange={handleChange}
                 />
               </div>
@@ -302,20 +460,31 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
                 value={formData.journal_or_conference || ''}
                 onChange={handleChange}
               />
-              <Input
-                label="Publication Date"
-                type="date"
-                name="publication_date"
-                required
-                value={formData.publication_date || ''}
-                onChange={handleChange}
-              />
+              <div className="grid grid-cols-2 gap-3">
+                <Input
+                  label="Publication Year"
+                  type="number"
+                  name="year"
+                  placeholder={CURRENT_YEAR.toString()}
+                  value={formData.year || ''}
+                  onChange={handleChange}
+                />
+                <Input
+                  label="Impact Factor (optional)"
+                  type="number"
+                  step="0.01"
+                  name="impact_factor"
+                  placeholder="e.g. 4.5"
+                  value={formData.impact_factor || ''}
+                  onChange={handleChange}
+                />
+              </div>
               <Input
                 label="DOI or Paper Link"
                 type="url"
-                name="doi_or_url"
+                name="doi_url"
                 placeholder="https://doi.org/10.1109/..."
-                value={formData.doi_or_url || ''}
+                value={formData.doi_url || formData.doi_or_url || ''}
                 onChange={handleChange}
               />
             </>
@@ -325,10 +494,10 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
             <>
               <Input
                 label="Company / Organization"
-                name="company_name"
+                name="company"
                 required
-                placeholder="e.g. Google / Microsoft / Startup"
-                value={formData.company_name || ''}
+                placeholder="e.g. Google / Microsoft / Razorpay"
+                value={formData.company || formData.company_name || ''}
                 onChange={handleChange}
               />
               <Input
@@ -341,10 +510,84 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
               />
               <div className="grid grid-cols-2 gap-3">
                 <Input
+                  label="Duration (Months)"
+                  type="number"
+                  name="duration_months"
+                  placeholder="3"
+                  value={formData.duration_months || ''}
+                  onChange={handleChange}
+                />
+                <Input
+                  label="Monthly Stipend (₹ / $ optional)"
+                  type="number"
+                  name="stipend_monthly"
+                  placeholder="e.g. 50000"
+                  value={formData.stipend_monthly || ''}
+                  onChange={handleChange}
+                />
+              </div>
+
+              <DocumentDropzone
+                label="Internship Offer / Experience Letter"
+                description="Upload official company offer or completion letter PDF."
+                uploadedFileName={documentUpload?.file_name}
+                onUploadSuccess={(data) => setDocumentUpload(data)}
+                onRemove={() => setDocumentUpload(null)}
+                disabled={isLoading}
+              />
+            </>
+          )}
+
+          {category === 'workshops' && (
+            <>
+              <Input
+                label="Workshop Name"
+                name="name"
+                required
+                placeholder="e.g. Hands-on Cloud Native Kubernetes"
+                value={formData.name || ''}
+                onChange={handleChange}
+              />
+              <Input
+                label="Role"
+                name="role"
+                placeholder="e.g. Attendee / Speaker / Organizer"
+                value={formData.role || ''}
+                onChange={handleChange}
+              />
+              <Input
+                label="Date"
+                type="date"
+                name="date"
+                value={formData.date || ''}
+                onChange={handleChange}
+              />
+            </>
+          )}
+
+          {category === 'leadership' && (
+            <>
+              <Input
+                label="Club or Organization"
+                name="club_or_org"
+                required
+                placeholder="e.g. Google Developer Student Clubs (GDSC)"
+                value={formData.club_or_org || ''}
+                onChange={handleChange}
+              />
+              <Input
+                label="Role / Position"
+                name="role"
+                required
+                placeholder="e.g. Technical Lead / Lead Organizer"
+                value={formData.role || ''}
+                onChange={handleChange}
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <Input
                   label="Start Date"
                   type="date"
                   name="start_date"
-                  required
                   value={formData.start_date || ''}
                   onChange={handleChange}
                 />
@@ -356,86 +599,16 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
                   onChange={handleChange}
                 />
               </div>
-              <Input
-                label="Experience Letter / Certificate URL"
-                type="url"
-                name="certificate_url"
-                placeholder="https://drive.google.com/..."
-                value={formData.certificate_url || ''}
-                onChange={handleChange}
-              />
-            </>
-          )}
-
-          {category === 'workshops' && (
-            <>
-              <Input
-                label="Workshop Title"
-                name="title"
-                required
-                placeholder="e.g. Hands-on Cloud Native Kubernetes"
-                value={formData.title || ''}
-                onChange={handleChange}
-              />
-              <Input
-                label="Organizing Body"
-                name="organizer"
-                required
-                placeholder="e.g. ACM / IEEE Student Branch"
-                value={formData.organizer || ''}
-                onChange={handleChange}
-              />
-              <Input
-                label="Attended Date"
-                type="date"
-                name="attended_date"
-                required
-                value={formData.attended_date || ''}
-                onChange={handleChange}
-              />
-              <Input
-                label="Certificate URL"
-                type="url"
-                name="certificate_url"
-                placeholder="https://credential.net/..."
-                value={formData.certificate_url || ''}
-                onChange={handleChange}
-              />
-            </>
-          )}
-
-          {category === 'leadership' && (
-            <>
-              <Input
-                label="Organization / Club / Chapter"
-                name="organization"
-                required
-                placeholder="e.g. Developer Student Club (GDSC)"
-                value={formData.organization || ''}
-                onChange={handleChange}
-              />
-              <Input
-                label="Position Held"
-                name="position"
-                required
-                placeholder="e.g. Technical Lead / President"
-                value={formData.position || ''}
-                onChange={handleChange}
-              />
-              <div className="grid grid-cols-2 gap-3">
-                <Input
-                  label="Start Date"
-                  type="date"
-                  name="start_date"
-                  required
-                  value={formData.start_date || ''}
-                  onChange={handleChange}
-                />
-                <Input
-                  label="End Date (optional)"
-                  type="date"
-                  name="end_date"
-                  value={formData.end_date || ''}
+              <div>
+                <label className="block text-xs font-semibold text-ink-secondary mb-1.5 uppercase tracking-eyebrow">
+                  Description / Responsibilities
+                </label>
+                <textarea
+                  name="description"
+                  rows={2}
+                  className="w-full rounded-xs border border-hairline bg-surface px-3 py-1.5 text-sm text-ink placeholder:text-ink-faint focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                  placeholder="Key contributions and initiatives led..."
+                  value={formData.description || ''}
                   onChange={handleChange}
                 />
               </div>
@@ -453,7 +626,7 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
             </Button>
             <Button type="submit" variant="primary" isLoading={isLoading}>
               <Plus className="h-4 w-4 mr-1.5" />
-              Add Record
+              Submit Achievement
             </Button>
           </div>
         </form>

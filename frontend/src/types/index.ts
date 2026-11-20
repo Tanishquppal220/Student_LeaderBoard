@@ -74,6 +74,50 @@ export interface StudentProfile {
   connected_accounts?: ConnectedAccount[];
 }
 
+export type VerificationStatus =
+  | 'PENDING'
+  | 'PROCESSING'
+  | 'VERIFIED'
+  | 'NEEDS_CLARIFICATION'
+  | 'FLAGGED_FOR_REVIEW'
+  | 'REJECTED';
+
+export interface AchievementClarification {
+  id: string;
+  achievement_type: string;
+  achievement_id: string;
+  student_id: string;
+  sender: 'AI_AGENT' | 'STUDENT' | 'ADMIN';
+  message: string;
+  supporting_document_path?: string | null;
+  supporting_url?: string | null;
+  created_at: string;
+}
+
+export interface TriageItem {
+  id: string;
+  achievement_type: string;
+  student_id: string;
+  student_name: string;
+  registration_number: string;
+  title: string;
+  details: Record<string, unknown>;
+  verification_status: VerificationStatus;
+  score_awarded?: number | null;
+  confidence_score?: number | null;
+  ai_evaluation?: Record<string, unknown> | null;
+  document_path?: string | null;
+  clarifications: AchievementClarification[];
+  created_at: string;
+}
+
+export interface TriageActionPayload {
+  action: 'APPROVE' | 'REQUEST_CLARIFICATION' | 'REJECT';
+  notes?: string;
+  clarification_prompt?: string;
+  score_override?: number;
+}
+
 export interface Certification {
   id: string;
   student_id: string;
@@ -83,6 +127,13 @@ export interface Certification {
   expiry_date: string | null;
   credential_url: string | null;
   score: number | null;
+  verification_status?: VerificationStatus;
+  score_awarded?: number | null;
+  confidence_score?: number | null;
+  ai_evaluation?: Record<string, unknown> | null;
+  document_path?: string | null;
+  document_hash?: string | null;
+  document_mime_type?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -102,11 +153,22 @@ export interface MoocCourse {
 export interface Hackathon {
   id: string;
   student_id: string;
-  event_name: string;
-  project_title: string;
+  name?: string;
+  event_name?: string;
+  project_title?: string;
+  organizer?: string;
+  year?: number;
   position: string | null;
   project_url: string | null;
+  prize_amount?: number | null;
   score: number | null;
+  verification_status?: VerificationStatus;
+  score_awarded?: number | null;
+  confidence_score?: number | null;
+  ai_evaluation?: Record<string, unknown> | null;
+  document_path?: string | null;
+  document_hash?: string | null;
+  document_mime_type?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -116,10 +178,16 @@ export interface Project {
   student_id: string;
   title: string;
   description: string | null;
-  tech_stack: string | null;
-  repo_url: string | null;
-  demo_url: string | null;
+  tech_stack: string[] | string | null;
+  github_url?: string | null;
+  live_url?: string | null;
+  repo_url?: string | null;
+  demo_url?: string | null;
   score: number | null;
+  verification_status?: VerificationStatus;
+  score_awarded?: number | null;
+  confidence_score?: number | null;
+  ai_evaluation?: Record<string, unknown> | null;
   created_at: string;
   updated_at: string;
 }
@@ -129,9 +197,16 @@ export interface Publication {
   student_id: string;
   title: string;
   journal_or_conference: string;
-  publication_date: string;
-  doi_or_url: string | null;
+  year?: number;
+  publication_date?: string;
+  doi_url?: string | null;
+  doi_or_url?: string | null;
+  impact_factor?: number | null;
   score: number | null;
+  verification_status?: VerificationStatus;
+  score_awarded?: number | null;
+  confidence_score?: number | null;
+  ai_evaluation?: Record<string, unknown> | null;
   created_at: string;
   updated_at: string;
 }
@@ -139,12 +214,22 @@ export interface Publication {
 export interface Internship {
   id: string;
   student_id: string;
-  company_name: string;
+  company?: string;
+  company_name?: string;
   role: string;
-  start_date: string;
-  end_date: string | null;
-  certificate_url: string | null;
+  duration_months?: number;
+  start_date?: string;
+  end_date?: string | null;
+  certificate_url?: string | null;
+  stipend_monthly?: number | null;
   score: number | null;
+  verification_status?: VerificationStatus;
+  score_awarded?: number | null;
+  confidence_score?: number | null;
+  ai_evaluation?: Record<string, unknown> | null;
+  document_path?: string | null;
+  document_hash?: string | null;
+  document_mime_type?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -303,7 +388,8 @@ export type LeaderboardEventType =
   | 'STUDENT_UNVERIFIED'
   | 'STUDENT_REMOVED'
   | 'FORMULA_UPDATED'
-  | 'BATCH_RECALCULATION_COMPLETED';
+  | 'BATCH_RECALCULATION_COMPLETED'
+  | 'ACHIEVEMENT_EVALUATED';
 
 export interface LeaderboardEvent {
   type: LeaderboardEventType;

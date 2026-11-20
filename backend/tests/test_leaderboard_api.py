@@ -58,9 +58,10 @@ async def _create_test_student(
 @pytest.mark.asyncio
 async def test_get_leaderboard_public_endpoint(client: AsyncClient):
     """Verify GET /api/v1/leaderboard returns ranked verified students."""
+    unique_tag = f"Tag_{uuid.uuid4().hex[:6]}"
     # Seed 2 verified students and 1 unverified student
     p1 = await _create_test_student(
-        "Alice Verified",
+        f"Alice Verified {unique_tag}",
         f"2028{int(uuid.uuid4().int % 100000):05d}",
         "BTech",
         "CSE",
@@ -68,7 +69,7 @@ async def test_get_leaderboard_public_endpoint(client: AsyncClient):
         9.5,
     )
     p2 = await _create_test_student(
-        "Bob Verified",
+        f"Bob Verified {unique_tag}",
         f"2028{int(uuid.uuid4().int % 100000):05d}",
         "BTech",
         "CSE",
@@ -76,7 +77,7 @@ async def test_get_leaderboard_public_endpoint(client: AsyncClient):
         7.5,
     )
     p_unverified = await _create_test_student(
-        "Charlie Ghost",
+        f"Charlie Ghost {unique_tag}",
         f"2028{int(uuid.uuid4().int % 100000):05d}",
         "BTech",
         "CSE",
@@ -85,7 +86,9 @@ async def test_get_leaderboard_public_endpoint(client: AsyncClient):
         is_verified=False,
     )
 
-    resp = await client.get("/api/v1/leaderboard?dimension=overall&batch=2028&size=50")
+    resp = await client.get(
+        f"/api/v1/leaderboard?dimension=overall&batch=2028&size=50&search={unique_tag}"
+    )
     assert resp.status_code == 200
     data = resp.json()
 

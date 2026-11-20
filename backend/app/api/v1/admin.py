@@ -1,5 +1,6 @@
 import uuid
-from typing import Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, or_, select
@@ -9,7 +10,21 @@ from app.api.deps import require_admin
 from app.api.v1.students import _fetch_full_profile
 from app.core.database import get_db
 from app.core.redis import publish_leaderboard_event, zrem_student_all
+from app.models.achievements import (
+    AchievementClarification,
+    Certification,
+    Hackathon,
+    Internship,
+    Project,
+    Publication,
+    VerificationStatus,
+)
 from app.models.user import StudentProfile, User
+from app.schemas.achievements import (
+    AchievementClarificationResponse,
+    TriageActionRequest,
+    TriageItemResponse,
+)
 from app.schemas.admin import PaginatedStudentsResponse, VerificationUpdate
 from app.schemas.auth import StudentProfileBrief
 from app.schemas.student import StudentProfileDetailResponse
@@ -214,3 +229,299 @@ async def delete_student(
 
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- AI Evaluation Triage Command Center ---
+
+ADMIN_CATEGORY_MAP = {
+    "certifications": (Certification, "certification"),
+    "hackathons": (Hackathon, "hackathon"),
+    "projects": (Project, "project"),
+    "publications": (Publication, "publication"),
+    "internships": (Internship, "internship"),
+}
+
+
+def _extract_achievement_title_and_details(
+    category_key: str, item: Any
+) -> tuple[str, Dict[str, Any]]:
+    """Extract human-readable title and summary dict depending on achievement type."""
+    if category_key == "certifications":
+        title = item.title
+        details = {
+            "issuer": item.issuer,
+            "issue_date": str(item.issue_date) if item.issue_date else None,
+            "credential_url": item.credential_url,
+        }
+    elif category_key == "hackathons":
+        title = item.name
+        details = {
+            "organizer": item.organizer,
+            "year": item.year,
+            "position": item.position,
+            "prize_amount": item.prize_amount,
+        }
+    elif category_key == "projects":
+        title = item.title
+        details = {
+            "description": item.description,
+            "tech_stack": item.tech_stack,
+            "github_url": item.github_url,
+            "live_url": item.live_url,
+        }
+    elif category_key == "publications":
+        title = item.title
+        details = {
+            "journal_or_conference": item.journal_or_conference,
+            "year": item.year,
+            "doi_url": item.doi_url,
+        }
+    elif category_key == "internships":
+        title = f"{item.role} @ {item.company}"
+        details = {
+            "company": item.company,
+            "role": item.role,
+            "duration_months": item.duration_months,
+            "stipend_monthly": item.stipend_monthly,
+        }
+    else:
+        title = "Achievement"
+        details = {}
+    return title, details
+
+
+@router.get(
+    "/triage/queue",
+    response_model=List[TriageItemResponse],
+    summary="List quarantined, flagged, and pending achievements for triage review (Admin only)",
+)
+async def get_triage_queue(
+    status_filter: Optional[str] = Query(
+        None,
+        description="Filter status (e.g. FLAGGED_FOR_REVIEW, NEEDS_CLARIFICATION, PENDING, or all)",
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    """Retrieve all submissions across all 5 evaluable domains requiring administrator inspection."""
+    allowed_statuses = [
+        VerificationStatus.FLAGGED_FOR_REVIEW.value,
+        VerificationStatus.NEEDS_CLARIFICATION.value,
+        VerificationStatus.PENDING.value,
+    ]
+    if status_filter and status_filter.upper() != "ALL":
+        target_statuses = [status_filter.upper()]
+    else:
+        target_statuses = allowed_statuses
+
+    all_triage_items: List[TriageItemResponse] = []
+
+    for cat_key, (model_cls, ach_type) in ADMIN_CATEGORY_MAP.items():
+        stmt = (
+            select(model_cls, StudentProfile)
+            .join(StudentProfile, model_cls.student_id == StudentProfile.id)
+            .where(model_cls.verification_status.in_(target_statuses))
+            .order_by(model_cls.created_at.desc())
+        )
+        res = await db.execute(stmt)
+        rows = res.all()
+
+        for ach, student in rows:
+            title, details = _extract_achievement_title_and_details(cat_key, ach)
+
+            # Eagerly load any clarification dialogues for this achievement
+            c_stmt = (
+                select(AchievementClarification)
+                .where(AchievementClarification.achievement_id == ach.id)
+                .order_by(AchievementClarification.created_at.asc())
+            )
+            c_res = await db.execute(c_stmt)
+            clarifications = [
+                AchievementClarificationResponse.model_validate(c)
+                for c in c_res.scalars().all()
+            ]
+
+            all_triage_items.append(
+                TriageItemResponse(
+                    id=ach.id,
+                    achievement_type=ach_type,
+                    student_id=student.id,
+                    student_name=student.name or "Unknown Student",
+                    registration_number=student.registration_number,
+                    title=title,
+                    details=details,
+                    verification_status=ach.verification_status,
+                    score_awarded=ach.score_awarded,
+                    confidence_score=ach.confidence_score,
+                    ai_evaluation=ach.ai_evaluation,
+                    document_path=getattr(ach, "document_path", None),
+                    clarifications=clarifications,
+                    created_at=ach.created_at,
+                )
+            )
+
+    # Sort most recent submissions first
+    all_triage_items.sort(key=lambda x: x.created_at, reverse=True)
+    return all_triage_items
+
+
+@router.post(
+    "/triage/{category}/{id}/action",
+    summary="Execute 1-click administrative triage action on an achievement (Admin only)",
+)
+async def triage_action(
+    category: str,
+    id: uuid.UUID,
+    payload: TriageActionRequest,
+    current_admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Approve, request additional student clarification, or reject an achievement submission.
+    Recalculates student scores and broadcasts real-time WebSocket state changes.
+    """
+    cat_key = category.lower()
+    if cat_key not in ADMIN_CATEGORY_MAP:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unknown achievement category '{category}'.",
+        )
+
+    model_cls, ach_type = ADMIN_CATEGORY_MAP[cat_key]
+    stmt = select(model_cls).where(model_cls.id == id)
+    res = await db.execute(stmt)
+    achievement = res.scalar_one_or_none()
+
+    if not achievement:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"{ach_type.capitalize()} record not found.",
+        )
+
+    action_upper = payload.action.upper().strip()
+    notes = payload.notes.strip() if payload.notes else None
+    admin_id_tag = f"ADMIN_{current_admin.email}"
+
+    if action_upper == "APPROVE":
+        achievement.verification_status = VerificationStatus.VERIFIED.value
+        score = (
+            payload.score_override
+            if payload.score_override is not None
+            else (
+                achievement.score_awarded
+                if achievement.score_awarded is not None
+                else 20.0
+            )
+        )
+        achievement.score_awarded = score
+        achievement.verified_by = admin_id_tag
+        achievement.verified_at = datetime.now(timezone.utc)
+
+        if notes:
+            db.add(
+                AchievementClarification(
+                    achievement_type=ach_type,
+                    achievement_id=id,
+                    student_id=achievement.student_id,
+                    sender="ADMIN",
+                    message=f"Approved with admin notes: {notes}",
+                )
+            )
+
+        await db.commit()
+        await recalculate_student_score(achievement.student_id, db)
+
+        await publish_leaderboard_event(
+            "ACHIEVEMENT_EVALUATED",
+            {
+                "student_id": str(achievement.student_id),
+                "achievement_type": ach_type,
+                "achievement_id": str(id),
+                "verification_status": VerificationStatus.VERIFIED.value,
+                "score_awarded": score,
+            },
+        )
+        return {
+            "status": "success",
+            "message": "Submission approved and score awarded.",
+            "verification_status": VerificationStatus.VERIFIED.value,
+            "score_awarded": score,
+        }
+
+    elif action_upper == "REQUEST_CLARIFICATION":
+        achievement.verification_status = VerificationStatus.NEEDS_CLARIFICATION.value
+        inquiry = (
+            payload.clarification_prompt
+            or notes
+            or "Administrator requested additional verification proof or clarification."
+        )
+
+        db.add(
+            AchievementClarification(
+                achievement_type=ach_type,
+                achievement_id=id,
+                student_id=achievement.student_id,
+                sender="ADMIN",
+                message=inquiry,
+            )
+        )
+
+        await db.commit()
+        await recalculate_student_score(achievement.student_id, db)
+
+        await publish_leaderboard_event(
+            "ACHIEVEMENT_EVALUATED",
+            {
+                "student_id": str(achievement.student_id),
+                "achievement_type": ach_type,
+                "achievement_id": str(id),
+                "verification_status": VerificationStatus.NEEDS_CLARIFICATION.value,
+            },
+        )
+        return {
+            "status": "success",
+            "message": "Clarification request sent to student.",
+            "verification_status": VerificationStatus.NEEDS_CLARIFICATION.value,
+        }
+
+    elif action_upper == "REJECT":
+        achievement.verification_status = VerificationStatus.REJECTED.value
+        achievement.score_awarded = 0.0
+        achievement.verified_by = admin_id_tag
+        achievement.verified_at = datetime.now(timezone.utc)
+
+        if notes:
+            db.add(
+                AchievementClarification(
+                    achievement_type=ach_type,
+                    achievement_id=id,
+                    student_id=achievement.student_id,
+                    sender="ADMIN",
+                    message=f"Rejected: {notes}",
+                )
+            )
+
+        await db.commit()
+        await recalculate_student_score(achievement.student_id, db)
+
+        await publish_leaderboard_event(
+            "ACHIEVEMENT_EVALUATED",
+            {
+                "student_id": str(achievement.student_id),
+                "achievement_type": ach_type,
+                "achievement_id": str(id),
+                "verification_status": VerificationStatus.REJECTED.value,
+                "score_awarded": 0.0,
+            },
+        )
+        return {
+            "status": "success",
+            "message": "Submission rejected.",
+            "verification_status": VerificationStatus.REJECTED.value,
+            "score_awarded": 0.0,
+        }
+
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid triage action '{payload.action}'. Expected APPROVE, REQUEST_CLARIFICATION, or REJECT.",
+        )

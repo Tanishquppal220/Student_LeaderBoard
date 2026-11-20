@@ -12,15 +12,31 @@ import {
   Trash2,
   ExternalLink,
   Calendar,
+  CheckCircle2,
+  Clock,
+  HelpCircle,
+  AlertTriangle,
+  XCircle,
+  Sparkles,
 } from 'lucide-react';
-import type { StudentProfile } from '../../types';
+import type {
+  StudentProfile,
+  VerificationStatus,
+  Project,
+  Certification,
+  Hackathon,
+  Internship,
+  Publication,
+} from '../../types';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 import type { StickerVariant } from '../ui/Badge';
 import { AddAchievementModal } from './AddAchievementModal';
 import type { AchievementCategory } from './AddAchievementModal';
+import { ScorecardModal } from './ScorecardModal';
 import { apiClient } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
+import { useLeaderboardSocket } from '../../hooks/useLeaderboardSocket';
 
 interface AchievementSectionProps {
   profile: StudentProfile;
@@ -35,6 +51,87 @@ interface TabConfig {
   count: number;
 }
 
+type EvaluatedAchievement =
+  | Project
+  | Certification
+  | Hackathon
+  | Internship
+  | Publication;
+
+const AchievementStatusChip: React.FC<{
+  status?: VerificationStatus;
+  scoreAwarded?: number | null;
+  onClick?: () => void;
+}> = ({ status = 'PENDING', scoreAwarded, onClick }) => {
+  let badgeContent = null;
+  switch (status) {
+    case 'VERIFIED':
+      badgeContent = (
+        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+          <CheckCircle2 className="h-3 w-3 mr-1" />
+          Verified · {(scoreAwarded ?? 0).toFixed(1)} pts
+        </span>
+      );
+      break;
+    case 'PROCESSING':
+      badgeContent = (
+        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/10 text-amber-600 border border-amber-500/20 animate-pulse">
+          <Clock className="h-3 w-3 mr-1" />
+          Analyzing...
+        </span>
+      );
+      break;
+    case 'NEEDS_CLARIFICATION':
+      badgeContent = (
+        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-sky-500/10 text-sky-600 border border-sky-500/20">
+          <HelpCircle className="h-3 w-3 mr-1" />
+          Action Needed
+        </span>
+      );
+      break;
+    case 'FLAGGED_FOR_REVIEW':
+      badgeContent = (
+        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/10 text-amber-700 border border-amber-500/20">
+          <AlertTriangle className="h-3 w-3 mr-1" />
+          Under Review
+        </span>
+      );
+      break;
+    case 'REJECTED':
+      badgeContent = (
+        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-red-500/10 text-red-600 border border-red-500/20">
+          <XCircle className="h-3 w-3 mr-1" />
+          Rejected
+        </span>
+      );
+      break;
+    default:
+      badgeContent = (
+        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-canvas-soft text-ink-muted border border-hairline">
+          <Clock className="h-3 w-3 mr-1" />
+          Queued
+        </span>
+      );
+  }
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick();
+        }}
+        className="cursor-pointer hover:opacity-85 transition-opacity"
+        title="View transparent AI scorecard"
+      >
+        {badgeContent}
+      </button>
+    );
+  }
+  return badgeContent;
+};
+
 export const AchievementSection: React.FC<AchievementSectionProps> = ({
   profile,
   onRefresh,
@@ -43,6 +140,24 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
   const [activeTab, setActiveTab] = useState<AchievementCategory>('certifications');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  // Scorecard modal state
+  const [selectedAchievement, setSelectedAchievement] =
+    useState<EvaluatedAchievement | null>(null);
+  const [isScorecardOpen, setIsScorecardOpen] = useState(false);
+
+  // Real-time WebSocket connection to refresh achievements when evaluated
+  useLeaderboardSocket({
+    enabled: true,
+    onEvent: (event) => {
+      if (
+        event.student_id === profile.id &&
+        (event.type === 'ACHIEVEMENT_EVALUATED' || event.type === 'SCORE_UPDATED')
+      ) {
+        onRefresh();
+      }
+    },
+  });
 
   const tabs: TabConfig[] = [
     {
@@ -120,6 +235,11 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
     }
   };
 
+  const openScorecard = (item: EvaluatedAchievement) => {
+    setSelectedAchievement(item);
+    setIsScorecardOpen(true);
+  };
+
   const renderActiveList = () => {
     switch (activeTab) {
       case 'certifications':
@@ -130,17 +250,31 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
             {profile.certifications.map((item) => (
               <div
                 key={item.id}
-                className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 transition-all"
+                onClick={() => openScorecard(item)}
+                className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 hover:border-hairline-strong transition-all cursor-pointer group"
               >
                 <div className="flex items-start justify-between">
                   <div>
-                    <h4 className="font-semibold text-sm text-ink">{item.title}</h4>
+                    <h4 className="font-semibold text-sm text-ink group-hover:text-primary transition-colors">
+                      {item.title}
+                    </h4>
                     <p className="text-xs text-ink-muted mt-0.5">{item.issuer}</p>
+                    <div className="mt-2">
+                      <AchievementStatusChip
+                        status={item.verification_status}
+                        scoreAwarded={item.score_awarded}
+                        onClick={() => openScorecard(item)}
+                      />
+                    </div>
                   </div>
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => handleDelete('certifications', item.id)}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDelete('certifications', item.id);
+                    }}
                     isLoading={deletingId === item.id}
                     title="Delete record"
                   >
@@ -152,17 +286,24 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
                     <Calendar className="h-3.5 w-3.5" />
                     <span>Issued: {item.issue_date}</span>
                   </span>
-                  {item.credential_url && (
-                    <a
-                      href={item.credential_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center space-x-1 text-primary hover:underline font-medium"
-                    >
-                      <span>Verify</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
+                  <div className="flex items-center space-x-3">
+                    <span className="text-[11px] text-primary flex items-center font-medium group-hover:underline">
+                      <Sparkles className="h-3 w-3 mr-1" />
+                      Scorecard
+                    </span>
+                    {item.credential_url && (
+                      <a
+                        href={item.credential_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex items-center space-x-1 text-ink-muted hover:text-ink font-medium"
+                      >
+                        <span>Verify</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}
@@ -191,6 +332,7 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
                   <Button
                     variant="ghost"
                     size="sm"
+                    type="button"
                     onClick={() => handleDelete('mooc-courses', item.id)}
                     isLoading={deletingId === item.id}
                   >
@@ -221,49 +363,69 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
           return renderEmptyState('No hackathons added yet.');
         return (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {profile.hackathons.map((item) => (
-              <div
-                key={item.id}
-                className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 transition-all"
-              >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h4 className="font-semibold text-sm text-ink">
-                      {item.event_name}
-                    </h4>
-                    <p className="text-xs text-ink-secondary mt-0.5">
-                      Project: {item.project_title}
-                    </p>
-                    {item.position && (
-                      <Badge variant="orange" className="mt-1.5">
-                        {item.position}
-                      </Badge>
+            {profile.hackathons.map((item) => {
+              const name = item.name || item.event_name;
+              return (
+                <div
+                  key={item.id}
+                  onClick={() => openScorecard(item)}
+                  className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 hover:border-hairline-strong transition-all cursor-pointer group"
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <h4 className="font-semibold text-sm text-ink group-hover:text-primary transition-colors">
+                        {name}
+                      </h4>
+                      <p className="text-xs text-ink-secondary mt-0.5">
+                        {item.organizer ? `Organized by: ${item.organizer}` : `Project: ${item.project_title || ''}`}
+                      </p>
+                      <div className="flex items-center space-x-2 mt-2">
+                        <AchievementStatusChip
+                          status={item.verification_status}
+                          scoreAwarded={item.score_awarded}
+                          onClick={() => openScorecard(item)}
+                        />
+                        {item.position && (
+                          <Badge variant="orange" className="text-[10px]">
+                            {item.position}
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDelete('hackathons', item.id);
+                      }}
+                      isLoading={deletingId === item.id}
+                    >
+                      <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
+                    </Button>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between text-xs text-ink-muted border-t border-hairline pt-2.5">
+                    <span className="text-[11px] text-primary flex items-center font-medium group-hover:underline">
+                      <Sparkles className="h-3 w-3 mr-1" />
+                      Scorecard
+                    </span>
+                    {item.project_url && (
+                      <a
+                        href={item.project_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex items-center space-x-1 text-primary hover:underline font-medium"
+                      >
+                        <span>View Project</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
                     )}
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleDelete('hackathons', item.id)}
-                    isLoading={deletingId === item.id}
-                  >
-                    <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
-                  </Button>
                 </div>
-                {item.project_url && (
-                  <div className="mt-3 text-xs border-t border-hairline pt-2.5">
-                    <a
-                      href={item.project_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center space-x-1 text-primary hover:underline font-medium"
-                    >
-                      <span>View Submission</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  </div>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         );
 
@@ -272,60 +434,90 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
           return renderEmptyState('No projects added yet.');
         return (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {profile.projects.map((item) => (
-              <div
-                key={item.id}
-                className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 transition-all"
-              >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h4 className="font-semibold text-sm text-ink">{item.title}</h4>
-                    {item.description && (
-                      <p className="text-xs text-ink-muted mt-1 line-clamp-2">
-                        {item.description}
-                      </p>
-                    )}
+            {profile.projects.map((item) => {
+              const techDisplay = Array.isArray(item.tech_stack)
+                ? item.tech_stack.join(', ')
+                : item.tech_stack;
+              const repo = item.github_url || item.repo_url;
+              const live = item.live_url || item.demo_url;
+
+              return (
+                <div
+                  key={item.id}
+                  onClick={() => openScorecard(item)}
+                  className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 hover:border-hairline-strong transition-all cursor-pointer group"
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <h4 className="font-semibold text-sm text-ink group-hover:text-primary transition-colors">
+                        {item.title}
+                      </h4>
+                      {item.description && (
+                        <p className="text-xs text-ink-muted mt-1 line-clamp-2">
+                          {item.description}
+                        </p>
+                      )}
+                      <div className="mt-2">
+                        <AchievementStatusChip
+                          status={item.verification_status}
+                          scoreAwarded={item.score_awarded}
+                          onClick={() => openScorecard(item)}
+                        />
+                      </div>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDelete('projects', item.id);
+                      }}
+                      isLoading={deletingId === item.id}
+                    >
+                      <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
+                    </Button>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleDelete('projects', item.id)}
-                    isLoading={deletingId === item.id}
-                  >
-                    <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
-                  </Button>
-                </div>
-                {item.tech_stack && (
-                  <p className="text-xs text-ink-secondary font-mono bg-canvas-soft p-1.5 rounded-xs mt-2.5">
-                    {item.tech_stack}
-                  </p>
-                )}
-                <div className="mt-3 flex items-center space-x-3 text-xs border-t border-hairline pt-2.5">
-                  {item.repo_url && (
-                    <a
-                      href={item.repo_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-primary hover:underline font-medium flex items-center space-x-1"
-                    >
-                      <span>Source</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
+                  {techDisplay && (
+                    <p className="text-xs text-ink-secondary font-mono bg-canvas-soft p-1.5 rounded-xs mt-2.5 truncate">
+                      {techDisplay}
+                    </p>
                   )}
-                  {item.demo_url && (
-                    <a
-                      href={item.demo_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-primary hover:underline font-medium flex items-center space-x-1"
-                    >
-                      <span>Live Demo</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
+                  <div className="mt-3 flex items-center justify-between text-xs border-t border-hairline pt-2.5">
+                    <span className="text-[11px] text-primary flex items-center font-medium group-hover:underline">
+                      <Sparkles className="h-3 w-3 mr-1" />
+                      Scorecard
+                    </span>
+                    <div className="flex items-center space-x-3">
+                      {repo && (
+                        <a
+                          href={repo}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-primary hover:underline font-medium flex items-center space-x-1"
+                        >
+                          <span>Source</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                      {live && (
+                        <a
+                          href={live}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-primary hover:underline font-medium flex items-center space-x-1"
+                        >
+                          <span>Live Demo</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         );
 
@@ -334,38 +526,61 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
           return renderEmptyState('No publications added yet.');
         return (
           <div className="grid grid-cols-1 gap-3">
-            {profile.publications.map((item) => (
-              <div
-                key={item.id}
-                className="p-4 rounded-lg border border-hairline bg-surface flex items-start justify-between"
-              >
-                <div>
-                  <h4 className="font-semibold text-sm text-ink">{item.title}</h4>
-                  <p className="text-xs text-ink-muted mt-0.5">
-                    {item.journal_or_conference} • Published: {item.publication_date}
-                  </p>
-                  {item.doi_or_url && (
-                    <a
-                      href={item.doi_or_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-xs text-primary hover:underline font-medium flex items-center space-x-1 mt-2"
-                    >
-                      <span>DOI / Paper Link</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => handleDelete('publications', item.id)}
-                  isLoading={deletingId === item.id}
+            {profile.publications.map((item) => {
+              const doi = item.doi_url || item.doi_or_url;
+              return (
+                <div
+                  key={item.id}
+                  onClick={() => openScorecard(item)}
+                  className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 hover:border-hairline-strong transition-all cursor-pointer flex items-start justify-between group"
                 >
-                  <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
-                </Button>
-              </div>
-            ))}
+                  <div>
+                    <h4 className="font-semibold text-sm text-ink group-hover:text-primary transition-colors">
+                      {item.title}
+                    </h4>
+                    <p className="text-xs text-ink-muted mt-0.5">
+                      {item.journal_or_conference} • Published:{' '}
+                      {item.year || item.publication_date}
+                    </p>
+                    <div className="mt-2 flex items-center space-x-2">
+                      <AchievementStatusChip
+                        status={item.verification_status}
+                        scoreAwarded={item.score_awarded}
+                        onClick={() => openScorecard(item)}
+                      />
+                      <span className="text-[11px] text-primary flex items-center font-medium group-hover:underline ml-2">
+                        <Sparkles className="h-3 w-3 mr-1" />
+                        Scorecard
+                      </span>
+                    </div>
+                    {doi && (
+                      <a
+                        href={doi}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="text-xs text-primary hover:underline font-medium flex items-center space-x-1 mt-2"
+                      >
+                        <span>DOI / Paper Link</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDelete('publications', item.id);
+                    }}
+                    isLoading={deletingId === item.id}
+                  >
+                    <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
+                  </Button>
+                </div>
+              );
+            })}
           </div>
         );
 
@@ -374,45 +589,53 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
           return renderEmptyState('No internships added yet.');
         return (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {profile.internships.map((item) => (
-              <div
-                key={item.id}
-                className="p-4 rounded-lg border border-hairline bg-surface"
-              >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h4 className="font-semibold text-sm text-ink">
-                      {item.company_name}
-                    </h4>
-                    <p className="text-xs text-ink-secondary">{item.role}</p>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleDelete('internships', item.id)}
-                    isLoading={deletingId === item.id}
-                  >
-                    <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
-                  </Button>
-                </div>
-                <div className="mt-3 flex items-center justify-between text-xs text-ink-muted border-t border-hairline pt-2">
-                  <span>
-                    {item.start_date} to {item.end_date || 'Present'}
-                  </span>
-                  {item.certificate_url && (
-                    <a
-                      href={item.certificate_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-primary hover:underline flex items-center space-x-1 font-medium"
+            {profile.internships.map((item) => {
+              const company = item.company || item.company_name;
+              return (
+                <div
+                  key={item.id}
+                  onClick={() => openScorecard(item)}
+                  className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 hover:border-hairline-strong transition-all cursor-pointer group"
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <h4 className="font-semibold text-sm text-ink group-hover:text-primary transition-colors">
+                        {company}
+                      </h4>
+                      <p className="text-xs text-ink-secondary">{item.role}</p>
+                      <div className="mt-2">
+                        <AchievementStatusChip
+                          status={item.verification_status}
+                          scoreAwarded={item.score_awarded}
+                          onClick={() => openScorecard(item)}
+                        />
+                      </div>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDelete('internships', item.id);
+                      }}
+                      isLoading={deletingId === item.id}
                     >
-                      <span>Experience Letter</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
+                      <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
+                    </Button>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between text-xs text-ink-muted border-t border-hairline pt-2">
+                    <span className="text-[11px] text-primary flex items-center font-medium group-hover:underline">
+                      <Sparkles className="h-3 w-3 mr-1" />
+                      Scorecard
+                    </span>
+                    {item.duration_months && (
+                      <span>{item.duration_months} month tenure</span>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         );
 
@@ -434,6 +657,7 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
                   <Button
                     variant="ghost"
                     size="sm"
+                    type="button"
                     onClick={() => handleDelete('workshops', item.id)}
                     isLoading={deletingId === item.id}
                   >
@@ -481,6 +705,7 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
                   <Button
                     variant="ghost"
                     size="sm"
+                    type="button"
                     onClick={() => handleDelete('leadership', item.id)}
                     isLoading={deletingId === item.id}
                   >
@@ -531,7 +756,7 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
-              className={`flex items-center space-x-2 px-3 py-2 rounded-md text-xs font-medium transition-all shrink-0 ${
+              className={`flex items-center space-x-2 px-3 py-2 rounded-md text-xs font-medium transition-all shrink-0 cursor-pointer ${
                 isActive
                   ? 'bg-surface text-ink shadow-sm border border-hairline font-semibold'
                   : 'text-ink-secondary hover:text-ink hover:bg-surface/50'
@@ -554,8 +779,7 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
             {tabs.find((t) => t.key === activeTab)?.label} Portfolio
           </h3>
           <p className="text-xs text-ink-muted">
-            All submitted items are reviewed by administrators prior to final public
-            leaderboard display.
+            All submitted items are automatically evaluated and verified using AI rubrics.
           </p>
         </div>
         <Button variant="primary" size="sm" onClick={() => setIsAddModalOpen(true)}>
@@ -573,6 +797,18 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
         onClose={() => setIsAddModalOpen(false)}
         category={activeTab}
         onAdded={onRefresh}
+      />
+
+      {/* Transparent Scorecard Modal */}
+      <ScorecardModal
+        isOpen={isScorecardOpen}
+        onClose={() => {
+          setIsScorecardOpen(false);
+          setSelectedAchievement(null);
+        }}
+        achievement={selectedAchievement}
+        category={activeTab}
+        onClarificationSent={onRefresh}
       />
     </div>
   );

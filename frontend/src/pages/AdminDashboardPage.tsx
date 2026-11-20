@@ -13,6 +13,7 @@ import {
   Sliders,
   BarChart3,
   FileSpreadsheet,
+  ShieldAlert,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
 import type { StudentProfile, PaginatedStudentsResponse } from '../types';
@@ -23,6 +24,7 @@ import { StudentInspectionModal } from '../components/admin/StudentInspectionMod
 import { ScoringFormulaTab } from '../components/admin/ScoringFormulaTab';
 import { AnalyticsDashboardTab } from '../components/admin/AnalyticsDashboardTab';
 import { PlacementExportModal } from '../components/admin/PlacementExportModal';
+import { AdminTriageQueueTab } from '../components/admin/AdminTriageQueueTab';
 
 const PROGRAM_OPTIONS = ['All Programs', 'BTech', 'MTech', 'BCA', 'MCA', 'BSc', 'MSc'];
 
@@ -49,9 +51,9 @@ const BATCH_OPTIONS = [
 
 export const AdminDashboardPage: React.FC = () => {
   const { success, error } = useToast();
-  const [activeTab, setActiveTab] = useState<'directory' | 'scoring' | 'analytics'>(
-    'directory'
-  );
+  const [activeTab, setActiveTab] = useState<
+    'directory' | 'scoring' | 'analytics' | 'triage'
+  >('directory');
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [students, setStudents] = useState<StudentProfile[]>([]);
   const [total, setTotal] = useState(0);
@@ -215,9 +217,24 @@ export const AdminDashboardPage: React.FC = () => {
             <BarChart3 className="h-4 w-4" />
             Analytics & Insights
           </button>
+          <button
+            onClick={() => setActiveTab('triage')}
+            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors cursor-pointer ${
+              activeTab === 'triage'
+                ? 'border-primary text-primary'
+                : 'border-transparent text-ink-muted hover:text-ink'
+            }`}
+          >
+            <ShieldAlert className="h-4 w-4 text-amber-600" />
+            🛡️ AI Triage Queue
+          </button>
         </div>
 
-        {activeTab === 'scoring' ? (
+        {activeTab === 'triage' ? (
+          <div className="mt-6">
+            <AdminTriageQueueTab />
+          </div>
+        ) : activeTab === 'scoring' ? (
           <div className="mt-6">
             <ScoringFormulaTab />
           </div>

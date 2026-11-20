@@ -1,0 +1,516 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  X,
+  Sparkles,
+  ShieldAlert,
+  CheckCircle2,
+  Clock,
+  AlertTriangle,
+  HelpCircle,
+  XCircle,
+  Lightbulb,
+  Send,
+  MessageSquare,
+  Bot,
+  UserCheck,
+  FileText,
+  ExternalLink,
+} from 'lucide-react';
+import type {
+  Project,
+  Certification,
+  Hackathon,
+  Internship,
+  Publication,
+  AchievementClarification,
+  VerificationStatus,
+} from '../../types';
+import type { AchievementCategory } from './AddAchievementModal';
+import { Button } from '../ui/Button';
+import { Badge } from '../ui/Badge';
+import { DocumentDropzone } from './DocumentDropzone';
+import type { UploadSuccessData } from './DocumentDropzone';
+import { apiClient } from '../../api/client';
+import { useToast } from '../../context/ToastContext';
+
+type EvaluatedAchievement =
+  | Project
+  | Certification
+  | Hackathon
+  | Internship
+  | Publication;
+
+interface ScorecardModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  achievement: EvaluatedAchievement | null;
+  category: AchievementCategory;
+  onClarificationSent?: () => void;
+}
+
+export const ScorecardModal: React.FC<ScorecardModalProps> = ({
+  isOpen,
+  onClose,
+  achievement,
+  category,
+  onClarificationSent,
+}) => {
+  const { success, error } = useToast();
+  const [clarifications, setClarifications] = useState<AchievementClarification[]>([]);
+  const [isLoadingDialogue, setIsLoadingDialogue] = useState(false);
+  const [replyText, setReplyText] = useState('');
+  const [supportingUrl, setSupportingUrl] = useState('');
+  const [proofDoc, setProofDoc] = useState<UploadSuccessData | null>(null);
+  const [isSendingReply, setIsSendingReply] = useState(false);
+
+  const fetchClarifications = useCallback(async () => {
+    if (!achievement?.id) return;
+    try {
+      setIsLoadingDialogue(true);
+      const res = await apiClient.get<AchievementClarification[]>(
+        `/students/me/${category}/${achievement.id}/clarifications`
+      );
+      setClarifications(res.data);
+    } catch {
+      // Non-blocking
+    } finally {
+      setIsLoadingDialogue(false);
+    }
+  }, [achievement, category]);
+
+  useEffect(() => {
+    if (isOpen && achievement?.id) {
+      fetchClarifications();
+      setReplyText('');
+      setSupportingUrl('');
+      setProofDoc(null);
+    }
+  }, [isOpen, achievement?.id, fetchClarifications]);
+
+  if (!isOpen || !achievement) return null;
+
+  const status: VerificationStatus =
+    achievement.verification_status || 'PENDING';
+  const evalData = (achievement.ai_evaluation as Record<string, unknown>) || {};
+  const scoreAwarded = achievement.score_awarded ?? achievement.score ?? 0;
+  const confidence = achievement.confidence_score ?? (evalData.confidence_score as number) ?? null;
+  const justification =
+    (evalData.technical_justification as string) ||
+    (evalData.justification as string) ||
+    null;
+  const tips = (evalData.actionable_tips as string[]) || [];
+  const tier = (evalData.complexity_tier as number) || (evalData.tier as number) || null;
+  const tierLabel = (evalData.tier_label as string) || null;
+  const fraudFlag = (evalData.fraud_flag as boolean) || false;
+  const fraudReason = (evalData.fraud_reason as string) || null;
+
+  const renderStatusBadge = () => {
+    switch (status) {
+      case 'VERIFIED':
+        return (
+          <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+            <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+            Verified · {scoreAwarded.toFixed(1)} pts
+          </span>
+        );
+      case 'PROCESSING':
+        return (
+          <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-500/10 text-amber-600 border border-amber-500/20 animate-pulse">
+            <Clock className="h-3.5 w-3.5 mr-1" />
+            Analyzing Architecture...
+          </span>
+        );
+      case 'NEEDS_CLARIFICATION':
+        return (
+          <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-500/10 text-sky-600 border border-sky-500/20">
+            <HelpCircle className="h-3.5 w-3.5 mr-1" />
+            Action Required · Clarification
+          </span>
+        );
+      case 'FLAGGED_FOR_REVIEW':
+        return (
+          <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-500/10 text-amber-700 border border-amber-500/20">
+            <AlertTriangle className="h-3.5 w-3.5 mr-1" />
+            Under Admin Review
+          </span>
+        );
+      case 'REJECTED':
+        return (
+          <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-red-500/10 text-red-600 border border-red-500/20">
+            <XCircle className="h-3.5 w-3.5 mr-1" />
+            Rejected
+          </span>
+        );
+      default:
+        return (
+          <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-canvas-soft text-ink-muted border border-hairline">
+            <Clock className="h-3.5 w-3.5 mr-1" />
+            Queued for Evaluation
+          </span>
+        );
+    }
+  };
+
+  const getTierDisplay = (t: number) => {
+    switch (t) {
+      case 5:
+        return { label: 'Tier 5: Distributed / Novel Architecture', color: 'purple' };
+      case 4:
+        return { label: 'Tier 4: Production-Grade Engineering', color: 'teal' };
+      case 3:
+        return { label: 'Tier 3: Full-Stack Integration', color: 'sky' };
+      case 2:
+        return { label: 'Tier 2: Foundational Prototype', color: 'orange' };
+      default:
+        return { label: 'Tier 1: Beginner / Script', color: 'default' };
+    }
+  };
+
+  const handleSendClarification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!replyText.trim()) return;
+
+    setIsSendingReply(true);
+    try {
+      const res = await apiClient.post<AchievementClarification>(
+        `/students/me/${category}/${achievement.id}/clarifications`,
+        {
+          message: replyText.trim(),
+          supporting_url: supportingUrl.trim() || null,
+          supporting_document_path: proofDoc?.document_path || null,
+        }
+      );
+
+      setClarifications((prev) => [...prev, res.data]);
+      setReplyText('');
+      setSupportingUrl('');
+      setProofDoc(null);
+      success('Response submitted to AI evaluator for review!');
+      onClarificationSent?.();
+    } catch {
+      error('Failed to submit clarification response.');
+    } finally {
+      setIsSendingReply(false);
+    }
+  };
+
+  const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.target === e.currentTarget && !isSendingReply) {
+      onClose();
+    }
+  };
+
+  const title =
+    (achievement as Project).title ||
+    (achievement as Hackathon).name ||
+    (achievement as Hackathon).event_name ||
+    (achievement as Internship).role ||
+    'Achievement';
+
+  return (
+    <div
+      onClick={handleBackdropClick}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/40 backdrop-blur-xs overscroll-contain animate-in fade-in"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="scorecard-modal-title"
+    >
+      <div
+        className="w-full max-w-2xl rounded-xl border border-hairline bg-surface p-6 shadow-level-2 max-h-[90vh] overflow-y-auto overscroll-contain"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-start justify-between pb-4 border-b border-hairline">
+          <div>
+            <div className="flex items-center space-x-2">
+              <span className="p-1 rounded-md bg-primary/10 text-primary">
+                <Sparkles className="h-4 w-4" />
+              </span>
+              <h3
+                id="scorecard-modal-title"
+                className="text-lg font-bold tracking-heading-3 text-ink"
+              >
+                {title}
+              </h3>
+            </div>
+            <div className="flex items-center space-x-2.5 mt-2">
+              {renderStatusBadge()}
+              {confidence !== null && (
+                <span className="text-xs text-ink-muted">
+                  Confidence:{' '}
+                  <span className="font-semibold text-ink">
+                    {Math.round(confidence * 100)}%
+                  </span>
+                </span>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-ink-muted hover:text-ink p-1 rounded-md transition-colors"
+            aria-label="Close modal"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Content Body */}
+        <div className="mt-5 space-y-6">
+          {/* Fraud Warning Banner */}
+          {fraudFlag && (
+            <div className="flex items-start space-x-3 p-3.5 rounded-lg border border-red-500/30 bg-red-500/10 text-red-700">
+              <ShieldAlert className="h-5 w-5 shrink-0 mt-0.5 text-red-600" />
+              <div className="text-xs">
+                <p className="font-bold text-red-800">
+                  Integrity Verification Alert
+                </p>
+                <p className="mt-0.5">
+                  {fraudReason ||
+                    'Plagiarism, altered author metadata, or template reuse was detected during automated analysis.'}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Metric Grid: Score & Complexity Tier */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="p-4 rounded-xl border border-hairline bg-canvas-soft">
+              <span className="text-[11px] font-semibold text-ink-muted uppercase tracking-eyebrow">
+                Score Awarded
+              </span>
+              <div className="flex items-baseline space-x-2 mt-1">
+                <span className="text-2xl font-bold tracking-tight text-ink">
+                  {scoreAwarded.toFixed(1)}
+                </span>
+                <span className="text-xs text-ink-muted">points</span>
+              </div>
+              <p className="text-[11px] text-ink-muted mt-1">
+                {status === 'VERIFIED'
+                  ? 'Contributed to active composite rank'
+                  : 'Pending verification before scoring'}
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl border border-hairline bg-canvas-soft">
+              <span className="text-[11px] font-semibold text-ink-muted uppercase tracking-eyebrow">
+                Engineering Complexity Rubric
+              </span>
+              <div className="mt-1">
+                {tier ? (
+                  <Badge
+                    variant={
+                      getTierDisplay(tier).color as
+                        | 'teal'
+                        | 'purple'
+                        | 'sky'
+                        | 'orange'
+                        | 'default'
+                    }
+                    className="text-xs font-semibold py-1 px-2.5"
+                  >
+                    {tierLabel || getTierDisplay(tier).label}
+                  </Badge>
+                ) : (
+                  <span className="text-xs text-ink-muted italic">
+                    Evaluation in queue...
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-ink-muted mt-2">
+                Calibrated across architecture, tests, and documentation.
+              </p>
+            </div>
+          </div>
+
+          {/* AI Technical Justification */}
+          {justification && (
+            <div className="p-4 rounded-xl border border-hairline bg-surface">
+              <div className="flex items-center space-x-2 text-ink font-semibold text-xs mb-2 uppercase tracking-eyebrow">
+                <Bot className="h-4 w-4 text-primary" />
+                <span>AI Technical Evaluation Analysis</span>
+              </div>
+              <p className="text-xs text-ink leading-relaxed font-sans whitespace-pre-wrap">
+                {justification}
+              </p>
+            </div>
+          )}
+
+          {/* Actionable Engineering Tips */}
+          {tips.length > 0 && (
+            <div className="p-4 rounded-xl border border-amber-500/20 bg-amber-500/5">
+              <div className="flex items-center space-x-2 text-amber-700 font-semibold text-xs mb-2 uppercase tracking-eyebrow">
+                <Lightbulb className="h-4 w-4 text-amber-600" />
+                <span>Actionable Recommendations to Level Up</span>
+              </div>
+              <ul className="space-y-1.5 text-xs text-ink-secondary">
+                {tips.map((tip, idx) => (
+                  <li key={idx} className="flex items-start space-x-2">
+                    <span className="text-amber-600 font-bold">•</span>
+                    <span>{tip}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Two-Way Clarification Dialogue Feed */}
+          <div className="p-4 rounded-xl border border-hairline bg-surface">
+            <div className="flex items-center justify-between pb-3 border-b border-hairline mb-3">
+              <div className="flex items-center space-x-2 text-ink font-semibold text-xs uppercase tracking-eyebrow">
+                <MessageSquare className="h-4 w-4 text-primary" />
+                <span>Verification Inquiry Thread</span>
+              </div>
+              <span className="text-[11px] text-ink-muted">
+                {clarifications.length} message{clarifications.length === 1 ? '' : 's'}
+              </span>
+            </div>
+
+            {isLoadingDialogue ? (
+              <p className="text-xs text-ink-muted py-3 text-center">
+                Loading interrogation dialogue...
+              </p>
+            ) : clarifications.length === 0 ? (
+              <p className="text-xs text-ink-muted py-2">
+                No active clarification requests on this achievement.
+              </p>
+            ) : (
+              <div className="space-y-3 max-h-60 overflow-y-auto overscroll-contain pr-1">
+                {clarifications.map((item) => {
+                  const isStudent = item.sender === 'STUDENT';
+                  const isAdmin = item.sender === 'ADMIN';
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={`flex flex-col ${
+                        isStudent ? 'items-end' : 'items-start'
+                      }`}
+                    >
+                      <div
+                        className={`max-w-[85%] rounded-lg p-3 text-xs leading-relaxed ${
+                          isStudent
+                            ? 'bg-primary/10 text-ink border border-primary/20'
+                            : isAdmin
+                            ? 'bg-amber-500/10 text-ink border border-amber-500/20'
+                            : 'bg-canvas-soft text-ink border border-hairline'
+                        }`}
+                      >
+                        <div className="flex items-center space-x-1.5 mb-1 text-[10px] font-semibold">
+                          {isAdmin ? (
+                            <span className="text-amber-700 flex items-center">
+                              <UserCheck className="h-3 w-3 mr-1" />
+                              Department Administrator
+                            </span>
+                          ) : isStudent ? (
+                            <span className="text-primary">You (Student)</span>
+                          ) : (
+                            <span className="text-secondary flex items-center">
+                              <Bot className="h-3 w-3 mr-1" />
+                              AI Verification Agent
+                            </span>
+                          )}
+                          <span className="text-ink-muted">•</span>
+                          <span className="text-ink-muted font-normal">
+                            {new Date(item.created_at).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
+
+                        <p className="whitespace-pre-wrap">{item.message}</p>
+
+                        {item.supporting_url && (
+                          <a
+                            href={item.supporting_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center space-x-1 text-primary hover:underline font-medium mt-1.5 text-[11px]"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            <span>Supporting Link</span>
+                          </a>
+                        )}
+
+                        {item.supporting_document_path && (
+                          <div className="flex items-center space-x-1 text-ink-secondary mt-1.5 text-[11px] font-mono bg-surface p-1 rounded">
+                            <FileText className="h-3 w-3 text-primary" />
+                            <span className="truncate">Proof Document Attached</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Clarification Reply Form */}
+            {(status === 'NEEDS_CLARIFICATION' || clarifications.length > 0) && (
+              <form
+                onSubmit={handleSendClarification}
+                className="mt-4 pt-4 border-t border-hairline space-y-3"
+              >
+                <div>
+                  <label className="block text-[11px] font-semibold text-ink-secondary mb-1 uppercase tracking-eyebrow">
+                    Your Clarification Response
+                  </label>
+                  <textarea
+                    rows={2}
+                    required
+                    placeholder="Provide additional links, commit hashes, or explanation..."
+                    className="w-full rounded-xs border border-hairline bg-surface px-3 py-1.5 text-xs text-ink placeholder:text-ink-faint focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    type="url"
+                    placeholder="Proof / Loom / Demo URL (optional)"
+                    className="w-full rounded-xs border border-hairline bg-surface px-3 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                    value={supportingUrl}
+                    onChange={(e) => setSupportingUrl(e.target.value)}
+                  />
+
+                  <div className="sm:col-span-1">
+                    <DocumentDropzone
+                      label="Attach Document Proof (optional)"
+                      description="Upload updated proof PDF or image"
+                      uploadedFileName={proofDoc?.file_name}
+                      onUploadSuccess={(data) => setProofDoc(data)}
+                      onRemove={() => setProofDoc(null)}
+                      disabled={isSendingReply}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    isLoading={isSendingReply}
+                    disabled={!replyText.trim()}
+                  >
+                    <Send className="h-3.5 w-3.5 mr-1" />
+                    Submit Response to AI
+                  </Button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="flex justify-end pt-5 mt-6 border-t border-hairline">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Close Scorecard
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+};
