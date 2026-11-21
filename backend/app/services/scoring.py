@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.redis import (
     publish_leaderboard_event,
+    set_student_leaderboard_cache,
     zadd_student_score,
     zget_student_rank,
     zrem_student_all,
@@ -417,7 +418,7 @@ async def get_active_scoring_weights(db: AsyncSession) -> Dict[str, float]:
 async def sync_student_to_leaderboard(
     profile: StudentProfile, breakdown: Dict[str, Any]
 ) -> None:
-    """Sync student dimension scores to Redis Sorted Sets if verified, or remove if unverified."""
+    """Sync student dimension scores to Redis Sorted Sets and in-memory summary cache."""
     sid = str(profile.id)
     if not profile.is_verified:
         await zrem_student_all(sid)
@@ -438,6 +439,44 @@ async def sync_student_to_leaderboard(
     await zadd_student_score("coding", sid, coding_score)
     await zadd_student_score("academics", sid, academics_score)
     await zadd_student_score("innovation", sid, innovation_score)
+
+    static_badges: List[str] = []
+    if float(profile.cgpa or 0.0) >= 9.0:
+        static_badges.append("Dean's List")
+    if float(profile.github_score or 0.0) >= 60.0:
+        static_badges.append("Open Source Star")
+    if float(profile.leetcode_score or 0.0) >= 60.0:
+        static_badges.append("Algorithm Ace")
+    if hasattr(profile, "hackathons") and profile.hackathons:
+        static_badges.append("Hackathon Winner")
+    if hasattr(profile, "certifications") and profile.certifications:
+        static_badges.append("Certified Engineer")
+    if hasattr(profile, "publications") and profile.publications:
+        static_badges.append("Published Researcher")
+
+    profile_cache = {
+        "id": sid,
+        "name": profile.name or "",
+        "registration_number": profile.registration_number or "",
+        "program": profile.program or "",
+        "branch": profile.branch or "",
+        "batch": profile.batch,
+        "cgpa": float(profile.cgpa or 0.0),
+        "github_username": profile.github_username,
+        "github_score": float(profile.github_score or 0.0),
+        "leetcode_username": profile.leetcode_username,
+        "leetcode_score": float(profile.leetcode_score or 0.0),
+        "composite_score": overall_score,
+        "dimension_scores": {
+            "overall": overall_score,
+            "coding": coding_score,
+            "academics": academics_score,
+            "innovation": innovation_score,
+        },
+        "is_verified": profile.is_verified,
+        "static_badges": static_badges,
+    }
+    await set_student_leaderboard_cache(sid, profile_cache)
 
 
 async def recalculate_student_score(
@@ -478,9 +517,14 @@ async def recalculate_student_score(
         profile, profile.connected_accounts, weights
     )
 
+    p_norm = float(breakdown.get("projects", {}).get("normalized", 0.0))
+    h_norm = float(breakdown.get("hackathons", {}).get("normalized", 0.0))
+    innovation_score = round((p_norm + h_norm) / 2.0, 2)
+
     profile.composite_score = composite_score
     profile.github_score = breakdown["github"]["normalized"]
     profile.leetcode_score = breakdown["leetcode"]["normalized"]
+    profile.innovation_score = innovation_score
 
     await db.commit()
     await db.refresh(profile)
@@ -568,6 +612,9 @@ async def recompute_all_student_scores(db: AsyncSession) -> int:
         score, breakdown = ScoringEngine.evaluate_student(
             student, student.connected_accounts, weights
         )
+        p_norm = float(breakdown.get("projects", {}).get("normalized", 0.0))
+        h_norm = float(breakdown.get("hackathons", {}).get("normalized", 0.0))
+        student.innovation_score = round((p_norm + h_norm) / 2.0, 2)
         student.composite_score = score
         student.github_score = breakdown["github"]["normalized"]
         student.leetcode_score = breakdown["leetcode"]["normalized"]

@@ -145,6 +145,7 @@ class StudentProfileBrief(BaseModel):
     github_username: Optional[str] = None
     leetcode_username: Optional[str] = None
     composite_score: NonNegativeFloat = 0.0
+    innovation_score: NonNegativeFloat = 0.0
     is_verified: bool
 
 

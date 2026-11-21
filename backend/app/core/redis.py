@@ -136,6 +136,10 @@ def _leaderboard_key(dimension: str) -> str:
     return f"leaderboard:{clean_dim}"
 
 
+def _student_profile_key(student_id: str) -> str:
+    return f"leaderboard:student:{student_id}"
+
+
 async def zadd_student_score(dimension: str, student_id: str, score: float) -> bool:
     """Store or update a student's score in a dimension's Sorted Set."""
     try:
@@ -151,11 +155,12 @@ async def zadd_student_score(dimension: str, student_id: str, score: float) -> b
 
 
 async def zrem_student_all(student_id: str) -> bool:
-    """Remove student from all leaderboard dimensions (e.g. unverified/deleted)."""
+    """Remove student from all leaderboard dimensions and delete their cached profile."""
     try:
         client = await get_redis()
         for dim in LEADERBOARD_DIMENSIONS:
             await client.zrem(_leaderboard_key(dim), str(student_id))
+        await client.delete(_student_profile_key(student_id))
         return True
     except Exception as e:
         logger.warning("Redis zrem failed for student %s: %s", student_id, e)
@@ -230,6 +235,71 @@ async def zclear_leaderboard(dimension: str) -> bool:
         return True
     except Exception as e:
         logger.warning("Redis zclear failed for dim %s: %s", dimension, e)
+        return False
+
+
+async def set_student_leaderboard_cache(
+    student_id: str, profile_dict: Dict[str, Any], ttl_seconds: int = 86400
+) -> bool:
+    """Store serialized student leaderboard profile in Redis cache."""
+    try:
+        client = await get_redis()
+        key = _student_profile_key(student_id)
+        await client.set(key, json.dumps(profile_dict), ex=ttl_seconds)
+        return True
+    except Exception as e:
+        logger.warning("Redis cache set failed for student %s: %s", student_id, e)
+        return False
+
+
+async def get_student_leaderboard_cache(
+    student_id: str,
+) -> Optional[Dict[str, Any]]:
+    """Retrieve serialized student leaderboard profile from Redis cache."""
+    try:
+        client = await get_redis()
+        key = _student_profile_key(student_id)
+        data = await client.get(key)
+        return json.loads(data) if data else None
+    except Exception as e:
+        logger.warning("Redis cache get failed for student %s: %s", student_id, e)
+        return None
+
+
+async def get_multiple_students_leaderboard_cache(
+    student_ids: List[str],
+) -> List[Optional[Dict[str, Any]]]:
+    """
+    Retrieve multiple student leaderboard profiles via Redis MGET in O(M) single round-trip.
+    Preserves input order.
+    """
+    if not student_ids:
+        return []
+    try:
+        client = await get_redis()
+        keys = [_student_profile_key(sid) for sid in student_ids]
+        raw_items = await client.mget(keys)
+        results: List[Optional[Dict[str, Any]]] = []
+        for item in raw_items:
+            try:
+                results.append(json.loads(item) if item else None)
+            except Exception:
+                results.append(None)
+        return results
+    except Exception as e:
+        logger.warning("Redis mget failed for student profiles: %s", e)
+        return [None] * len(student_ids)
+
+
+async def delete_student_leaderboard_cache(student_id: str) -> bool:
+    """Delete a student's leaderboard profile cache in Redis."""
+    try:
+        client = await get_redis()
+        key = _student_profile_key(student_id)
+        await client.delete(key)
+        return True
+    except Exception as e:
+        logger.warning("Redis cache delete failed for student %s: %s", student_id, e)
         return False
 
 

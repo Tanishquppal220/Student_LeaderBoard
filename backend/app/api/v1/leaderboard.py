@@ -1,6 +1,6 @@
 import math
 import uuid
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, or_, select
@@ -9,7 +9,13 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, require_student
 from app.core.database import get_db
-from app.core.redis import zget_student_rank, zget_total_ranked
+from app.core.redis import (
+    get_multiple_students_leaderboard_cache,
+    set_student_leaderboard_cache,
+    zget_student_rank,
+    zget_top_students,
+    zget_total_ranked,
+)
 from app.models.user import StudentProfile, User, UserRole
 from app.schemas.leaderboard import (
     LeaderboardDimension,
@@ -37,6 +43,11 @@ def _calculate_dimension_score(
     elif dimension == LeaderboardDimension.ACADEMICS:
         return round(float(profile.cgpa or 0.0) * 10.0, 2)
     elif dimension == LeaderboardDimension.INNOVATION:
+        if (
+            hasattr(profile, "innovation_score")
+            and profile.innovation_score is not None
+        ):
+            return round(float(profile.innovation_score), 2)
         p_score = (
             ScoringEngine.calculate_projects_score(profile.projects)
             if hasattr(profile, "projects") and profile.projects
@@ -104,6 +115,129 @@ def _build_item(
     )
 
 
+def _serialize_profile_for_cache(profile: StudentProfile) -> dict:
+    static_badges: List[str] = []
+    if float(profile.cgpa or 0.0) >= 9.0:
+        static_badges.append("Dean's List")
+    if float(profile.github_score or 0.0) >= 60.0:
+        static_badges.append("Open Source Star")
+    if float(profile.leetcode_score or 0.0) >= 60.0:
+        static_badges.append("Algorithm Ace")
+    if hasattr(profile, "hackathons") and profile.hackathons:
+        static_badges.append("Hackathon Winner")
+    if hasattr(profile, "certifications") and profile.certifications:
+        static_badges.append("Certified Engineer")
+    if hasattr(profile, "publications") and profile.publications:
+        static_badges.append("Published Researcher")
+
+    overall_score = float(profile.composite_score or 0.0)
+    coding_score = round(
+        (float(profile.github_score or 0.0) + float(profile.leetcode_score or 0.0))
+        / 2.0,
+        2,
+    )
+    academics_score = round(float(profile.cgpa or 0.0) * 10.0, 2)
+    innovation_score = _calculate_dimension_score(
+        profile, LeaderboardDimension.INNOVATION
+    )
+
+    return {
+        "id": str(profile.id),
+        "name": profile.name or "",
+        "registration_number": profile.registration_number or "",
+        "program": profile.program or "",
+        "branch": profile.branch or "",
+        "batch": profile.batch,
+        "cgpa": float(profile.cgpa or 0.0),
+        "github_username": profile.github_username,
+        "github_score": float(profile.github_score or 0.0),
+        "leetcode_username": profile.leetcode_username,
+        "leetcode_score": float(profile.leetcode_score or 0.0),
+        "composite_score": overall_score,
+        "dimension_scores": {
+            "overall": overall_score,
+            "coding": coding_score,
+            "academics": academics_score,
+            "innovation": innovation_score,
+        },
+        "is_verified": profile.is_verified,
+        "static_badges": static_badges,
+    }
+
+
+def _build_item_from_cache(
+    cached: dict,
+    rank: int,
+    dimension: LeaderboardDimension,
+    score: Optional[float] = None,
+) -> LeaderboardStudentItem:
+    badges: List[str] = []
+    if rank == 1:
+        badges.append("Rank #1")
+    elif rank == 2:
+        badges.append("Rank #2")
+    elif rank == 3:
+        badges.append("Rank #3")
+    badges.extend(cached.get("static_badges", []))
+    top_badges = badges[:3]
+
+    dim_score = (
+        float(score)
+        if score is not None
+        else float(
+            cached.get("dimension_scores", {}).get(
+                dimension.value, cached.get("composite_score", 0.0)
+            )
+        )
+    )
+
+    return LeaderboardStudentItem(
+        rank=rank,
+        id=uuid.UUID(str(cached["id"])),
+        name=cached.get("name", ""),
+        registration_number=cached.get("registration_number", ""),
+        program=cached.get("program", ""),
+        branch=cached.get("branch", ""),
+        batch=cached.get("batch", 0),
+        cgpa=float(cached.get("cgpa", 0.0)),
+        github_username=cached.get("github_username"),
+        github_score=float(cached.get("github_score", 0.0)),
+        leetcode_username=cached.get("leetcode_username"),
+        leetcode_score=float(cached.get("leetcode_score", 0.0)),
+        composite_score=float(cached.get("composite_score", 0.0)),
+        dimension_score=dim_score,
+        is_verified=cached.get("is_verified", True),
+        top_badges=top_badges,
+    )
+
+
+async def _hydrate_missing_student_profiles(
+    missing_ids: List[str], db: AsyncSession
+) -> Dict[str, dict]:
+    if not missing_ids:
+        return {}
+    uuid_ids = [uuid.UUID(sid) for sid in missing_ids]
+    stmt = (
+        select(StudentProfile)
+        .where(StudentProfile.id.in_(uuid_ids))
+        .options(
+            selectinload(StudentProfile.projects),
+            selectinload(StudentProfile.hackathons),
+            selectinload(StudentProfile.certifications),
+            selectinload(StudentProfile.publications),
+        )
+    )
+    res = await db.execute(stmt)
+    profiles = res.scalars().all()
+    hydrated: Dict[str, dict] = {}
+    for p in profiles:
+        sid = str(p.id)
+        data = _serialize_profile_for_cache(p)
+        await set_student_leaderboard_cache(sid, data)
+        hydrated[sid] = data
+    return hydrated
+
+
 def _get_ordering(dimension: LeaderboardDimension):
     """Determine SQL ordering clause based on requested dimension."""
     if dimension == LeaderboardDimension.CODING:
@@ -112,6 +246,8 @@ def _get_ordering(dimension: LeaderboardDimension):
         ).desc()
     elif dimension == LeaderboardDimension.ACADEMICS:
         return StudentProfile.cgpa.desc()
+    elif dimension == LeaderboardDimension.INNOVATION:
+        return StudentProfile.innovation_score.desc()
     else:
         return StudentProfile.composite_score.desc()
 
@@ -144,7 +280,76 @@ async def get_leaderboard(
     """
     Public leaderboard endpoint returning ranked verified students.
     Supports 4 dimensions (Overall, Coding, Academics, Innovation) and multi-field cohort filters.
+    Utilizes Redis Sorted Sets for sub-millisecond O(log N + M) retrieval when unconstrained.
     """
+    # 1. Fast path: Redis ZSET for unfiltered public queries (sub-ms, zero relational disk I/O)
+    if not (program or branch or batch or search):
+        redis_total = await zget_total_ranked(dimension.value)
+        if redis_total > 0:
+            offset = (page - 1) * size
+            if offset >= redis_total:
+                pages = math.ceil(redis_total / size) if size > 0 else 0
+                return LeaderboardResponse(
+                    items=[],
+                    total=redis_total,
+                    page=page,
+                    size=size,
+                    pages=pages,
+                    dimension=dimension,
+                )
+
+            ranked_entries = await zget_top_students(
+                dimension.value, offset=offset, limit=size
+            )
+            if ranked_entries:
+                student_ids = [sid for sid, _ in ranked_entries]
+                cached_profiles = await get_multiple_students_leaderboard_cache(
+                    student_ids
+                )
+
+                missing_ids = [
+                    sid
+                    for sid, prof in zip(student_ids, cached_profiles)
+                    if prof is None
+                ]
+                hydrated_map: Dict[str, dict] = {}
+                if missing_ids:
+                    hydrated_map = await _hydrate_missing_student_profiles(
+                        missing_ids, db
+                    )
+
+                profile_by_id: Dict[str, dict] = {}
+                for prof in cached_profiles:
+                    if prof and "id" in prof:
+                        profile_by_id[str(prof["id"])] = prof
+                profile_by_id.update(hydrated_map)
+
+                items = []
+                for idx, (sid, score) in enumerate(ranked_entries):
+                    prof_data = profile_by_id.get(sid)
+                    if prof_data:
+                        rank = offset + idx + 1
+                        items.append(
+                            _build_item_from_cache(
+                                prof_data,
+                                rank=rank,
+                                dimension=dimension,
+                                score=score,
+                            )
+                        )
+
+                if len(items) == len(ranked_entries):
+                    pages = math.ceil(redis_total / size) if size > 0 else 0
+                    return LeaderboardResponse(
+                        items=items,
+                        total=redis_total,
+                        page=page,
+                        size=size,
+                        pages=pages,
+                        dimension=dimension,
+                    )
+
+    # 2. Relational fallback / cohort & text search filter path
     query = select(StudentProfile).where(StudentProfile.is_verified.is_(True))
 
     if program:
@@ -222,6 +427,47 @@ async def get_podium(
     db: AsyncSession = Depends(get_db),
 ):
     """Retrieve top 3 podium entries (Gold, Silver, Bronze) for the active filters."""
+    # Fast path: Redis ZSET for unfiltered podium (sub-ms, zero relational disk I/O)
+    if not (program or branch or batch):
+        top_3_entries = await zget_top_students(dimension.value, offset=0, limit=3)
+        if top_3_entries:
+            student_ids = [sid for sid, _ in top_3_entries]
+            cached_profiles = await get_multiple_students_leaderboard_cache(student_ids)
+            missing_ids = [
+                sid for sid, prof in zip(student_ids, cached_profiles) if prof is None
+            ]
+            hydrated_map: Dict[str, dict] = {}
+            if missing_ids:
+                hydrated_map = await _hydrate_missing_student_profiles(missing_ids, db)
+
+            profile_by_id: Dict[str, dict] = {}
+            for prof in cached_profiles:
+                if prof and "id" in prof:
+                    profile_by_id[str(prof["id"])] = prof
+            profile_by_id.update(hydrated_map)
+
+            podium_items = []
+            for idx, (sid, score) in enumerate(top_3_entries):
+                prof_data = profile_by_id.get(sid)
+                if prof_data:
+                    podium_items.append(
+                        _build_item_from_cache(
+                            prof_data,
+                            rank=idx + 1,
+                            dimension=dimension,
+                            score=score,
+                        )
+                    )
+
+            if len(podium_items) == len(top_3_entries):
+                return PodiumResponse(
+                    dimension=dimension,
+                    rank_1=podium_items[0] if len(podium_items) > 0 else None,
+                    rank_2=podium_items[1] if len(podium_items) > 1 else None,
+                    rank_3=podium_items[2] if len(podium_items) > 2 else None,
+                )
+
+    # Relational fallback
     query = select(StudentProfile).where(StudentProfile.is_verified.is_(True))
 
     if program:
