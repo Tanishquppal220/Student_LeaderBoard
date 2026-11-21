@@ -3,27 +3,57 @@ import io
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.api.deps import require_admin
 from app.core.database import get_db
 from app.models.user import StudentProfile
 
 router = APIRouter(
-    prefix="/export",
     tags=["Placement & Institutional Data Export"],
     dependencies=[Depends(require_admin)],
 )
 
+CSV_HEADERS = [
+    "Rank",
+    "Registration Number",
+    "Full Name",
+    "Email Address",
+    "Program",
+    "Branch",
+    "Graduation Batch",
+    "CGPA",
+    "Composite Score",
+    "GitHub Score",
+    "LeetCode Score",
+    "Projects Count",
+    "Hackathons Count",
+    "Certifications Count",
+    "Internships Count",
+    "Publications Count",
+    "Verification Status",
+]
+
 
 @router.get(
-    "/students/csv",
+    "/admin/export/placements",
     summary="Export filtered student leaderboard data to CSV for placement drives",
 )
-async def export_students_csv(
+@router.get(
+    "/export/students/csv",
+    summary="Export filtered student leaderboard data to CSV (legacy alias)",
+    include_in_schema=False,
+)
+@router.get(
+    "/export/placements",
+    summary="Export filtered student leaderboard data to CSV (alias)",
+    include_in_schema=False,
+)
+async def export_placements_csv(
     program: Optional[str] = Query(
         None, description="Filter by academic program (e.g. BTech)"
     ),
@@ -45,14 +75,18 @@ async def export_students_csv(
     """
     Generate and stream an institution-ready CSV data export with complete student metrics,
     achievement tallies, and connected account scores formatted for campus placement drives.
+    Uses Python generator streaming with server-side batching to maintain flat memory usage.
     """
-    query = select(StudentProfile).options(
-        selectinload(StudentProfile.user),
-        selectinload(StudentProfile.projects),
-        selectinload(StudentProfile.hackathons),
-        selectinload(StudentProfile.certifications),
-        selectinload(StudentProfile.internships),
-        selectinload(StudentProfile.publications),
+    query = (
+        select(StudentProfile)
+        .options(
+            joinedload(StudentProfile.user),
+            selectinload(StudentProfile.projects),
+            selectinload(StudentProfile.hackathons),
+            selectinload(StudentProfile.certifications),
+            selectinload(StudentProfile.internships),
+            selectinload(StudentProfile.publications),
+        )
     )
 
     if verified_only:
@@ -77,87 +111,76 @@ async def export_students_csv(
         StudentProfile.composite_score.desc(), StudentProfile.cgpa.desc()
     )
 
-    result = await db.execute(query)
-    students = result.scalars().all()
-
-    output = io.StringIO()
-    writer = csv.writer(output, quoting=csv.QUOTE_MINIMAL)
-
-    # Write Header Row
-    writer.writerow(
-        [
-            "Rank",
-            "Registration Number",
-            "Full Name",
-            "Email Address",
-            "Program",
-            "Branch",
-            "Graduation Batch",
-            "CGPA",
-            "Composite Score",
-            "GitHub Score",
-            "LeetCode Score",
-            "Projects Count",
-            "Hackathons Count",
-            "Certifications Count",
-            "Internships Count",
-            "Publications Count",
-            "Verification Status",
-        ]
-    )
-
-    # Write Data Rows
-    for rank_idx, s in enumerate(students, start=1):
-        email = s.user.email if s.user else "N/A"
-        projects_count = len(s.projects) if hasattr(s, "projects") and s.projects else 0
-        hackathons_count = (
-            len(s.hackathons) if hasattr(s, "hackathons") and s.hackathons else 0
-        )
-        certs_count = (
-            len(s.certifications)
-            if hasattr(s, "certifications") and s.certifications
-            else 0
-        )
-        interns_count = (
-            len(s.internships) if hasattr(s, "internships") and s.internships else 0
-        )
-        pubs_count = (
-            len(s.publications) if hasattr(s, "publications") and s.publications else 0
-        )
-
-        writer.writerow(
-            [
-                rank_idx,
-                s.registration_number,
-                s.name,
-                email,
-                s.program,
-                s.branch,
-                s.batch,
-                f"{float(s.cgpa):.2f}",
-                f"{float(s.composite_score or 0.0):.2f}",
-                f"{float(s.github_score or 0.0):.2f}",
-                f"{float(s.leetcode_score or 0.0):.2f}",
-                projects_count,
-                hackathons_count,
-                certs_count,
-                interns_count,
-                pubs_count,
-                "Verified" if s.is_verified else "Pending",
-            ]
-        )
-
-    csv_data = output.getvalue()
-    output.close()
-
     filename_ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     filename = f"placement_leaderboard_export_{filename_ts}.csv"
 
-    return Response(
-        content=csv_data,
+    async def generate_csv_chunks():
+        buffer = io.StringIO()
+        writer = csv.writer(buffer, quoting=csv.QUOTE_MINIMAL)
+
+        # 1. Stream CSV Header
+        writer.writerow(CSV_HEADERS)
+        yield buffer.getvalue()
+        buffer.seek(0)
+        buffer.truncate(0)
+
+        # 2. Stream records via server-side cursor batching (yield_per=100)
+        stream = await db.stream_scalars(query.execution_options(yield_per=100))
+        rank_idx = 1
+        async for s in stream:
+            email = s.user.email if s.user else "N/A"
+            projects_count = (
+                len(s.projects) if hasattr(s, "projects") and s.projects else 0
+            )
+            hackathons_count = (
+                len(s.hackathons) if hasattr(s, "hackathons") and s.hackathons else 0
+            )
+            certs_count = (
+                len(s.certifications)
+                if hasattr(s, "certifications") and s.certifications
+                else 0
+            )
+            interns_count = (
+                len(s.internships) if hasattr(s, "internships") and s.internships else 0
+            )
+            pubs_count = (
+                len(s.publications)
+                if hasattr(s, "publications") and s.publications
+                else 0
+            )
+
+            writer.writerow(
+                [
+                    rank_idx,
+                    s.registration_number,
+                    s.name,
+                    email,
+                    s.program,
+                    s.branch,
+                    s.batch,
+                    f"{float(s.cgpa):.2f}",
+                    f"{float(s.composite_score or 0.0):.2f}",
+                    f"{float(s.github_score or 0.0):.2f}",
+                    f"{float(s.leetcode_score or 0.0):.2f}",
+                    projects_count,
+                    hackathons_count,
+                    certs_count,
+                    interns_count,
+                    pubs_count,
+                    "Verified" if s.is_verified else "Pending",
+                ]
+            )
+            rank_idx += 1
+            yield buffer.getvalue()
+            buffer.seek(0)
+            buffer.truncate(0)
+
+    return StreamingResponse(
+        generate_csv_chunks(),
         media_type="text/csv",
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
             "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
         },
     )

@@ -61,7 +61,7 @@ export const PlacementExportModal: React.FC<PlacementExportModalProps> = ({
       if (minCgpa.trim()) params.min_cgpa = parseFloat(minCgpa);
       if (minComposite.trim()) params.min_composite_score = parseFloat(minComposite);
 
-      const response = await apiClient.get('/export/students/csv', {
+      const response = await apiClient.get('/admin/export/placements', {
         params,
         responseType: 'blob',
       });
