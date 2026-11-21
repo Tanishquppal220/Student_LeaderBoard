@@ -159,7 +159,6 @@ class StudentProfile(TimeStampedModel):
     innovation_score: Mapped[float] = mapped_column(
         Float,
         default=0.0,
-        index=True,
         nullable=False,
     )
     is_verified: Mapped[bool] = mapped_column(
