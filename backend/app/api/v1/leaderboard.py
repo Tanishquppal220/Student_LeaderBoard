@@ -43,6 +43,11 @@ def _calculate_dimension_score(
     elif dimension == LeaderboardDimension.ACADEMICS:
         return round(float(profile.cgpa or 0.0) * 10.0, 2)
     elif dimension == LeaderboardDimension.INNOVATION:
+        if (
+            hasattr(profile, "innovation_score")
+            and profile.innovation_score is not None
+        ):
+            return round(float(profile.innovation_score), 2)
         p_score = (
             ScoringEngine.calculate_projects_score(profile.projects)
             if hasattr(profile, "projects") and profile.projects
@@ -241,6 +246,8 @@ def _get_ordering(dimension: LeaderboardDimension):
         ).desc()
     elif dimension == LeaderboardDimension.ACADEMICS:
         return StudentProfile.cgpa.desc()
+    elif dimension == LeaderboardDimension.INNOVATION:
+        return StudentProfile.innovation_score.desc()
     else:
         return StudentProfile.composite_score.desc()
 
@@ -280,6 +287,17 @@ async def get_leaderboard(
         redis_total = await zget_total_ranked(dimension.value)
         if redis_total > 0:
             offset = (page - 1) * size
+            if offset >= redis_total:
+                pages = math.ceil(redis_total / size) if size > 0 else 0
+                return LeaderboardResponse(
+                    items=[],
+                    total=redis_total,
+                    page=page,
+                    size=size,
+                    pages=pages,
+                    dimension=dimension,
+                )
+
             ranked_entries = await zget_top_students(
                 dimension.value, offset=offset, limit=size
             )

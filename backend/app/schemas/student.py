@@ -78,6 +78,7 @@ class StudentProfileDetailResponse(BaseModel):
     leetcode_username: Optional[str] = None
     leetcode_score: NonNegativeFloat = 0.0
     composite_score: NonNegativeFloat = 0.0
+    innovation_score: NonNegativeFloat = 0.0
     is_verified: bool
     created_at: datetime
     updated_at: datetime

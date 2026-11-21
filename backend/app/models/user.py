@@ -86,6 +86,7 @@ class StudentProfile(TimeStampedModel):
     __table_args__ = (
         Index("idx_students_composite_score", "composite_score"),
         Index("idx_students_academic", "program", "branch", "batch"),
+        Index("idx_students_innovation_score", "innovation_score"),
         CheckConstraint(
             "registration_number ~ '^[0-9]+$'",
             name="check_registration_number_numeric",
@@ -155,6 +156,12 @@ class StudentProfile(TimeStampedModel):
         index=True,
         nullable=False,
     )
+    innovation_score: Mapped[float] = mapped_column(
+        Float,
+        default=0.0,
+        index=True,
+        nullable=False,
+    )
     is_verified: Mapped[bool] = mapped_column(
         Boolean,
         default=False,
@@ -168,6 +175,7 @@ class StudentProfile(TimeStampedModel):
         kwargs.setdefault("cgpa", 0.00)
         kwargs.setdefault("github_score", 0.0)
         kwargs.setdefault("composite_score", 0.0)
+        kwargs.setdefault("innovation_score", 0.0)
         kwargs.setdefault("is_verified", False)
         super().__init__(**kwargs)
 

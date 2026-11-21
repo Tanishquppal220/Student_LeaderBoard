@@ -517,9 +517,14 @@ async def recalculate_student_score(
         profile, profile.connected_accounts, weights
     )
 
+    p_norm = float(breakdown.get("projects", {}).get("normalized", 0.0))
+    h_norm = float(breakdown.get("hackathons", {}).get("normalized", 0.0))
+    innovation_score = round((p_norm + h_norm) / 2.0, 2)
+
     profile.composite_score = composite_score
     profile.github_score = breakdown["github"]["normalized"]
     profile.leetcode_score = breakdown["leetcode"]["normalized"]
+    profile.innovation_score = innovation_score
 
     await db.commit()
     await db.refresh(profile)
@@ -607,6 +612,9 @@ async def recompute_all_student_scores(db: AsyncSession) -> int:
         score, breakdown = ScoringEngine.evaluate_student(
             student, student.connected_accounts, weights
         )
+        p_norm = float(breakdown.get("projects", {}).get("normalized", 0.0))
+        h_norm = float(breakdown.get("hackathons", {}).get("normalized", 0.0))
+        student.innovation_score = round((p_norm + h_norm) / 2.0, 2)
         student.composite_score = score
         student.github_score = breakdown["github"]["normalized"]
         student.leetcode_score = breakdown["leetcode"]["normalized"]
