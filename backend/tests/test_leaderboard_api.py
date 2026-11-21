@@ -335,8 +335,16 @@ async def test_leaderboard_cold_cache_aside_hydration(client: AsyncClient):
     # Confirm cache is currently empty
     assert await r.get(_student_profile_key(sid)) is None
 
-    # Fetch leaderboard - cache-aside should hydrate missing profile
-    resp = await client.get("/api/v1/leaderboard?dimension=overall&page=1&size=20")
+    from app.core.redis import zget_student_rank
+
+    rank = await zget_student_rank("overall", sid)
+    assert rank is not None
+    page = (rank - 1) // 20 + 1
+
+    # Fetch leaderboard for the page where the student is ranked - cache-aside should hydrate missing profile
+    resp = await client.get(
+        f"/api/v1/leaderboard?dimension=overall&page={page}&size=20"
+    )
     assert resp.status_code == 200
     data = resp.json()
 
