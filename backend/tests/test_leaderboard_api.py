@@ -1,4 +1,5 @@
 import uuid
+from unittest.mock import patch
 
 import pytest
 from httpx import AsyncClient
@@ -228,3 +229,140 @@ async def test_public_student_showcase_requires_auth(client: AsyncClient):
     assert data["registration_number"] == target_student.registration_number
     assert "email" not in data  # Sensitive email must not be exposed
     assert "breakdown" in data
+
+
+@pytest.mark.asyncio
+async def test_leaderboard_served_from_redis_without_db_query(client: AsyncClient):
+    """Verify GET /api/v1/leaderboard is served 100% from Redis ZSET without DB queries."""
+    await _create_test_student(
+        "Student Alpha",
+        f"2026{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        "CSE",
+        2026,
+        9.8,
+    )
+    await _create_test_student(
+        "Student Beta",
+        f"2026{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        "CSE",
+        2026,
+        8.5,
+    )
+    await _create_test_student(
+        "Student Gamma",
+        f"2026{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        "CSE",
+        2026,
+        7.2,
+    )
+
+    executed_statements = []
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    original_execute = AsyncSession.execute
+
+    async def spy_execute(self, statement, *args, **kwargs):
+        executed_statements.append(str(statement))
+        return await original_execute(self, statement, *args, **kwargs)
+
+    with patch.object(AsyncSession, "execute", new=spy_execute):
+        resp = await client.get("/api/v1/leaderboard?dimension=overall&page=1&size=10")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["total"] >= 3
+        assert len(data["items"]) >= 3
+        # Assert NO SQL statements were executed!
+        assert len(executed_statements) == 0, (
+            f"Expected 0 DB queries, got {len(executed_statements)}: {executed_statements}"
+        )
+
+
+@pytest.mark.asyncio
+async def test_leaderboard_podium_served_from_redis(client: AsyncClient):
+    """Verify GET /api/v1/leaderboard/podium is served directly from Redis ZSET without DB queries."""
+    executed_statements = []
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    original_execute = AsyncSession.execute
+
+    async def spy_execute(self, statement, *args, **kwargs):
+        executed_statements.append(str(statement))
+        return await original_execute(self, statement, *args, **kwargs)
+
+    with patch.object(AsyncSession, "execute", new=spy_execute):
+        resp = await client.get("/api/v1/leaderboard/podium?dimension=overall")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["rank_1"] is not None
+        assert len(executed_statements) == 0, (
+            f"Expected 0 DB queries, got {len(executed_statements)}: {executed_statements}"
+        )
+
+
+@pytest.mark.asyncio
+async def test_leaderboard_cold_cache_aside_hydration(client: AsyncClient):
+    """Verify that if profile cache keys are missing in Redis, cache-aside hydration recovers them from DB."""
+    from app.core.redis import _student_profile_key, get_redis
+
+    student = await _create_test_student(
+        "Student ColdCache",
+        f"2026{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        "CSE",
+        2026,
+        9.9,
+    )
+
+    r = await get_redis()
+    sid = str(student.id)
+    await r.delete(_student_profile_key(sid))
+
+    # Confirm cache is currently empty
+    assert await r.get(_student_profile_key(sid)) is None
+
+    # Fetch leaderboard - cache-aside should hydrate missing profile
+    resp = await client.get("/api/v1/leaderboard?dimension=overall&page=1&size=20")
+    assert resp.status_code == 200
+    data = resp.json()
+
+    # The student should be in the response
+    matching = [it for it in data["items"] if str(it["id"]) == sid]
+    assert len(matching) == 1
+    assert matching[0]["name"] == "Student ColdCache"
+
+    # And Redis profile cache should now be populated again
+    cached = await r.get(_student_profile_key(sid))
+    assert cached is not None
+
+
+@pytest.mark.asyncio
+async def test_unverified_student_purged_from_redis(client: AsyncClient):
+    """Verify that unverified students are purged from ZSET and profile cache."""
+    from app.core.redis import _student_profile_key, get_redis, zget_student_rank
+    from app.services.scoring import sync_student_to_leaderboard
+
+    student = await _create_test_student(
+        "Student Toggle",
+        f"2026{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        "CSE",
+        2026,
+        9.0,
+    )
+    sid = str(student.id)
+
+    # Check initially ranked
+    assert await zget_student_rank("overall", sid) is not None
+    r = await get_redis()
+    assert await r.get(_student_profile_key(sid)) is not None
+
+    # Unverify student and sync
+    student.is_verified = False
+    await sync_student_to_leaderboard(student, {})
+
+    # Student must be purged from ZSET and profile cache
+    assert await zget_student_rank("overall", sid) is None
+    assert await r.get(_student_profile_key(sid)) is None
