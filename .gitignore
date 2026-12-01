@@ -62,6 +62,8 @@ dist/
 next-env.d.ts
 
 # Logs & Databases
+logs/
+backend/logs/
 *.log
 *.sqlite3
 *.db

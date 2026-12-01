@@ -1,3 +1,4 @@
+import logging
 import secrets
 from datetime import datetime, timezone
 from typing import List
@@ -24,6 +25,7 @@ from app.services.platforms import (
 )
 from app.services.scoring import recalculate_student_score
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/platforms", tags=["Connected Platforms"])
 
 
@@ -57,8 +59,17 @@ async def get_github_oauth_url(
     state = secrets.token_urlsafe(16)
     try:
         url = GitHubOAuthHelper.get_authorization_url(state=state)
+        logger.info(
+            "Generated GitHub OAuth authorization URL for student_id=%s",
+            current_profile.id,
+        )
         return {"authorization_url": url, "state": state}
     except OAuthNotConfiguredError as exc:
+        logger.warning(
+            "GitHub OAuth authorize requested while unconfigured for student_id=%s: %s",
+            current_profile.id,
+            exc,
+        )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
@@ -79,11 +90,20 @@ async def github_oauth_callback(
     try:
         token = await GitHubOAuthHelper.exchange_code_for_token(payload.code)
     except OAuthNotConfiguredError as exc:
+        logger.warning(
+            "GitHub OAuth callback failed (unconfigured) for student_id=%s",
+            current_profile.id,
+        )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         )
     except Exception as exc:
+        logger.warning(
+            "GitHub OAuth token exchange failed for student_id=%s: %s",
+            current_profile.id,
+            exc,
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"GitHub authentication failed: {exc}",
@@ -93,6 +113,11 @@ async def github_oauth_callback(
     try:
         metrics = await provider.fetch_metrics(access_token=token)
     except Exception as exc:
+        logger.error(
+            "GitHub metrics fetch failed after OAuth for student_id=%s: %s",
+            current_profile.id,
+            exc,
+        )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Failed to fetch metrics from GitHub: {exc}",
@@ -144,6 +169,12 @@ async def github_oauth_callback(
 
     # Recalculate composite score immediately
     await recalculate_student_score(current_profile.id, db)
+    logger.info(
+        "GitHub OAuth connected for student_id=%s github_username=%s score=%.2f",
+        current_profile.id,
+        metrics.username,
+        metrics.normalized_score,
+    )
     return account
 
 
@@ -210,6 +241,12 @@ async def connect_leetcode_account(
 
     # Recalculate student composite score
     await recalculate_student_score(current_profile.id, db)
+    logger.info(
+        "LeetCode account connected for student_id=%s leetcode_username=%s score=%.2f",
+        current_profile.id,
+        metrics.username,
+        metrics.normalized_score,
+    )
     return account
 
 
@@ -262,6 +299,14 @@ async def sync_connected_platform(
         await db.refresh(account)
 
         comp_score, _ = await recalculate_student_score(current_profile.id, db)
+        logger.info(
+            "Platform synced: student_id=%s platform=%s username=%s score=%.2f composite_score=%.2f",
+            current_profile.id,
+            platform.value,
+            account.username,
+            account.score,
+            comp_score,
+        )
 
         return PlatformSyncResponse(
             platform=platform,
@@ -277,6 +322,12 @@ async def sync_connected_platform(
         account.sync_status = SyncStatus.FAILED
         account.sync_error = str(exc)
         await db.commit()
+        logger.error(
+            "Platform sync failed: student_id=%s platform=%s error=%s",
+            current_profile.id,
+            platform.value,
+            exc,
+        )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Failed to sync {platform.value}: {exc}",
@@ -313,4 +364,9 @@ async def disconnect_platform(
     await db.commit()
     await db.refresh(current_profile)
     await recalculate_student_score(current_profile.id, db)
+    logger.info(
+        "Platform disconnected: student_id=%s platform=%s",
+        current_profile.id,
+        platform.value,
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

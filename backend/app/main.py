@@ -1,8 +1,9 @@
 import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,25 +18,38 @@ from app.api.v1.websockets import (
 from app.core.config import REPO_ROOT, settings
 from app.core.database import get_db
 from app.core.init_db import init_db
+from app.core.logging_config import setup_logging
 from app.core.redis import close_redis, init_evaluation_stream
 from app.models.user import StudentProfile, User
 from app.workers.evaluation_worker import start_evaluation_worker
 
+setup_logging()
 logger = logging.getLogger(__name__)
+request_logger = logging.getLogger("app.http")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan context manager for startup and shutdown routines."""
+    setup_logging()
     listener_task = None
     worker_task = None
     worker_stop_event = asyncio.Event()
 
     try:
         await init_db()
-        logger.info("Application startup: Demo database accounts ready.")
+        if settings.is_production:
+            logger.info(
+                "Application startup: Database initialized (environment=%s, demo accounts disabled).",
+                settings.ENVIRONMENT,
+            )
+        else:
+            logger.info(
+                "Application startup: Demo database accounts ready (environment=%s).",
+                settings.ENVIRONMENT,
+            )
     except Exception as exc:
-        logger.warning("Could not auto-initialize demo database accounts: %s", exc)
+        logger.warning("Could not auto-initialize database: %s", exc)
 
     try:
         listener_task = asyncio.create_task(redis_pubsub_listener(ws_manager))
@@ -74,7 +88,7 @@ app = FastAPI(
     title=settings.PROJECT_NAME,
     description="Real-time multi-parameter student ranking and leaderboard API",
     version=settings.VERSION,
-    debug=settings.DEBUG,
+    debug=False if settings.is_production else settings.DEBUG,
     lifespan=lifespan,
 )
 
@@ -87,6 +101,64 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def request_logging_middleware(request: Request, call_next):
+    """Log every HTTP request with method, path, status code, latency, and client IP."""
+    start_time = time.perf_counter()
+    client_ip = request.client.host if request.client else "unknown"
+    forwarded_for = request.headers.get("x-forwarded-for")
+    if forwarded_for:
+        client_ip = forwarded_for.split(",")[0].strip()
+
+    method = request.method
+    path = request.url.path
+
+    try:
+        response = await call_next(request)
+    except Exception:
+        duration_ms = (time.perf_counter() - start_time) * 1000.0
+        request_logger.exception(
+            "Unhandled exception during HTTP request method=%s path=%s client_ip=%s duration_ms=%.2f",
+            method,
+            path,
+            client_ip,
+            duration_ms,
+        )
+        raise
+
+    duration_ms = (time.perf_counter() - start_time) * 1000.0
+    if response.status_code >= 500:
+        request_logger.error(
+            "HTTP %s %s -> status_code=%d duration_ms=%.2f client_ip=%s",
+            method,
+            path,
+            response.status_code,
+            duration_ms,
+            client_ip,
+        )
+    elif response.status_code >= 400:
+        request_logger.warning(
+            "HTTP %s %s -> status_code=%d duration_ms=%.2f client_ip=%s",
+            method,
+            path,
+            response.status_code,
+            duration_ms,
+            client_ip,
+        )
+    else:
+        request_logger.info(
+            "HTTP %s %s -> status_code=%d duration_ms=%.2f client_ip=%s",
+            method,
+            path,
+            response.status_code,
+            duration_ms,
+            client_ip,
+        )
+
+    return response
+
+
 # Mount API Routers
 app.include_router(api_router, prefix="/api/v1")
 
@@ -95,6 +167,7 @@ app.add_api_websocket_route("/ws/leaderboard", leaderboard_websocket_endpoint)
 
 
 @app.get("/health", tags=["Health"])
+@app.get("/api/v1/health", tags=["Health"])
 async def health_check():
     """Basic health check endpoint returning service status."""
     return {

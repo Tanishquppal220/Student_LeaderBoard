@@ -36,6 +36,10 @@ export const LandingPage: React.FC = () => {
       .catch(() => setDbHealth({ status: 'unhealthy' }));
   }, []);
 
+  const envValue = (import.meta.env.VITE_ENVIRONMENT || '').trim().toLowerCase();
+  const isProduction =
+    (apiHealth?.environment || envValue).trim().toLowerCase() === 'production';
+
   return (
     <div className="min-h-screen bg-canvas-soft">
       {/* Notion Signature "Night" Hero Band */}
@@ -54,7 +58,11 @@ export const LandingPage: React.FC = () => {
         <div className="relative mx-auto max-w-4xl text-center">
           <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-xs text-white/90 mb-6 backdrop-blur-xs">
             <Sparkles className="h-3.5 w-3.5 text-sticker-pink" />
-            <span>Sprint 2 Preview • Notion Design System & Live Backend</span>
+            <span>
+              {isProduction
+                ? 'StudentRank • Verified Academic Achievement Platform'
+                : 'Sprint 2 Preview • Notion Design System & Live Backend'}
+            </span>
           </div>
 
           <h1 className="text-4xl sm:text-6xl font-bold tracking-display-1 text-white leading-tight">

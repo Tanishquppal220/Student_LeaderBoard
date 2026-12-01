@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -30,6 +31,7 @@ from app.schemas.auth import StudentProfileBrief
 from app.schemas.student import StudentProfileDetailResponse
 from app.services.scoring import recalculate_student_score
 
+logger = logging.getLogger(__name__)
 router = APIRouter(
     prefix="/admin",
     tags=["Admin Student Management"],
@@ -185,6 +187,12 @@ async def set_student_verification(
         },
     )
 
+    logger.info(
+        "Admin updated student verification: student_id=%s reg_no=%s is_verified=%s",
+        student.id,
+        student.registration_number,
+        payload.is_verified,
+    )
     return student
 
 
@@ -203,10 +211,13 @@ async def delete_student(
     student = result.scalar_one_or_none()
 
     if not student:
+        logger.warning("Admin delete student failed: student_id=%s not found", id)
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Student profile not found",
         )
+
+    reg_no = student.registration_number
 
     # Remove from Redis Sorted Sets
     await zrem_student_all(str(id))
@@ -228,6 +239,11 @@ async def delete_student(
         await db.delete(student)
 
     await db.commit()
+    logger.warning(
+        "Admin deleted student account: student_id=%s reg_no=%s",
+        id,
+        reg_no,
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -440,6 +456,14 @@ async def triage_action(
                 "score_awarded": score,
             },
         )
+        logger.info(
+            "Admin triage APPROVE: admin=%s category=%s achievement_id=%s student_id=%s score_awarded=%.2f",
+            current_admin.email,
+            ach_type,
+            id,
+            achievement.student_id,
+            score,
+        )
         return {
             "status": "success",
             "message": "Submission approved and score awarded.",
@@ -477,6 +501,13 @@ async def triage_action(
                 "verification_status": VerificationStatus.NEEDS_CLARIFICATION.value,
             },
         )
+        logger.info(
+            "Admin triage REQUEST_CLARIFICATION: admin=%s category=%s achievement_id=%s student_id=%s",
+            current_admin.email,
+            ach_type,
+            id,
+            achievement.student_id,
+        )
         return {
             "status": "success",
             "message": "Clarification request sent to student.",
@@ -513,6 +544,13 @@ async def triage_action(
                 "score_awarded": 0.0,
             },
         )
+        logger.info(
+            "Admin triage REJECT: admin=%s category=%s achievement_id=%s student_id=%s",
+            current_admin.email,
+            ach_type,
+            id,
+            achievement.student_id,
+        )
         return {
             "status": "success",
             "message": "Submission rejected.",
@@ -521,6 +559,13 @@ async def triage_action(
         }
 
     else:
+        logger.warning(
+            "Invalid admin triage action '%s' by admin=%s for category=%s achievement_id=%s",
+            payload.action,
+            current_admin.email,
+            ach_type,
+            id,
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid triage action '{payload.action}'. Expected APPROVE, REQUEST_CLARIFICATION, or REJECT.",

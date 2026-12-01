@@ -1,7 +1,7 @@
 from pathlib import Path
-from typing import List
+from typing import Any, List
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app import root
@@ -28,6 +28,13 @@ class Settings(BaseSettings):
     VERSION: str = "0.1.0"
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
+
+    # Persistent Logging
+    LOG_LEVEL: str = "INFO"
+    LOG_DIR: str = "logs"
+    LOG_FILE: str = "app.log"
+    LOG_MAX_BYTES: int = 10 * 1024 * 1024  # 10MB
+    LOG_BACKUP_COUNT: int = 5
 
     # CORS
     ALLOWED_ORIGINS: List[str] = [
@@ -127,6 +134,57 @@ class Settings(BaseSettings):
     # Directory Paths
     BASE_DIR: Path = root
     ROOT_PATH: Path = root
+
+    @field_validator("ENVIRONMENT", mode="before")
+    @classmethod
+    def normalize_environment(cls, value: Any) -> str:
+        """Normalize and validate ENVIRONMENT to 'development' or 'production'."""
+        if value is None:
+            return "development"
+        normalized = str(value).strip().lower()
+        aliases = {
+            "dev": "development",
+            "development": "development",
+            "prod": "production",
+            "production": "production",
+        }
+        if normalized not in aliases:
+            raise ValueError(
+                f"Invalid ENVIRONMENT '{value}'. Allowed values: 'development', 'production'."
+            )
+        return aliases[normalized]
+
+    @field_validator("LOG_LEVEL", mode="before")
+    @classmethod
+    def normalize_log_level(cls, value: Any) -> str:
+        """Normalize and validate LOG_LEVEL."""
+        if value is None:
+            return "INFO"
+        normalized = str(value).strip().upper()
+        valid_levels = {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", "NOTSET"}
+        if normalized not in valid_levels:
+            raise ValueError(
+                f"Invalid LOG_LEVEL '{value}'. Allowed values: {sorted(valid_levels)}."
+            )
+        return normalized
+
+    @property
+    def is_production(self) -> bool:
+        """Return True when running in production environment."""
+        return self.ENVIRONMENT == "production"
+
+    @property
+    def is_development(self) -> bool:
+        """Return True when running in development environment."""
+        return self.ENVIRONMENT == "development"
+
+    @property
+    def resolved_log_dir(self) -> Path:
+        """Resolve LOG_DIR to an absolute path, anchoring relative paths to BACKEND_DIR."""
+        log_path = Path(self.LOG_DIR)
+        if log_path.is_absolute():
+            return log_path
+        return BACKEND_DIR / log_path
 
 
 # Global singleton settings instance

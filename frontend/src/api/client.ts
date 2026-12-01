@@ -1,6 +1,6 @@
 import axios from 'axios';
 import type { AxiosError, InternalAxiosRequestConfig } from 'axios';
-import type { TokenResponse } from '../types';
+import type { AuthConfigResponse, TokenResponse } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
@@ -110,6 +110,12 @@ apiClient.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+// Public auth runtime config
+export const getAuthConfig = async (): Promise<AuthConfigResponse> => {
+  const res = await apiClient.get<AuthConfigResponse>('/auth/config');
+  return res.data;
+};
 
 // Standalone health check clients (at server root)
 export const checkHealth = async () => {

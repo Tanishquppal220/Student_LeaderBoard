@@ -8,21 +8,21 @@ backend_dir = Path(__file__).resolve().parent.parent
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
+from app.core.config import settings
 from app.core.init_db import init_db
+from app.core.logging_config import setup_logging
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(message)s",
-)
-
+setup_logging()
 logger = logging.getLogger(__name__)
 
 
 def main() -> None:
-    logger.info("Initializing database with demo credentials...")
+    logger.info(
+        "Initializing database for environment='%s'...", settings.ENVIRONMENT
+    )
     try:
         asyncio.run(init_db())
-        logger.info("Demo credentials successfully verified and initialized.")
+        logger.info("Database initialization completed successfully.")
     except Exception as exc:
         logger.error("Failed to seed database: %s", exc, exc_info=True)
         sys.exit(1)

@@ -1,10 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Award, ArrowRight, Shield, User as UserIcon } from 'lucide-react';
+import { getAuthConfig } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
+
+const getInitialDemoAccountsEnabled = (): boolean => {
+  const buildEnv = (import.meta.env.VITE_ENVIRONMENT || '').trim().toLowerCase();
+  if (buildEnv === 'production') {
+    return false;
+  }
+  return buildEnv === 'development';
+};
 
 export const LoginPage: React.FC = () => {
   const { login } = useAuth();
@@ -15,6 +24,28 @@ export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [demoAccountsEnabled, setDemoAccountsEnabled] = useState<boolean>(
+    getInitialDemoAccountsEnabled
+  );
+
+  useEffect(() => {
+    let isMounted = true;
+    getAuthConfig()
+      .then((config) => {
+        if (!isMounted) return;
+        setDemoAccountsEnabled(
+          Boolean(config.demo_accounts_enabled && !config.is_production)
+        );
+      })
+      .catch(() => {
+        if (!isMounted) return;
+        setDemoAccountsEnabled(getInitialDemoAccountsEnabled());
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,6 +76,7 @@ export const LoginPage: React.FC = () => {
   };
 
   const handleFillDemo = (type: 'student' | 'admin') => {
+    if (!demoAccountsEnabled) return;
     if (type === 'student') {
       setEmail('demo_student@university.edu');
       setPassword('SecurePassword123!');
@@ -104,41 +136,43 @@ export const LoginPage: React.FC = () => {
             </Button>
           </form>
 
-          {/* Quick Demo Credentials */}
-          <div className="mt-6 pt-5 border-t border-hairline">
-            <p className="text-xs font-semibold text-ink-muted uppercase tracking-eyebrow mb-2.5 text-center">
-              Quick Test Credentials
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                type="button"
-                variant="utility"
-                size="sm"
-                onClick={() => handleFillDemo('student')}
-                className="w-full space-x-1"
-              >
-                <UserIcon className="h-3 w-3 text-sticker-sky" />
-                <span>Demo Student</span>
-              </Button>
-              <Button
-                type="button"
-                variant="utility"
-                size="sm"
-                onClick={() => handleFillDemo('admin')}
-                className="w-full space-x-1"
-              >
-                <Shield className="h-3 w-3 text-secondary" />
-                <span>Demo Admin</span>
-              </Button>
+          {/* Quick Demo Credentials (development only) */}
+          {demoAccountsEnabled && (
+            <div className="mt-6 pt-5 border-t border-hairline">
+              <p className="text-xs font-semibold text-ink-muted uppercase tracking-eyebrow mb-2.5 text-center">
+                Quick Test Credentials
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  variant="utility"
+                  size="sm"
+                  onClick={() => handleFillDemo('student')}
+                  className="w-full space-x-1"
+                >
+                  <UserIcon className="h-3 w-3 text-sticker-sky" />
+                  <span>Demo Student</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="utility"
+                  size="sm"
+                  onClick={() => handleFillDemo('admin')}
+                  className="w-full space-x-1"
+                >
+                  <Shield className="h-3 w-3 text-secondary" />
+                  <span>Demo Admin</span>
+                </Button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Footer Link */}
         <p className="mt-6 text-center text-sm text-ink-muted">
-          Don't have an account yet?{' '}
-          <Link to="/register" className="font-medium text-primary hover:underline">
-            Register as a student
+          Don&apos;t have an account yet?{' '}
+          <Link to="/register" className="font-semibold text-primary hover:underline">
+            Create an account
           </Link>
         </p>
       </div>

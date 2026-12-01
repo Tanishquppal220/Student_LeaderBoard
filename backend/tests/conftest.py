@@ -1,10 +1,18 @@
 import asyncio
 import os
+import tempfile
+from pathlib import Path
 from typing import AsyncGenerator
 
-# ISOLATE TEST DATABASE AND REDIS CACHE
-# Direct all test operations away from development database (student_leaderboard)
-# and Redis DB 0 to prevent test artifacts from polluting production/dev data.
+# ISOLATE TEST DATABASE, REDIS CACHE, ENVIRONMENT, AND LOGGING
+# Direct all test operations away from development/production database,
+# Redis DB 0, and production mode to prevent test artifacts from polluting real data.
+os.environ["ENVIRONMENT"] = "development"
+os.environ.setdefault(
+    "LOG_DIR",
+    str(Path(tempfile.gettempdir()) / "student_leaderboard_test_logs"),
+)
+os.environ.setdefault("LOG_FILE", "test_app.log")
 os.environ.setdefault(
     "DATABASE_URL",
     "postgresql+asyncpg://postgres:postgres@localhost:5432/student_leaderboard_test",

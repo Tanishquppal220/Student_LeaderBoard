@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from jose import JWTError
@@ -6,7 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user
+from app.core.config import settings
 from app.core.database import get_db
+from app.core.init_db import DEMO_ADMIN_EMAIL, DEMO_STUDENT_EMAIL
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -16,6 +20,7 @@ from app.core.security import (
 )
 from app.models.user import StudentProfile, User, UserRole
 from app.schemas.auth import (
+    AuthConfigResponse,
     RefreshTokenRequest,
     TokenResponse,
     UserLogin,
@@ -23,7 +28,44 @@ from app.schemas.auth import (
     UserResponse,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+def _ensure_demo_login_allowed(email: str) -> None:
+    """Block login attempts for hardcoded demo accounts in production."""
+    if not settings.is_production:
+        return
+    normalized_email = email.strip().lower()
+    if normalized_email in {
+        DEMO_ADMIN_EMAIL.lower(),
+        DEMO_STUDENT_EMAIL.lower(),
+    }:
+        logger.warning(
+            "Blocked demo account login attempt in production for email=%s",
+            normalized_email,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Demo accounts are disabled in production. "
+                "Please register or sign in with a real account."
+            ),
+        )
+
+
+@router.get(
+    "/config",
+    response_model=AuthConfigResponse,
+    summary="Get public authentication environment configuration",
+)
+async def get_auth_config():
+    """Return environment flags controlling demo account availability."""
+    return AuthConfigResponse(
+        environment=settings.ENVIRONMENT,
+        is_production=settings.is_production,
+        demo_accounts_enabled=not settings.is_production,
+    )
 
 
 @router.post(
@@ -40,6 +82,7 @@ async def register_student(
     # Check if email is already taken
     email_check = await db.execute(select(User).where(User.email == payload.email))
     if email_check.scalar_one_or_none() is not None:
+        logger.warning("Registration rejected: duplicate email=%s", payload.email)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="A user with this email address already exists",
@@ -52,6 +95,10 @@ async def register_student(
         )
     )
     if reg_check.scalar_one_or_none() is not None:
+        logger.warning(
+            "Registration rejected: duplicate registration_number=%s",
+            payload.registration_number,
+        )
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="A student with this registration number already exists",
@@ -93,7 +140,59 @@ async def register_student(
     result = await db.execute(stmt)
     created_user = result.scalar_one()
 
+    logger.info(
+        "Student registered: user_id=%s email=%s registration_number=%s",
+        created_user.id,
+        created_user.email,
+        payload.registration_number,
+    )
     return created_user
+
+
+async def _authenticate_and_issue_tokens(
+    email: str, password: str, db: AsyncSession
+) -> TokenResponse:
+    """Validate demo policy, verify credentials, and issue JWT token pair."""
+    _ensure_demo_login_allowed(email)
+
+    stmt = select(User).where(User.email == email)
+    result = await db.execute(stmt)
+    user = result.scalar_one_or_none()
+
+    if user is None or not verify_password(password, user.password_hash):
+        logger.warning("Login failed: invalid credentials for email=%s", email)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if not user.is_active:
+        logger.warning(
+            "Login blocked: deactivated account user_id=%s email=%s",
+            user.id,
+            user.email,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User account is deactivated",
+        )
+
+    token_data = {"sub": str(user.id), "role": user.role.value}
+    access_token = create_access_token(data=token_data)
+    refresh_token = create_refresh_token(data=token_data)
+
+    logger.info(
+        "User logged in: user_id=%s email=%s role=%s",
+        user.id,
+        user.email,
+        user.role.value,
+    )
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        token_type="bearer",
+    )
 
 
 @router.post(
@@ -106,32 +205,7 @@ async def login_user(
     db: AsyncSession = Depends(get_db),
 ):
     """Verify credentials and return access + refresh tokens."""
-    stmt = select(User).where(User.email == payload.email)
-    result = await db.execute(stmt)
-    user = result.scalar_one_or_none()
-
-    if user is None or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    if not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="User account is deactivated",
-        )
-
-    token_data = {"sub": str(user.id), "role": user.role.value}
-    access_token = create_access_token(data=token_data)
-    refresh_token = create_refresh_token(data=token_data)
-
-    return TokenResponse(
-        access_token=access_token,
-        refresh_token=refresh_token,
-        token_type="bearer",
-    )
+    return await _authenticate_and_issue_tokens(payload.email, payload.password, db)
 
 
 @router.post(
@@ -144,31 +218,8 @@ async def login_oauth2_form(
     db: AsyncSession = Depends(get_db),
 ):
     """Authenticate via OAuth2 form-data (username/password) for Swagger UI /docs."""
-    stmt = select(User).where(User.email == form_data.username)
-    result = await db.execute(stmt)
-    user = result.scalar_one_or_none()
-
-    if user is None or not verify_password(form_data.password, user.password_hash):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    if not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="User account is deactivated",
-        )
-
-    token_data = {"sub": str(user.id), "role": user.role.value}
-    access_token = create_access_token(data=token_data)
-    refresh_token = create_refresh_token(data=token_data)
-
-    return TokenResponse(
-        access_token=access_token,
-        refresh_token=refresh_token,
-        token_type="bearer",
+    return await _authenticate_and_issue_tokens(
+        form_data.username, form_data.password, db
     )
 
 
@@ -190,11 +241,14 @@ async def refresh_access_token(
     try:
         token_payload = decode_token(payload.refresh_token)
         if token_payload.get("type") != "refresh":
+            logger.warning("Token refresh failed: non-refresh token provided")
             raise credentials_exception
         user_id_str: str = token_payload.get("sub", "")
         if not user_id_str:
+            logger.warning("Token refresh failed: missing subject claim")
             raise credentials_exception
     except (JWTError, ValueError):
+        logger.warning("Token refresh failed: invalid or expired token")
         raise credentials_exception
 
     stmt = select(User).where(User.id == user_id_str)
@@ -202,12 +256,17 @@ async def refresh_access_token(
     user = result.scalar_one_or_none()
 
     if user is None or not user.is_active:
+        logger.warning(
+            "Token refresh failed: user missing or inactive for user_id=%s",
+            user_id_str,
+        )
         raise credentials_exception
 
     token_data = {"sub": str(user.id), "role": user.role.value}
     new_access_token = create_access_token(data=token_data)
     new_refresh_token = create_refresh_token(data=token_data)
 
+    logger.info("Access token refreshed: user_id=%s", user.id)
     return TokenResponse(
         access_token=new_access_token,
         refresh_token=new_refresh_token,

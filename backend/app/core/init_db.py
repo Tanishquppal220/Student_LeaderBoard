@@ -4,6 +4,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
+from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.core.security import get_password_hash
 from app.models.achievements import (
@@ -31,141 +32,147 @@ DEMO_STUDENT_REG_NO = "20260001"
 
 
 async def init_db() -> None:
-    """Initialize database with standard demo accounts and sample portfolio data if not present."""
+    """Initialize database baseline scoring weights and (in development) demo accounts/data."""
     async with AsyncSessionLocal() as session:
-        # 1. Seed Demo Admin
-        admin_stmt = select(User).where(User.email == DEMO_ADMIN_EMAIL)
-        admin_res = await session.execute(admin_stmt)
-        admin_user = admin_res.scalar_one_or_none()
-
-        if admin_user is None:
-            logger.info("Seeding demo admin account: %s", DEMO_ADMIN_EMAIL)
-            admin_user = User(
-                email=DEMO_ADMIN_EMAIL,
-                password_hash=get_password_hash(DEMO_ADMIN_PASSWORD),
-                role=UserRole.ADMIN,
-                is_active=True,
+        if settings.is_production:
+            logger.info(
+                "Production environment active: skipping demo admin, demo student, "
+                "and sample achievement seeding."
             )
-            session.add(admin_user)
-            await session.flush()
-            logger.info("Demo admin user created successfully.")
         else:
-            if not admin_user.is_active:
-                admin_user.is_active = True
+            # 1. Seed Demo Admin
+            admin_stmt = select(User).where(User.email == DEMO_ADMIN_EMAIL)
+            admin_res = await session.execute(admin_stmt)
+            admin_user = admin_res.scalar_one_or_none()
 
-        # 2. Seed Demo Student
-        student_stmt = (
-            select(User)
-            .options(selectinload(User.student_profile))
-            .where(User.email == DEMO_STUDENT_EMAIL)
-        )
-        student_res = await session.execute(student_stmt)
-        student_user = student_res.scalar_one_or_none()
+            if admin_user is None:
+                logger.info("Seeding demo admin account: %s", DEMO_ADMIN_EMAIL)
+                admin_user = User(
+                    email=DEMO_ADMIN_EMAIL,
+                    password_hash=get_password_hash(DEMO_ADMIN_PASSWORD),
+                    role=UserRole.ADMIN,
+                    is_active=True,
+                )
+                session.add(admin_user)
+                await session.flush()
+                logger.info("Demo admin user created successfully.")
+            else:
+                if not admin_user.is_active:
+                    admin_user.is_active = True
 
-        if student_user is None:
-            logger.info("Seeding demo student account: %s", DEMO_STUDENT_EMAIL)
-            student_user = User(
-                email=DEMO_STUDENT_EMAIL,
-                password_hash=get_password_hash(DEMO_STUDENT_PASSWORD),
-                role=UserRole.STUDENT,
-                is_active=True,
+            # 2. Seed Demo Student
+            student_stmt = (
+                select(User)
+                .options(selectinload(User.student_profile))
+                .where(User.email == DEMO_STUDENT_EMAIL)
             )
-            session.add(student_user)
-            await session.flush()
+            student_res = await session.execute(student_stmt)
+            student_user = student_res.scalar_one_or_none()
 
-            # Create StudentProfile
-            profile = StudentProfile(
-                user_id=student_user.id,
-                name="Demo Student",
-                registration_number=DEMO_STUDENT_REG_NO,
-                program="BTech",
-                branch="Computer Science & Engineering (CSE)",
-                batch=2026,
-                cgpa=8.85,
-                github_username="demo-student",
-                github_score=45.0,
-                composite_score=82.5,
-                is_verified=True,
-            )
-            session.add(profile)
-            await session.flush()
+            if student_user is None:
+                logger.info("Seeding demo student account: %s", DEMO_STUDENT_EMAIL)
+                student_user = User(
+                    email=DEMO_STUDENT_EMAIL,
+                    password_hash=get_password_hash(DEMO_STUDENT_PASSWORD),
+                    role=UserRole.STUDENT,
+                    is_active=True,
+                )
+                session.add(student_user)
+                await session.flush()
 
-            # Seed rich sample achievements for preview in student dashboard
-            cert = Certification(
-                student_id=profile.id,
-                title="AWS Certified Solutions Architect - Associate",
-                issuer="Amazon Web Services (AWS)",
-                issue_date=date(2025, 2, 15),
-                credential_url="https://aws.amazon.com/verification",
-                score=880.0,
-            )
-            hackathon = Hackathon(
-                student_id=profile.id,
-                name="Global AI & Cloud Hackathon 2025",
-                organizer="Tech Innovators Council",
-                year=2025,
-                position="1st",
-                prize_amount=50000.0,
-            )
-            project = Project(
-                student_id=profile.id,
-                title="Real-Time Student Leaderboard System",
-                description="High-throughput full-stack analytics engine built with FastAPI, Redis, PostgreSQL, and React.",
-                tech_stack=[
-                    "Python",
-                    "FastAPI",
-                    "PostgreSQL",
-                    "Redis",
-                    "TypeScript",
-                    "Tailwind CSS",
-                ],
-                github_url="https://github.com/demo-student/student-leaderboard",
-                live_url="http://localhost:5173",
-            )
-            internship = Internship(
-                student_id=profile.id,
-                company="Stripe",
-                role="Backend Engineering Intern",
-                duration_months=6,
-                stipend_monthly=65000.0,
-            )
-            pub = Publication(
-                student_id=profile.id,
-                title="Scalable Multi-Dimensional Ranking via Distributed Caching",
-                journal_or_conference="IEEE International Conference on Distributed Systems",
-                year=2025,
-                doi_url="https://doi.org/10.1109/ICDCS.2025.12345",
-                impact_factor=3.85,
-            )
-            role = LeadershipRole(
-                student_id=profile.id,
-                club_or_org="ACM Student Chapter",
-                role="Lead Technical Coordinator",
-                start_date=date(2024, 8, 1),
-                description="Mentoring junior students in competitive programming and cloud computing systems.",
-            )
-            course = MoocCourse(
-                student_id=profile.id,
-                platform="Coursera / DeepLearning.AI",
-                course_name="Machine Learning Specialization",
-                duration_hours=64,
-                completion_date=date(2024, 11, 20),
-                certificate_url="https://coursera.org/verify/ML-DEMO-2024",
-            )
-            workshop = Workshop(
-                student_id=profile.id,
-                name="Modern Event-Driven Microservices with Kafka",
-                role="attendee",
-                date=date(2025, 1, 10),
-            )
+                # Create StudentProfile
+                profile = StudentProfile(
+                    user_id=student_user.id,
+                    name="Demo Student",
+                    registration_number=DEMO_STUDENT_REG_NO,
+                    program="BTech",
+                    branch="Computer Science & Engineering (CSE)",
+                    batch=2026,
+                    cgpa=8.85,
+                    github_username="demo-student",
+                    github_score=45.0,
+                    composite_score=82.5,
+                    is_verified=True,
+                )
+                session.add(profile)
+                await session.flush()
 
-            session.add_all(
-                [cert, hackathon, project, internship, pub, role, course, workshop]
-            )
-            logger.info("Demo student seeded with achievements portfolio.")
-        else:
-            if not student_user.is_active:
-                student_user.is_active = True
+                # Seed rich sample achievements for preview in student dashboard
+                cert = Certification(
+                    student_id=profile.id,
+                    title="AWS Certified Solutions Architect - Associate",
+                    issuer="Amazon Web Services (AWS)",
+                    issue_date=date(2025, 2, 15),
+                    credential_url="https://aws.amazon.com/verification",
+                    score=880.0,
+                )
+                hackathon = Hackathon(
+                    student_id=profile.id,
+                    name="Global AI & Cloud Hackathon 2025",
+                    organizer="Tech Innovators Council",
+                    year=2025,
+                    position="1st",
+                    prize_amount=50000.0,
+                )
+                project = Project(
+                    student_id=profile.id,
+                    title="Real-Time Student Leaderboard System",
+                    description="High-throughput full-stack analytics engine built with FastAPI, Redis, PostgreSQL, and React.",
+                    tech_stack=[
+                        "Python",
+                        "FastAPI",
+                        "PostgreSQL",
+                        "Redis",
+                        "TypeScript",
+                        "Tailwind CSS",
+                    ],
+                    github_url="https://github.com/demo-student/student-leaderboard",
+                    live_url="http://localhost:5173",
+                )
+                internship = Internship(
+                    student_id=profile.id,
+                    company="Stripe",
+                    role="Backend Engineering Intern",
+                    duration_months=6,
+                    stipend_monthly=65000.0,
+                )
+                pub = Publication(
+                    student_id=profile.id,
+                    title="Scalable Multi-Dimensional Ranking via Distributed Caching",
+                    journal_or_conference="IEEE International Conference on Distributed Systems",
+                    year=2025,
+                    doi_url="https://doi.org/10.1109/ICDCS.2025.12345",
+                    impact_factor=3.85,
+                )
+                role = LeadershipRole(
+                    student_id=profile.id,
+                    club_or_org="ACM Student Chapter",
+                    role="Lead Technical Coordinator",
+                    start_date=date(2024, 8, 1),
+                    description="Mentoring junior students in competitive programming and cloud computing systems.",
+                )
+                course = MoocCourse(
+                    student_id=profile.id,
+                    platform="Coursera / DeepLearning.AI",
+                    course_name="Machine Learning Specialization",
+                    duration_hours=64,
+                    completion_date=date(2024, 11, 20),
+                    certificate_url="https://coursera.org/verify/ML-DEMO-2024",
+                )
+                workshop = Workshop(
+                    student_id=profile.id,
+                    name="Modern Event-Driven Microservices with Kafka",
+                    role="attendee",
+                    date=date(2025, 1, 10),
+                )
+
+                session.add_all(
+                    [cert, hackathon, project, internship, pub, role, course, workshop]
+                )
+                logger.info("Demo student seeded with achievements portfolio.")
+            else:
+                if not student_user.is_active:
+                    student_user.is_active = True
 
         # 3. Ensure baseline ScoringWeight exists
         sw_stmt = select(ScoringWeight).where(ScoringWeight.is_active.is_(True))
@@ -183,13 +190,14 @@ async def init_db() -> None:
 
         await session.commit()
 
-        # Recalculate demo student score
-        demo_prof_stmt = select(StudentProfile).where(
-            StudentProfile.registration_number == DEMO_STUDENT_REG_NO
-        )
-        demo_prof_res = await session.execute(demo_prof_stmt)
-        demo_prof = demo_prof_res.scalar_one_or_none()
-        if demo_prof:
-            await recalculate_student_score(demo_prof.id, session)
+        if not settings.is_production:
+            # Recalculate demo student score
+            demo_prof_stmt = select(StudentProfile).where(
+                StudentProfile.registration_number == DEMO_STUDENT_REG_NO
+            )
+            demo_prof_res = await session.execute(demo_prof_stmt)
+            demo_prof = demo_prof_res.scalar_one_or_none()
+            if demo_prof:
+                await recalculate_student_score(demo_prof.id, session)
 
-        logger.info("Database seeding completed successfully.")
+        logger.info("Database initialization completed successfully.")

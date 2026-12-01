@@ -1,5 +1,6 @@
 import csv
 import io
+import logging
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -12,6 +13,7 @@ from app.api.deps import require_admin
 from app.core.database import get_db
 from app.models.user import StudentProfile
 
+logger = logging.getLogger(__name__)
 router = APIRouter(
     prefix="/export",
     tags=["Placement & Institutional Data Export"],
@@ -152,6 +154,16 @@ async def export_students_csv(
 
     filename_ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     filename = f"placement_leaderboard_export_{filename_ts}.csv"
+
+    logger.info(
+        "CSV export generated: filename=%s rows=%d program=%s branch=%s batch=%s verified_only=%s",
+        filename,
+        len(students),
+        program,
+        branch,
+        batch,
+        verified_only,
+    )
 
     return Response(
         content=csv_data,

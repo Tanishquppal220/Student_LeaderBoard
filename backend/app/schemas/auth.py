@@ -149,6 +149,14 @@ class StudentProfileBrief(BaseModel):
     is_verified: bool
 
 
+class AuthConfigResponse(BaseModel):
+    """Schema for public authentication environment configuration."""
+
+    environment: str
+    is_production: bool
+    demo_accounts_enabled: bool
+
+
 class UserResponse(BaseModel):
     """Schema for user account representation."""
 

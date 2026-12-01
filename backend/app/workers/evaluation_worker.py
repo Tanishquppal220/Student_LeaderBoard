@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
+from app.core.logging_config import setup_logging
 from app.core.redis import (
     ack_evaluation_job,
     init_evaluation_stream,
@@ -82,6 +83,7 @@ class EvaluationWorker:
 
     async def start(self, stop_event: Optional[asyncio.Event] = None):
         """Main consumer loop reading and dispatching evaluation tasks."""
+        setup_logging()
         self.running = True
         logger.info(
             "EvaluationWorker '%s' started with concurrency limit %d",

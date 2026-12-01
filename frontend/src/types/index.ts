@@ -264,6 +264,12 @@ export interface TokenResponse {
   token_type: string;
 }
 
+export interface AuthConfigResponse {
+  environment: string;
+  is_production: boolean;
+  demo_accounts_enabled: boolean;
+}
+
 export interface StudentProfileUpdatePayload {
   name?: string;
   program?: string;

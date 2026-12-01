@@ -46,6 +46,12 @@ services:
     environment:
       UV_PROJECT_ENVIRONMENT: /opt/venv
       ENVIRONMENT: ${ENVIRONMENT:-development}
+      DEBUG: ${DEBUG:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_DIR: ${LOG_DIR:-logs}
+      LOG_FILE: ${LOG_FILE:-app.log}
+      LOG_MAX_BYTES: ${LOG_MAX_BYTES:-10485760}
+      LOG_BACKUP_COUNT: ${LOG_BACKUP_COUNT:-5}
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-student_leaderboard}
       REDIS_URL: redis://redis:6379/0
       SECRET_KEY: ${SECRET_KEY:-super_secret_development_key_change_me_12345}
@@ -60,6 +66,7 @@ services:
     command: sh -c "alembic upgrade head && python scripts/seed.py && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
     volumes:
       - ./backend:/app
+      - ./backend/logs:/app/logs
       - /app/.venv
     depends_on:
       postgres:
@@ -80,6 +87,8 @@ services:
       - "5173:5173"
     environment:
       VITE_API_URL: http://localhost:8000
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      VITE_ENVIRONMENT: ${ENVIRONMENT:-development}
     depends_on:
       - backend
     networks:

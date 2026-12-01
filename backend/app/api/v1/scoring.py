@@ -1,3 +1,4 @@
+import logging
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -22,6 +23,7 @@ from app.services.scoring import (
     recompute_all_student_scores,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/scoring", tags=["Scoring & Formula Configuration"])
 
 
@@ -54,6 +56,7 @@ async def get_active_formula(
         db.add(active)
         await db.commit()
         await db.refresh(active)
+        logger.info("Auto-initialized baseline scoring formula version=1")
 
     return active
 
@@ -111,7 +114,7 @@ async def update_scoring_formula(
     await db.refresh(new_weights)
 
     # 4. Trigger bulk recomputation across all student profiles
-    await recompute_all_student_scores(db)
+    recomputed_count = await recompute_all_student_scores(db)
 
     await publish_leaderboard_event(
         "FORMULA_UPDATED",
@@ -122,6 +125,11 @@ async def update_scoring_formula(
         },
     )
 
+    logger.info(
+        "Scoring formula updated: version=%d recomputed_students=%d",
+        next_v,
+        recomputed_count,
+    )
     return new_weights
 
 
@@ -135,6 +143,7 @@ async def mass_recompute_scores(
 ):
     """Re-evaluate the entire student directory based on the active scoring formula."""
     count = await recompute_all_student_scores(db)
+    logger.info("Bulk score recomputation completed: recalculated_students=%d", count)
     return {
         "status": "success",
         "recalculated_students": count,

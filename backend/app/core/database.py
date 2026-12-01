@@ -12,7 +12,7 @@ from app.core.config import settings
 # Async Engine with connection pooling
 engine = create_async_engine(
     settings.DATABASE_URL,
-    echo=settings.DEBUG and settings.ENVIRONMENT == "development",
+    echo=False if settings.is_production else bool(settings.DEBUG and settings.is_development),
     pool_size=settings.DB_POOL_SIZE,
     max_overflow=settings.DB_MAX_OVERFLOW,
     pool_timeout=settings.DB_POOL_TIMEOUT,

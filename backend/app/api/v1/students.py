@@ -1,3 +1,4 @@
+import logging
 import uuid
 from typing import List, Type
 
@@ -50,6 +51,7 @@ from app.schemas.student import (
 )
 from app.services.scoring import recalculate_student_score
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/students", tags=["Student Self-Service"])
 
 
@@ -103,6 +105,12 @@ async def _delete_achievement(
     await db.delete(item)
     await db.commit()
     await recalculate_student_score(student_id, db)
+    logger.info(
+        "Achievement deleted: student_id=%s type=%s achievement_id=%s",
+        student_id,
+        model_cls.__name__,
+        item_id,
+    )
 
 
 def _clean_achievement_data(payload: BaseModel) -> dict:
@@ -154,6 +162,11 @@ async def update_my_profile(
 
     await db.commit()
     await recalculate_student_score(current_profile.id, db)
+    logger.info(
+        "Student profile updated: student_id=%s updated_fields=%s",
+        current_profile.id,
+        sorted(update_data.keys()),
+    )
     return await _fetch_full_profile(current_profile.id, db)
 
 
@@ -186,6 +199,11 @@ async def add_certification(
         }
     )
     await recalculate_student_score(current_profile.id, db)
+    logger.info(
+        "Certification added: student_id=%s certification_id=%s",
+        current_profile.id,
+        cert.id,
+    )
     return cert
 
 
@@ -237,6 +255,11 @@ async def add_mooc_course(
     await db.commit()
     await db.refresh(course)
     await recalculate_student_score(current_profile.id, db)
+    logger.info(
+        "MOOC course added: student_id=%s mooc_id=%s",
+        current_profile.id,
+        course.id,
+    )
     return course
 
 
@@ -293,6 +316,11 @@ async def add_hackathon(
         }
     )
     await recalculate_student_score(current_profile.id, db)
+    logger.info(
+        "Hackathon added: student_id=%s hackathon_id=%s",
+        current_profile.id,
+        hack.id,
+    )
     return hack
 
 
@@ -339,6 +367,11 @@ async def add_project(
         }
     )
     await recalculate_student_score(current_profile.id, db)
+    logger.info(
+        "Project added: student_id=%s project_id=%s",
+        current_profile.id,
+        proj.id,
+    )
     return proj
 
 
@@ -385,6 +418,11 @@ async def add_publication(
         }
     )
     await recalculate_student_score(current_profile.id, db)
+    logger.info(
+        "Publication added: student_id=%s publication_id=%s",
+        current_profile.id,
+        pub.id,
+    )
     return pub
 
 
@@ -431,6 +469,11 @@ async def add_internship(
         }
     )
     await recalculate_student_score(current_profile.id, db)
+    logger.info(
+        "Internship added: student_id=%s internship_id=%s",
+        current_profile.id,
+        intern.id,
+    )
     return intern
 
 
@@ -470,6 +513,11 @@ async def add_workshop(
     await db.commit()
     await db.refresh(wk)
     await recalculate_student_score(current_profile.id, db)
+    logger.info(
+        "Workshop added: student_id=%s workshop_id=%s",
+        current_profile.id,
+        wk.id,
+    )
     return wk
 
 
@@ -521,6 +569,11 @@ async def add_leadership_role(
     await db.commit()
     await db.refresh(ldr)
     await recalculate_student_score(current_profile.id, db)
+    logger.info(
+        "Leadership role added: student_id=%s leadership_id=%s",
+        current_profile.id,
+        ldr.id,
+    )
     return ldr
 
 
@@ -672,4 +725,11 @@ async def submit_achievement_clarification(
         }
     )
 
+    logger.info(
+        "Clarification submitted: student_id=%s category=%s achievement_id=%s clarification_id=%s",
+        current_profile.id,
+        ach_type,
+        id,
+        clarification.id,
+    )
     return clarification

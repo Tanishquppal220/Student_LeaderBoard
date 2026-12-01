@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import uuid
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from app.models.achievements import Certification, Hackathon, Internship
 from app.models.user import StudentProfile, User, UserRole
 from app.schemas.achievements import DocumentUploadResponse
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/uploads", tags=["Document Uploads"])
 
 
@@ -41,6 +43,11 @@ async def upload_document(
     """
     content_type = file.content_type or ""
     if content_type not in settings.ALLOWED_UPLOAD_MIME_TYPES:
+        logger.warning(
+            "Document upload rejected (unsupported MIME): student_id=%s mime=%s",
+            current_profile.id,
+            content_type,
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
@@ -51,6 +58,10 @@ async def upload_document(
 
     content = await file.read()
     if len(content) == 0:
+        logger.warning(
+            "Document upload rejected (empty file): student_id=%s",
+            current_profile.id,
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Uploaded file is empty.",
@@ -58,6 +69,11 @@ async def upload_document(
 
     if len(content) > settings.MAX_UPLOAD_SIZE_BYTES:
         max_mb = settings.MAX_UPLOAD_SIZE_BYTES // (1024 * 1024)
+        logger.warning(
+            "Document upload rejected (oversized %d bytes): student_id=%s",
+            len(content),
+            current_profile.id,
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"File size exceeds maximum allowed limit of {max_mb}MB.",
@@ -77,6 +93,11 @@ async def upload_document(
         )
         res = await db.execute(stmt)
         if res.scalar_one_or_none():
+            logger.warning(
+                "Duplicate document detected across students: student_id=%s sha256=%s",
+                current_profile.id,
+                file_hash,
+            )
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Duplicate document detected. This proof has already been submitted by another student.",
@@ -101,6 +122,13 @@ async def upload_document(
     dest_path.write_bytes(content)
 
     rel_path = f"{current_profile.id}/{saved_filename}"
+    logger.info(
+        "Document uploaded: student_id=%s path=%s mime=%s size_bytes=%d",
+        current_profile.id,
+        rel_path,
+        content_type,
+        len(content),
+    )
 
     return DocumentUploadResponse(
         document_path=rel_path,
@@ -132,6 +160,12 @@ async def get_uploaded_document(
     )
 
     if not (is_admin or is_owner):
+        logger.warning(
+            "Forbidden document access attempt: user_id=%s target_student_id=%s filename=%s",
+            current_user.id,
+            student_id,
+            filename,
+        )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access forbidden: you do not have permission to view this document.",
@@ -145,12 +179,23 @@ async def get_uploaded_document(
     try:
         file_path.relative_to(upload_dir_resolved)
     except ValueError:
+        logger.warning(
+            "Invalid document path traversal attempt: user_id=%s student_id=%s filename=%s",
+            current_user.id,
+            student_id,
+            filename,
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid file path.",
         )
 
     if not file_path.is_file():
+        logger.warning(
+            "Requested document not found: student_id=%s filename=%s",
+            student_id,
+            safe_filename,
+        )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Requested document was not found.",
