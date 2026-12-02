@@ -344,3 +344,111 @@ async def test_setup_logging_persistent_file_http_middleware_and_redaction(
     finally:
         monkeypatch.undo()
         setup_logging(force=True)
+
+
+@pytest.mark.asyncio
+async def test_initial_admin_from_env_in_production_and_guardrails(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """Verify env-configured admin seeding, login, password sync, and guardrails in production."""
+    suffix = uuid.uuid4().hex[:8]
+    admin_email = f"Admin.Prod.{suffix}@University.EDU"
+    normalized_email = admin_email.lower()
+    initial_password = f"ProdAdminPass_{suffix}!"
+    rotated_password = f"ProdAdminPassRotated_{suffix}!"
+    student_email = f"existing.student.{suffix}@university.edu"
+
+    try:
+        # 1. Seed initial admin in production while skipping demo accounts
+        monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+        monkeypatch.setattr(settings, "INITIAL_ADMIN_EMAIL", admin_email)
+        monkeypatch.setattr(settings, "INITIAL_ADMIN_PASSWORD", initial_password)
+
+        await init_db()
+
+        async with AsyncSessionLocal() as session:
+            created_admin = (
+                await session.execute(
+                    select(User).where(User.email == normalized_email)
+                )
+            ).scalar_one_or_none()
+            assert created_admin is not None
+            assert created_admin.role == UserRole.ADMIN
+            assert created_admin.is_active is True
+
+        # 2. Log in with mixed-case email and verify admin API access
+        login_res = await client.post(
+            "/api/v1/auth/login",
+            json={"email": admin_email, "password": initial_password},
+        )
+        assert login_res.status_code == 200
+        access_token = login_res.json()["access_token"]
+
+        admin_students_res = await client.get(
+            "/api/v1/admin/students",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        assert admin_students_res.status_code == 200
+
+        # 3. Idempotent re-seed + password update when INITIAL_ADMIN_PASSWORD changes
+        monkeypatch.setattr(settings, "INITIAL_ADMIN_PASSWORD", rotated_password)
+        await init_db()
+
+        old_login_res = await client.post(
+            "/api/v1/auth/login",
+            json={"email": normalized_email, "password": initial_password},
+        )
+        assert old_login_res.status_code == 401
+
+        new_login_res = await client.post(
+            "/api/v1/auth/login",
+            json={"email": normalized_email, "password": rotated_password},
+        )
+        assert new_login_res.status_code == 200
+
+        # 4. Guardrail: refuse demo admin email in production
+        monkeypatch.setattr(settings, "INITIAL_ADMIN_EMAIL", DEMO_ADMIN_EMAIL)
+        monkeypatch.setattr(settings, "INITIAL_ADMIN_PASSWORD", initial_password)
+        with caplog.at_level(logging.ERROR, logger="app.core.init_db"):
+            await init_db()
+        assert "refusing to seed demo email" in caplog.text.lower()
+
+        # 5. Guardrail: warn when only one of email/password is set
+        caplog.clear()
+        monkeypatch.setattr(settings, "INITIAL_ADMIN_EMAIL", f"only_email.{suffix}@univ.edu")
+        monkeypatch.setattr(settings, "INITIAL_ADMIN_PASSWORD", "")
+        with caplog.at_level(logging.WARNING, logger="app.core.init_db"):
+            await init_db()
+        assert "both initial_admin_email and initial_admin_password must be set" in caplog.text.lower()
+
+        # 6. Guardrail: refuse to escalate an existing student account
+        async with AsyncSessionLocal() as session:
+            session.add(
+                User(
+                    email=student_email,
+                    password_hash=get_password_hash("StudentPass123!"),
+                    role=UserRole.STUDENT,
+                    is_active=True,
+                )
+            )
+            await session.commit()
+
+        caplog.clear()
+        monkeypatch.setattr(settings, "INITIAL_ADMIN_EMAIL", student_email)
+        monkeypatch.setattr(settings, "INITIAL_ADMIN_PASSWORD", initial_password)
+        with caplog.at_level(logging.WARNING, logger="app.core.init_db"):
+            await init_db()
+        assert "existing non-admin account already uses this email" in caplog.text.lower()
+
+        async with AsyncSessionLocal() as session:
+            unchanged_student = (
+                await session.execute(select(User).where(User.email == student_email))
+            ).scalar_one()
+            assert unchanged_student.role == UserRole.STUDENT
+    finally:
+        monkeypatch.undo()
+        async with AsyncSessionLocal() as session:
+            await session.execute(
+                delete(User).where(User.email.in_([normalized_email, student_email]))
+            )
+            await session.commit()

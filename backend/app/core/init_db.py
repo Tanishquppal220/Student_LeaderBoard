@@ -1,12 +1,13 @@
 import logging
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
-from app.core.security import get_password_hash
+from app.core.security import get_password_hash, verify_password
 from app.models.achievements import (
     Certification,
     Hackathon,
@@ -31,8 +32,84 @@ DEMO_STUDENT_PASSWORD = "SecurePassword123!"
 DEMO_STUDENT_REG_NO = "20260001"
 
 
+async def _seed_initial_admin(session: AsyncSession) -> None:
+    """Seed or update the environment-configured initial admin user if configured."""
+    email = settings.INITIAL_ADMIN_EMAIL.strip().lower()
+    password = settings.INITIAL_ADMIN_PASSWORD
+
+    if not email and not password:
+        if settings.is_production:
+            existing_admin_res = await session.execute(
+                select(User.id).where(User.role == UserRole.ADMIN).limit(1)
+            )
+            if existing_admin_res.scalar_one_or_none() is None:
+                logger.warning(
+                    "Production environment has no admin user and "
+                    "INITIAL_ADMIN_EMAIL/INITIAL_ADMIN_PASSWORD are not set."
+                )
+        return
+
+    if not email or not password:
+        logger.warning(
+            "Both INITIAL_ADMIN_EMAIL and INITIAL_ADMIN_PASSWORD must be set "
+            "to initialize the admin account; skipping."
+        )
+        return
+
+    if settings.is_production and email in {
+        DEMO_ADMIN_EMAIL.lower(),
+        DEMO_STUDENT_EMAIL.lower(),
+    }:
+        logger.error(
+            "Refusing to seed demo email %s as initial admin in production. "
+            "Configure a distinct INITIAL_ADMIN_EMAIL.",
+            email,
+        )
+        return
+
+    if len(password) < 8:
+        logger.warning(
+            "INITIAL_ADMIN_PASSWORD is shorter than 8 characters; "
+            "consider using a stronger password."
+        )
+
+    existing_res = await session.execute(
+        select(User).where(func.lower(User.email) == email)
+    )
+    existing_user = existing_res.scalar_one_or_none()
+
+    if existing_user is None:
+        logger.info("Creating initial admin account from environment: %s", email)
+        admin_user = User(
+            email=email,
+            password_hash=get_password_hash(password),
+            role=UserRole.ADMIN,
+            is_active=True,
+        )
+        session.add(admin_user)
+        await session.flush()
+        logger.info("Initial admin account created successfully: %s", email)
+        return
+
+    if existing_user.role != UserRole.ADMIN:
+        logger.warning(
+            "Cannot initialize admin account for %s: an existing non-admin "
+            "account already uses this email.",
+            email,
+        )
+        return
+
+    if not existing_user.is_active:
+        existing_user.is_active = True
+        logger.info("Reactivated initial admin account: %s", email)
+
+    if not verify_password(password, existing_user.password_hash):
+        existing_user.password_hash = get_password_hash(password)
+        logger.info("Updated password hash for initial admin account: %s", email)
+
+
 async def init_db() -> None:
-    """Initialize database baseline scoring weights and (in development) demo accounts/data."""
+    """Initialize database baseline scoring weights, env admin, and (in dev) demo data."""
     async with AsyncSessionLocal() as session:
         if settings.is_production:
             logger.info(
@@ -174,7 +251,10 @@ async def init_db() -> None:
                 if not student_user.is_active:
                     student_user.is_active = True
 
-        # 3. Ensure baseline ScoringWeight exists
+        # 3. Ensure environment-configured initial admin account exists (if set)
+        await _seed_initial_admin(session)
+
+        # 4. Ensure baseline ScoringWeight exists
         sw_stmt = select(ScoringWeight).where(ScoringWeight.is_active.is_(True))
         sw_res = await session.execute(sw_stmt)
         active_sw = sw_res.scalar_one_or_none()

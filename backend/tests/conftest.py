@@ -8,6 +8,8 @@ from typing import AsyncGenerator
 # Direct all test operations away from development/production database,
 # Redis DB 0, and production mode to prevent test artifacts from polluting real data.
 os.environ["ENVIRONMENT"] = "development"
+os.environ["INITIAL_ADMIN_EMAIL"] = ""
+os.environ["INITIAL_ADMIN_PASSWORD"] = ""
 os.environ.setdefault(
     "LOG_DIR",
     str(Path(tempfile.gettempdir()) / "student_leaderboard_test_logs"),

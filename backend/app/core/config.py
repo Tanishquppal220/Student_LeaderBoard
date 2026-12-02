@@ -67,6 +67,16 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
+    # Initial Admin Account (seeded via init_db on startup)
+    INITIAL_ADMIN_EMAIL: str = Field(
+        default="",
+        description="Email address for the environment-configured initial admin user",
+    )
+    INITIAL_ADMIN_PASSWORD: str = Field(
+        default="",
+        description="Password for the environment-configured initial admin user",
+    )
+
     # GitHub Readme Stats & OAuth
     GITHUB_STATS_URL: str = "http://localhost:9000"
     GITHUB_CLIENT_ID: str = Field(default="", description="GitHub OAuth App Client ID")
@@ -167,6 +177,14 @@ class Settings(BaseSettings):
                 f"Invalid LOG_LEVEL '{value}'. Allowed values: {sorted(valid_levels)}."
             )
         return normalized
+
+    @field_validator("INITIAL_ADMIN_EMAIL", mode="before")
+    @classmethod
+    def normalize_initial_admin_email(cls, value: Any) -> str:
+        """Normalize INITIAL_ADMIN_EMAIL to trimmed lowercase (empty string when unset)."""
+        if value is None:
+            return ""
+        return str(value).strip().lower()
 
     @property
     def is_production(self) -> bool:
