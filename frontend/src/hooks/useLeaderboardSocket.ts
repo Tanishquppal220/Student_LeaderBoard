@@ -27,7 +27,13 @@ export function useLeaderboardSocket(options: UseLeaderboardSocketOptions = {}) 
   }, [onEvent]);
 
   const getWebSocketUrl = useCallback(() => {
-    const rawApiUrl = import.meta.env.VITE_API_URL || '';
+    const fallbackApiUrl = ['5173', '3000'].includes(window.location.port)
+      ? `${window.location.protocol}//${window.location.hostname}:8000`
+      : '';
+    const rawApiUrl = (import.meta.env.VITE_API_URL || fallbackApiUrl).replace(
+      /\/+$/,
+      ''
+    );
     if (rawApiUrl) {
       const wsProto = rawApiUrl.startsWith('https') ? 'wss:' : 'ws:';
       const host = rawApiUrl.replace(/^https?:\/\//, '');
