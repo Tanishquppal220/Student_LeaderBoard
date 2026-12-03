@@ -2,34 +2,16 @@ import React, { useState } from 'react';
 import { X, Download, FileSpreadsheet } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { Button } from '../ui/Button';
+import {
+  PROGRAM_OPTIONS,
+  BRANCH_OPTIONS,
+  BATCH_OPTIONS,
+} from '../../constants/academics';
 
 interface PlacementExportModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
-
-const PROGRAM_OPTIONS = ['All Programs', 'BTech', 'MTech', 'BCA', 'MCA', 'BSc', 'MSc'];
-
-const BRANCH_OPTIONS = [
-  'All Branches',
-  'Computer Science & Engineering (CSE)',
-  'Information Technology (IT)',
-  'Artificial Intelligence & Data Science (AI/DS)',
-  'Electronics & Communication (ECE)',
-  'Mechanical Engineering (MECH)',
-  'Civil Engineering (CIVIL)',
-];
-
-const BATCH_OPTIONS = [
-  'All Batches',
-  '2024',
-  '2025',
-  '2026',
-  '2027',
-  '2028',
-  '2029',
-  '2030',
-];
 
 export const PlacementExportModal: React.FC<PlacementExportModalProps> = ({
   isOpen,
@@ -140,6 +122,7 @@ export const PlacementExportModal: React.FC<PlacementExportModalProps> = ({
               onChange={(e) => setProgram(e.target.value)}
               className="w-full rounded-lg border border-hairline bg-surface px-3 py-2 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
             >
+              <option value="All Programs">All Programs</option>
               {PROGRAM_OPTIONS.map((opt) => (
                 <option key={opt} value={opt}>
                   {opt}
@@ -158,6 +141,7 @@ export const PlacementExportModal: React.FC<PlacementExportModalProps> = ({
               onChange={(e) => setBranch(e.target.value)}
               className="w-full rounded-lg border border-hairline bg-surface px-3 py-2 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary truncate"
             >
+              <option value="All Branches">All Branches</option>
               {BRANCH_OPTIONS.map((opt) => (
                 <option key={opt} value={opt}>
                   {opt}
@@ -176,8 +160,9 @@ export const PlacementExportModal: React.FC<PlacementExportModalProps> = ({
               onChange={(e) => setBatch(e.target.value)}
               className="w-full rounded-lg border border-hairline bg-surface px-3 py-2 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
             >
+              <option value="All Batches">All Batches</option>
               {BATCH_OPTIONS.map((opt) => (
-                <option key={opt} value={opt}>
+                <option key={opt} value={String(opt)}>
                   {opt}
                 </option>
               ))}

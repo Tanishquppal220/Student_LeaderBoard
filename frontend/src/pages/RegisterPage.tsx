@@ -5,20 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
-
-const PROGRAM_OPTIONS = ['BTech', 'MTech', 'BCA', 'MCA', 'BSc', 'MSc'];
-
-const BRANCH_OPTIONS = [
-  'Computer Science & Engineering (CSE)',
-  'Information Technology (IT)',
-  'Artificial Intelligence & Data Science (AI/DS)',
-  'Electronics & Communication (ECE)',
-  'Electrical & Electronics (EEE)',
-  'Mechanical Engineering (MECH)',
-  'Civil Engineering (CIVIL)',
-];
-
-const BATCH_OPTIONS = [2024, 2025, 2026, 2027, 2028, 2029, 2030];
+import { PROGRAM_OPTIONS, BRANCH_OPTIONS, BATCH_OPTIONS } from '../constants/academics';
 
 export const RegisterPage: React.FC = () => {
   const { register } = useAuth();
@@ -143,10 +130,10 @@ export const RegisterPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Separate Academic Columns: Program, Branch, Batch */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {/* Academic Row 1: Program & Batch */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-ink-secondary mb-1.5 uppercase tracking-eyebrow">
+                <label className="block text-xs font-semibold text-ink-secondary mb-1.5 uppercase tracking-eyebrow whitespace-nowrap">
                   Program
                 </label>
                 <select
@@ -164,25 +151,7 @@ export const RegisterPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-ink-secondary mb-1.5 uppercase tracking-eyebrow">
-                  Branch
-                </label>
-                <select
-                  name="branch"
-                  value={formData.branch}
-                  onChange={handleChange}
-                  className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary truncate"
-                >
-                  {BRANCH_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-ink-secondary mb-1.5 uppercase tracking-eyebrow">
+                <label className="block text-xs font-semibold text-ink-secondary mb-1.5 uppercase tracking-eyebrow whitespace-nowrap">
                   Batch (Passing Year)
                 </label>
                 <select
@@ -198,6 +167,25 @@ export const RegisterPage: React.FC = () => {
                   ))}
                 </select>
               </div>
+            </div>
+
+            {/* Academic Row 2: Full-width Branch */}
+            <div>
+              <label className="block text-xs font-semibold text-ink-secondary mb-1.5 uppercase tracking-eyebrow whitespace-nowrap">
+                Branch
+              </label>
+              <select
+                name="branch"
+                value={formData.branch}
+                onChange={handleChange}
+                className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+              >
+                {BRANCH_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <Input

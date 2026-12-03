@@ -18,6 +18,51 @@ import { Button } from '../ui/Button';
 import { apiClient } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 
+const TRIAGE_FILTER_OPTIONS = [
+  { value: 'ALL', label: 'All Quarantined' },
+  { value: 'FLAGGED_FOR_REVIEW', label: 'Flagged for Review' },
+  { value: 'NEEDS_CLARIFICATION', label: 'Needs Clarification' },
+  { value: 'PENDING', label: 'Pending' },
+] as const;
+
+const DETAIL_ACRONYMS: Record<string, string> = {
+  url: 'URL',
+  doi: 'DOI',
+  github: 'GitHub',
+  ai: 'AI',
+  id: 'ID',
+  cgpa: 'CGPA',
+};
+
+const DETAIL_MINOR_WORDS = new Set(['or', 'of', 'and', 'in', 'for', 'to', 'the']);
+
+function formatDetailLabel(key: string): string {
+  return key
+    .split('_')
+    .filter(Boolean)
+    .map((word, index) => {
+      const lower = word.toLowerCase();
+      if (DETAIL_ACRONYMS[lower]) {
+        return DETAIL_ACRONYMS[lower];
+      }
+      if (index > 0 && DETAIL_MINOR_WORDS.has(lower)) {
+        return lower;
+      }
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(' ');
+}
+
+function formatDetailValue(val: unknown): string {
+  if (Array.isArray(val)) {
+    return val.map((v) => String(v)).join(', ');
+  }
+  if (typeof val === 'object' && val !== null) {
+    return JSON.stringify(val);
+  }
+  return String(val);
+}
+
 export const AdminTriageQueueTab: React.FC = () => {
   const { success, error } = useToast();
   const [items, setItems] = useState<TriageItem[]>([]);
@@ -146,24 +191,20 @@ export const AdminTriageQueueTab: React.FC = () => {
       {/* Top Controls Bar */}
       <div className="p-4 rounded-xl border border-hairline bg-surface shadow-level-1 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          {['ALL', 'FLAGGED_FOR_REVIEW', 'NEEDS_CLARIFICATION', 'PENDING'].map(
-            (status) => (
-              <button
-                key={status}
-                type="button"
-                onClick={() => setStatusFilter(status)}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                  statusFilter === status
-                    ? 'bg-ink text-surface shadow-xs'
-                    : 'bg-canvas-soft text-ink-muted hover:text-ink border border-hairline'
-                }`}
-              >
-                {status === 'ALL'
-                  ? 'All Quarantined'
-                  : status.replace(/_/g, ' ')}
-              </button>
-            )
-          )}
+          {TRIAGE_FILTER_OPTIONS.map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setStatusFilter(value)}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                statusFilter === value
+                  ? 'bg-ink text-surface shadow-xs'
+                  : 'bg-canvas-soft text-ink-muted hover:text-ink border border-hairline'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
         <div className="flex items-center space-x-2">
@@ -200,9 +241,7 @@ export const AdminTriageQueueTab: React.FC = () => {
       ) : filteredItems.length === 0 ? (
         <div className="p-12 text-center rounded-xl border border-dashed border-hairline bg-surface">
           <ShieldAlert className="h-8 w-8 text-emerald-500 mx-auto mb-2 opacity-80" />
-          <p className="text-sm font-semibold text-ink">
-            Triage Queue is Clean!
-          </p>
+          <p className="text-sm font-semibold text-ink">Triage Queue is Clean!</p>
           <p className="text-xs text-ink-muted mt-1">
             No submissions currently flagged for review or requiring intervention.
           </p>
@@ -235,9 +274,7 @@ export const AdminTriageQueueTab: React.FC = () => {
                         {item.achievement_type}
                       </span>
                       <span className="text-hairline">•</span>
-                      <h4 className="text-base font-bold text-ink">
-                        {item.title}
-                      </h4>
+                      <h4 className="text-base font-bold text-ink">{item.title}</h4>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-ink-muted">
                       <span>
@@ -249,8 +286,7 @@ export const AdminTriageQueueTab: React.FC = () => {
                       <span>({item.registration_number})</span>
                       <span className="text-hairline">•</span>
                       <span>
-                        Submitted:{' '}
-                        {new Date(item.created_at).toLocaleDateString()}
+                        Submitted: {new Date(item.created_at).toLocaleDateString()}
                       </span>
                     </div>
                   </div>
@@ -297,16 +333,23 @@ export const AdminTriageQueueTab: React.FC = () => {
                     {/* Metadata details */}
                     <div className="flex flex-wrap gap-2 text-ink-muted">
                       {Object.entries(item.details).map(([key, val]) => {
-                        if (!val) return null;
+                        if (
+                          val === null ||
+                          val === undefined ||
+                          val === '' ||
+                          (Array.isArray(val) && val.length === 0)
+                        ) {
+                          return null;
+                        }
                         return (
                           <span
                             key={key}
-                            className="inline-flex items-center px-2 py-1 rounded bg-canvas-soft text-[11px] font-mono text-ink-secondary"
+                            className="inline-flex items-center px-2.5 py-1 rounded bg-canvas-soft border border-hairline text-[11px] text-ink-secondary"
                           >
-                            <span className="text-ink-muted mr-1">
-                              {key}:
+                            <span className="font-semibold text-ink-muted mr-1.5">
+                              {formatDetailLabel(key)}:
                             </span>
-                            {typeof val === 'object' ? JSON.stringify(val) : String(val)}
+                            <span>{formatDetailValue(val)}</span>
                           </span>
                         );
                       })}
@@ -346,7 +389,9 @@ export const AdminTriageQueueTab: React.FC = () => {
                       <div className="pt-2 border-t border-hairline">
                         <div className="flex items-center space-x-1 font-semibold text-[11px] text-ink mb-1">
                           <MessageSquare className="h-3.5 w-3.5 text-primary" />
-                          <span>Clarification History ({item.clarifications.length})</span>
+                          <span>
+                            Clarification History ({item.clarifications.length})
+                          </span>
                         </div>
                         <div className="space-y-1.5 max-h-32 overflow-y-auto pr-1">
                           {item.clarifications.map((c) => (
@@ -451,7 +496,8 @@ export const AdminTriageQueueTab: React.FC = () => {
                     className="w-full rounded-xs border border-hairline bg-surface px-3 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                   />
                   <p className="text-[11px] text-ink-muted mt-1">
-                    Award points will recalculate the student composite score in real time.
+                    Award points will recalculate the student composite score in real
+                    time.
                   </p>
                 </div>
               )}
@@ -488,11 +534,7 @@ export const AdminTriageQueueTab: React.FC = () => {
                 </Button>
                 <Button
                   type="submit"
-                  variant={
-                    actionType === 'REJECT'
-                      ? 'danger'
-                      : 'primary'
-                  }
+                  variant={actionType === 'REJECT' ? 'danger' : 'primary'}
                   size="sm"
                   isLoading={isSubmittingAction}
                 >

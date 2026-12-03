@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiClient } from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
@@ -35,6 +36,7 @@ interface ConnectedPlatformsSectionProps {
 export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps> = ({
   onScoreUpdated,
 }) => {
+  const { studentProfile } = useAuth();
   const { success, error, info } = useToast();
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
 
@@ -158,9 +160,10 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
 
   const ghAccount = getAccount('github');
   const lcAccount = getAccount('leetcode');
+  const profileGithubUsername = studentProfile?.github_username?.trim() || null;
 
   return (
-    <div className="mt-8 rounded-xl border border-hairline bg-surface p-6 sm:p-8 shadow-level-1">
+    <div className="rounded-xl border border-hairline bg-surface p-6 sm:p-8 shadow-level-1">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-hairline gap-2">
         <div>
           <h2 className="text-xl font-bold tracking-heading-2 text-ink flex items-center gap-2">
@@ -197,6 +200,8 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
               </div>
               {ghAccount ? (
                 <Badge variant="green">Connected</Badge>
+              ) : profileGithubUsername ? (
+                <Badge variant="orange">Username Linked</Badge>
               ) : (
                 <Badge variant="default">Disconnected</Badge>
               )}
@@ -263,6 +268,22 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
                   </p>
                 )}
               </div>
+            ) : profileGithubUsername ? (
+              <div className="mt-4 pt-3 border-t border-hairline space-y-2">
+                <a
+                  href={`https://github.com/${profileGithubUsername}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-mono text-sm font-semibold text-primary hover:underline inline-flex items-center gap-1"
+                >
+                  @{profileGithubUsername}
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+                <p className="text-xs text-ink-muted">
+                  Profile username linked. Verify via GitHub OAuth to enable verified
+                  badge and 5,000 req/hr repository syncing.
+                </p>
+              </div>
             ) : (
               <p className="mt-4 text-xs text-ink-muted">
                 Authorize via GitHub OAuth to track public repositories, star ratings,
@@ -305,7 +326,7 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
                 onClick={handleConnectGitHub}
               >
                 <GithubIcon className="h-3.5 w-3.5 mr-1.5" />
-                Connect with GitHub
+                {profileGithubUsername ? 'Verify via OAuth' : 'Connect with GitHub'}
               </Button>
             )}
           </div>
@@ -456,43 +477,10 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
         </div>
       </div>
 
-      {/* --- Upcoming Platforms Preview --- */}
-      <div className="mt-6 pt-6 border-t border-hairline">
-        <span className="text-xs font-semibold text-ink-muted uppercase tracking-eyebrow block mb-3">
-          Upcoming Platforms (Future CP Extensions)
-        </span>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="rounded-lg border border-dashed border-hairline bg-surface p-4 flex items-center justify-between opacity-75">
-            <div className="flex items-center space-x-3">
-              <div className="h-8 w-8 rounded bg-canvas-soft flex items-center justify-center font-bold text-xs text-ink-muted">
-                CF
-              </div>
-              <div>
-                <span className="font-semibold text-ink text-sm">Codeforces</span>
-                <span className="block text-xs text-ink-muted">
-                  Contest rating and divisions
-                </span>
-              </div>
-            </div>
-            <Badge variant="purple">Coming Soon</Badge>
-          </div>
-
-          <div className="rounded-lg border border-dashed border-hairline bg-surface p-4 flex items-center justify-between opacity-75">
-            <div className="flex items-center space-x-3">
-              <div className="h-8 w-8 rounded bg-canvas-soft flex items-center justify-center font-bold text-xs text-ink-muted">
-                CC
-              </div>
-              <div>
-                <span className="font-semibold text-ink text-sm">CodeChef</span>
-                <span className="block text-xs text-ink-muted">
-                  Star ranking & monthly long challenges
-                </span>
-              </div>
-            </div>
-            <Badge variant="purple">Coming Soon</Badge>
-          </div>
-        </div>
-      </div>
+      {/* --- Upcoming Platforms Note --- */}
+      <p className="mt-5 pt-4 border-t border-hairline text-xs text-ink-muted">
+        Upcoming platform integrations: Codeforces and CodeChef support coming soon.
+      </p>
 
       {/* LeetCode Connect Modal Overlay */}
       {isLeetCodeModalOpen && (

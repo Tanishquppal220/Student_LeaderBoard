@@ -180,12 +180,17 @@ export const AnalyticsDashboardTab: React.FC = () => {
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="font-bold text-ink truncate">{b.branch}</span>
                     <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-canvas-soft border border-hairline text-ink-muted shrink-0">
-                      {b.student_count} students
+                      {b.student_count === 1
+                        ? '1 student'
+                        : `${b.student_count} students`}
                     </span>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     <span className="text-[11px] text-ink-muted">
-                      Top: <strong className="text-ink font-mono">{b.top_score}</strong>
+                      Top:{' '}
+                      <strong className="text-ink font-mono">
+                        {Number(b.top_score || 0).toFixed(1)}
+                      </strong>
                     </span>
                     <span className="font-mono font-black text-primary text-xs">
                       {b.avg_composite_score.toFixed(1)} pts
@@ -228,7 +233,11 @@ export const AnalyticsDashboardTab: React.FC = () => {
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-ink">{d.label}</span>
                   <div className="flex items-center gap-2">
-                    <span className="text-ink-muted">{d.student_count} students</span>
+                    <span className="text-ink-muted">
+                      {d.student_count === 1
+                        ? '1 student'
+                        : `${d.student_count} students`}
+                    </span>
                     <span className="font-mono font-bold text-primary">
                       {d.percentage}%
                     </span>

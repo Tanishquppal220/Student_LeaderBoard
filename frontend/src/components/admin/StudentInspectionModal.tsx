@@ -1,10 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { X, CheckCircle, Clock, ExternalLink, Shield } from 'lucide-react';
 import { apiClient } from '../../api/client';
-import type { StudentProfile } from '../../types';
+import type { StudentProfile, Workshop, LeadershipRole } from '../../types';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 import { useToast } from '../../context/ToastContext';
+
+type WorkshopRecord = Workshop & {
+  name?: string;
+  role?: string;
+  date?: string | null;
+};
+
+type LeadershipRecord = LeadershipRole & {
+  club_or_org?: string;
+  role?: string;
+};
 
 interface StudentInspectionModalProps {
   studentId: string | null;
@@ -142,7 +153,10 @@ export const StudentInspectionModal: React.FC<StudentInspectionModalProps> = ({
                 Submitted Sub-Resources ({student.certifications?.length || 0} Certs,{' '}
                 {student.mooc_courses?.length || 0} MOOCs,{' '}
                 {student.hackathons?.length || 0} Hacks, {student.projects?.length || 0}{' '}
-                Projects)
+                Projects, {student.publications?.length || 0} Pubs,{' '}
+                {student.internships?.length || 0} Internships,{' '}
+                {student.workshops?.length || 0} Workshops,{' '}
+                {student.leadership_roles?.length || 0} Leadership)
               </h4>
 
               {/* Certifications */}
@@ -192,8 +206,8 @@ export const StudentInspectionModal: React.FC<StudentInspectionModalProps> = ({
                         className="flex items-center justify-between p-2 rounded bg-canvas-soft"
                       >
                         <span>
-                          <strong>{m.course_name}</strong> — {m.platform} (
-                          {m.completion_date})
+                          <strong>{m.course_name}</strong> — {m.platform}
+                          {m.completion_date && ` (${m.completion_date})`}
                         </span>
                         {m.certificate_url && (
                           <a
@@ -227,8 +241,10 @@ export const StudentInspectionModal: React.FC<StudentInspectionModalProps> = ({
                         className="flex items-center justify-between p-2 rounded bg-canvas-soft"
                       >
                         <span>
-                          <strong>{h.event_name}</strong>: {h.project_title}{' '}
-                          {h.position && `(${h.position})`}
+                          <strong>{h.name || h.event_name || 'Hackathon'}</strong>
+                          {h.organizer && ` — ${h.organizer}`}
+                          {h.year && ` (${h.year})`}
+                          {h.position && ` • ${h.position}`}
                         </span>
                         {h.project_url && (
                           <a
@@ -256,41 +272,205 @@ export const StudentInspectionModal: React.FC<StudentInspectionModalProps> = ({
                 </span>
                 {student.projects?.length ? (
                   <ul className="space-y-2 text-xs">
-                    {student.projects.map((p) => (
+                    {student.projects.map((p) => {
+                      const techStack = Array.isArray(p.tech_stack)
+                        ? p.tech_stack.join(', ')
+                        : p.tech_stack || 'No stack';
+                      const githubUrl = p.github_url || p.repo_url;
+                      const liveUrl = p.live_url || p.demo_url;
+
+                      return (
+                        <li
+                          key={p.id}
+                          className="flex items-center justify-between gap-2 p-2 rounded bg-canvas-soft"
+                        >
+                          <span>
+                            <strong>{p.title}</strong> — {techStack}
+                          </span>
+                          <div className="flex space-x-2 shrink-0">
+                            {githubUrl && (
+                              <a
+                                href={githubUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-primary hover:underline flex items-center space-x-1"
+                              >
+                                <span>GitHub</span>
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            )}
+                            {liveUrl && (
+                              <a
+                                href={liveUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-primary hover:underline flex items-center space-x-1"
+                              >
+                                <span>Live</span>
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-ink-muted">No projects submitted.</p>
+                )}
+              </div>
+
+              {/* Publications */}
+              <div className="border border-hairline rounded-lg p-3.5 bg-surface">
+                <span className="text-xs font-semibold text-ink-secondary uppercase tracking-eyebrow block mb-2">
+                  📄 Publications ({student.publications?.length || 0})
+                </span>
+                {student.publications?.length ? (
+                  <ul className="space-y-2 text-xs">
+                    {student.publications.map((pub) => {
+                      const doiUrl = pub.doi_url || pub.doi_or_url;
+                      return (
+                        <li
+                          key={pub.id}
+                          className="flex items-center justify-between gap-2 p-2 rounded bg-canvas-soft"
+                        >
+                          <span>
+                            <strong>{pub.title}</strong> — {pub.journal_or_conference}
+                            {(pub.year || pub.publication_date) &&
+                              ` (${pub.year || pub.publication_date})`}
+                          </span>
+                          {doiUrl && (
+                            <a
+                              href={doiUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-primary hover:underline flex items-center space-x-1 shrink-0"
+                            >
+                              <span>DOI</span>
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-ink-muted">No publications submitted.</p>
+                )}
+              </div>
+
+              {/* Internships */}
+              <div className="border border-hairline rounded-lg p-3.5 bg-surface">
+                <span className="text-xs font-semibold text-ink-secondary uppercase tracking-eyebrow block mb-2">
+                  💼 Internships ({student.internships?.length || 0})
+                </span>
+                {student.internships?.length ? (
+                  <ul className="space-y-2 text-xs">
+                    {student.internships.map((intern) => (
                       <li
-                        key={p.id}
-                        className="flex items-center justify-between p-2 rounded bg-canvas-soft"
+                        key={intern.id}
+                        className="flex items-center justify-between gap-2 p-2 rounded bg-canvas-soft"
                       >
                         <span>
-                          <strong>{p.title}</strong> — {p.tech_stack || 'No stack'}
+                          <strong>{intern.company || intern.company_name}</strong> —{' '}
+                          {intern.role}
+                          {intern.duration_months
+                            ? ` (${intern.duration_months} mo)`
+                            : ''}
                         </span>
-                        <div className="flex space-x-2">
-                          {p.repo_url && (
-                            <a
-                              href={p.repo_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-primary hover:underline"
-                            >
-                              Repo
-                            </a>
-                          )}
-                          {p.demo_url && (
-                            <a
-                              href={p.demo_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-primary hover:underline"
-                            >
-                              Demo
-                            </a>
-                          )}
-                        </div>
+                        {intern.certificate_url && (
+                          <a
+                            href={intern.certificate_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-primary hover:underline flex items-center space-x-1 shrink-0"
+                          >
+                            <span>Certificate</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
                       </li>
                     ))}
                   </ul>
                 ) : (
-                  <p className="text-xs text-ink-muted">No projects submitted.</p>
+                  <p className="text-xs text-ink-muted">No internships submitted.</p>
+                )}
+              </div>
+
+              {/* Workshops */}
+              <div className="border border-hairline rounded-lg p-3.5 bg-surface">
+                <span className="text-xs font-semibold text-ink-secondary uppercase tracking-eyebrow block mb-2">
+                  🛠️ Workshops ({student.workshops?.length || 0})
+                </span>
+                {student.workshops?.length ? (
+                  <ul className="space-y-2 text-xs">
+                    {student.workshops.map((raw) => {
+                      const w = raw as WorkshopRecord;
+                      const name = w.name || w.title;
+                      const role = w.role || w.organizer;
+                      const date = w.date || w.attended_date;
+
+                      return (
+                        <li
+                          key={w.id}
+                          className="flex items-center justify-between gap-2 p-2 rounded bg-canvas-soft"
+                        >
+                          <span>
+                            <strong>{name}</strong>
+                            {role && ` — ${role}`}
+                            {date && ` (${date})`}
+                          </span>
+                          {w.certificate_url && (
+                            <a
+                              href={w.certificate_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-primary hover:underline flex items-center space-x-1 shrink-0"
+                            >
+                              <span>Proof</span>
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-ink-muted">No workshops submitted.</p>
+                )}
+              </div>
+
+              {/* Leadership Roles */}
+              <div className="border border-hairline rounded-lg p-3.5 bg-surface">
+                <span className="text-xs font-semibold text-ink-secondary uppercase tracking-eyebrow block mb-2">
+                  👥 Leadership Roles ({student.leadership_roles?.length || 0})
+                </span>
+                {student.leadership_roles?.length ? (
+                  <ul className="space-y-2 text-xs">
+                    {student.leadership_roles.map((raw) => {
+                      const item = raw as LeadershipRecord;
+                      const roleTitle = item.role || item.position;
+                      const orgName = item.club_or_org || item.organization;
+
+                      return (
+                        <li
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 p-2 rounded bg-canvas-soft"
+                        >
+                          <span>
+                            <strong>{roleTitle}</strong>
+                            {orgName && ` — ${orgName}`}
+                            {(item.start_date || item.end_date) &&
+                              ` (${item.start_date || 'N/A'} – ${item.end_date || 'Present'})`}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-ink-muted">
+                    No leadership roles submitted.
+                  </p>
                 )}
               </div>
             </div>

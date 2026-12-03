@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Award, TrendingUp, Info } from 'lucide-react';
+import { Award, Info } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { Badge } from '../ui/Badge';
 import type { StudentScoreBreakdown } from '../../types';
@@ -52,7 +52,7 @@ export const ScoreBreakdownCard: React.FC<ScoreBreakdownCardProps> = ({
 
   if (isLoading && !breakdown) {
     return (
-      <div className="mt-8 rounded-xl border border-hairline bg-surface p-6 text-center text-xs text-ink-muted">
+      <div className="rounded-xl border border-hairline bg-surface p-6 text-center text-xs text-ink-muted">
         Loading score breakdown...
       </div>
     );
@@ -70,34 +70,19 @@ export const ScoreBreakdownCard: React.FC<ScoreBreakdownCardProps> = ({
   const tier = getTier(breakdown.composite_score);
 
   return (
-    <div className="mt-8 rounded-xl border border-hairline bg-surface p-6 sm:p-8 shadow-level-1">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-hairline gap-3">
-        <div>
-          <div className="flex items-center space-x-2">
-            <h2 className="text-xl font-bold tracking-heading-2 text-ink flex items-center gap-2">
-              <Award className="h-5 w-5 text-sticker-green" />
-              Institutional Score Composition
-            </h2>
-            <Badge variant={tier.variant}>{tier.label}</Badge>
-          </div>
-          <p className="text-xs text-ink-muted mt-1">
-            Transparent breakdown of your weighted points computed via
-            diminishing-returns saturation curves.
-          </p>
+    <div className="rounded-xl border border-hairline bg-surface p-6 sm:p-8 shadow-level-1">
+      <div className="pb-5 border-b border-hairline">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-xl font-bold tracking-heading-2 text-ink flex items-center gap-2">
+            <Award className="h-5 w-5 text-sticker-green" />
+            Institutional Score Composition
+          </h2>
+          <Badge variant={tier.variant}>{tier.label}</Badge>
         </div>
-
-        <div className="rounded-lg bg-canvas-soft border border-hairline px-4 py-2.5 text-right flex items-center gap-3">
-          <TrendingUp className="h-5 w-5 text-sticker-green" />
-          <div>
-            <span className="text-[10px] uppercase font-semibold text-ink-muted block">
-              Total Score
-            </span>
-            <span className="text-2xl font-bold text-ink font-mono">
-              {breakdown.composite_score.toFixed(1)}
-              <span className="text-xs text-ink-muted font-normal ml-1">/ 100 pts</span>
-            </span>
-          </div>
-        </div>
+        <p className="text-xs text-ink-muted mt-1">
+          Transparent breakdown of your weighted points computed via diminishing-returns
+          saturation curves.
+        </p>
       </div>
 
       {/* Dimensional Breakdown Grid */}

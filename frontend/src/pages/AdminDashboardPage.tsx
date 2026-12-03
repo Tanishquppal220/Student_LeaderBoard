@@ -25,29 +25,7 @@ import { ScoringFormulaTab } from '../components/admin/ScoringFormulaTab';
 import { AnalyticsDashboardTab } from '../components/admin/AnalyticsDashboardTab';
 import { PlacementExportModal } from '../components/admin/PlacementExportModal';
 import { AdminTriageQueueTab } from '../components/admin/AdminTriageQueueTab';
-
-const PROGRAM_OPTIONS = ['All Programs', 'BTech', 'MTech', 'BCA', 'MCA', 'BSc', 'MSc'];
-
-const BRANCH_OPTIONS = [
-  'All Branches',
-  'Computer Science & Engineering (CSE)',
-  'Information Technology (IT)',
-  'Artificial Intelligence & Data Science (AI/DS)',
-  'Electronics & Communication (ECE)',
-  'Mechanical Engineering (MECH)',
-  'Civil Engineering (CIVIL)',
-];
-
-const BATCH_OPTIONS = [
-  'All Batches',
-  '2024',
-  '2025',
-  '2026',
-  '2027',
-  '2028',
-  '2029',
-  '2030',
-];
+import { PROGRAM_OPTIONS, BRANCH_OPTIONS, BATCH_OPTIONS } from '../constants/academics';
 
 export const AdminDashboardPage: React.FC = () => {
   const { success, error } = useToast();
@@ -183,10 +161,10 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex border-b border-hairline mt-6 space-x-6">
+        <div className="flex overflow-x-auto border-b border-hairline mt-6 space-x-6">
           <button
             onClick={() => setActiveTab('directory')}
-            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors cursor-pointer ${
+            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'directory'
                 ? 'border-primary text-primary'
                 : 'border-transparent text-ink-muted hover:text-ink'
@@ -197,7 +175,7 @@ export const AdminDashboardPage: React.FC = () => {
           </button>
           <button
             onClick={() => setActiveTab('scoring')}
-            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors cursor-pointer ${
+            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'scoring'
                 ? 'border-primary text-primary'
                 : 'border-transparent text-ink-muted hover:text-ink'
@@ -208,7 +186,7 @@ export const AdminDashboardPage: React.FC = () => {
           </button>
           <button
             onClick={() => setActiveTab('analytics')}
-            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors cursor-pointer ${
+            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'analytics'
                 ? 'border-primary text-primary'
                 : 'border-transparent text-ink-muted hover:text-ink'
@@ -219,14 +197,14 @@ export const AdminDashboardPage: React.FC = () => {
           </button>
           <button
             onClick={() => setActiveTab('triage')}
-            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors cursor-pointer ${
+            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'triage'
                 ? 'border-primary text-primary'
                 : 'border-transparent text-ink-muted hover:text-ink'
             }`}
           >
             <ShieldAlert className="h-4 w-4 text-amber-600" />
-            🛡️ AI Triage Queue
+            AI Triage Queue
           </button>
         </div>
 
@@ -278,6 +256,7 @@ export const AdminDashboardPage: React.FC = () => {
                     }}
                     className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                   >
+                    <option value="All Programs">All Programs</option>
                     {PROGRAM_OPTIONS.map((p) => (
                       <option key={p} value={p}>
                         {p}
@@ -298,6 +277,7 @@ export const AdminDashboardPage: React.FC = () => {
                     }}
                     className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary truncate"
                   >
+                    <option value="All Branches">All Branches</option>
                     {BRANCH_OPTIONS.map((b) => (
                       <option key={b} value={b}>
                         {b}
@@ -318,8 +298,9 @@ export const AdminDashboardPage: React.FC = () => {
                     }}
                     className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                   >
+                    <option value="All Batches">All Batches</option>
                     {BATCH_OPTIONS.map((b) => (
-                      <option key={b} value={b}>
+                      <option key={b} value={String(b)}>
                         {b}
                       </option>
                     ))}

@@ -52,11 +52,7 @@ interface TabConfig {
 }
 
 type EvaluatedAchievement =
-  | Project
-  | Certification
-  | Hackathon
-  | Internship
-  | Publication;
+  Project | Certification | Hackathon | Internship | Publication;
 
 const AchievementStatusChip: React.FC<{
   status?: VerificationStatus;
@@ -377,7 +373,9 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
                         {name}
                       </h4>
                       <p className="text-xs text-ink-secondary mt-0.5">
-                        {item.organizer ? `Organized by: ${item.organizer}` : `Project: ${item.project_title || ''}`}
+                        {item.organizer
+                          ? `Organized by: ${item.organizer}`
+                          : `Project: ${item.project_title || ''}`}
                       </p>
                       <div className="flex items-center space-x-2 mt-2">
                         <AchievementStatusChip
@@ -746,7 +744,7 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
   );
 
   return (
-    <div className="mt-8">
+    <div className="mt-0">
       {/* Category Tabs */}
       <div className="flex items-center space-x-1 overflow-x-auto pb-2 border-b border-hairline">
         {tabs.map((tab) => {
@@ -779,7 +777,8 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
             {tabs.find((t) => t.key === activeTab)?.label} Portfolio
           </h3>
           <p className="text-xs text-ink-muted">
-            All submitted items are automatically evaluated and verified using AI rubrics.
+            All submitted items are automatically evaluated and verified using AI
+            rubrics.
           </p>
         </div>
         <Button variant="primary" size="sm" onClick={() => setIsAddModalOpen(true)}>

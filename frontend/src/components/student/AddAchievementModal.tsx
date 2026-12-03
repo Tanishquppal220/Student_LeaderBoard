@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Plus, Sparkles } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -17,12 +17,24 @@ export type AchievementCategory =
   | 'workshops'
   | 'leadership';
 
+const CATEGORY_OPTIONS: Array<{ value: AchievementCategory; label: string }> = [
+  { value: 'certifications', label: 'Certification' },
+  { value: 'mooc-courses', label: 'MOOC Course' },
+  { value: 'hackathons', label: 'Hackathon' },
+  { value: 'projects', label: 'Technical Project' },
+  { value: 'publications', label: 'Research Publication' },
+  { value: 'internships', label: 'Internship Experience' },
+  { value: 'workshops', label: 'Workshop' },
+  { value: 'leadership', label: 'Leadership Role' },
+];
+
 const CURRENT_YEAR = new Date().getFullYear();
 
 interface AddAchievementModalProps {
   isOpen: boolean;
   onClose: () => void;
   category: AchievementCategory;
+  allowCategorySelect?: boolean;
   onAdded: () => void;
 }
 
@@ -30,14 +42,43 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
   isOpen,
   onClose,
   category,
+  allowCategorySelect = false,
   onAdded,
 }) => {
   const { success, error } = useToast();
   const [isLoading, setIsLoading] = useState(false);
+  const [selectedCategory, setSelectedCategory] =
+    useState<AchievementCategory>(category);
   const [formData, setFormData] = useState<Record<string, string>>({});
   const [documentUpload, setDocumentUpload] = useState<UploadSuccessData | null>(null);
 
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedCategory(category);
+      setFormData({});
+      setDocumentUpload(null);
+    }
+  }, [isOpen, category]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isLoading) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isLoading, onClose]);
+
   if (!isOpen) return null;
+
+  const handleCategoryChange = (nextCategory: AchievementCategory) => {
+    if (nextCategory === selectedCategory) return;
+    setSelectedCategory(nextCategory);
+    setFormData({});
+    setDocumentUpload(null);
+  };
 
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
@@ -48,26 +89,9 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
     }));
   };
 
-  const getCategoryTitle = () => {
-    switch (category) {
-      case 'certifications':
-        return 'Certification';
-      case 'mooc-courses':
-        return 'MOOC Course';
-      case 'hackathons':
-        return 'Hackathon';
-      case 'projects':
-        return 'Technical Project';
-      case 'publications':
-        return 'Research Publication';
-      case 'internships':
-        return 'Internship Experience';
-      case 'workshops':
-        return 'Workshop';
-      case 'leadership':
-        return 'Leadership Role';
-    }
-  };
+  const getCategoryTitle = () =>
+    CATEGORY_OPTIONS.find((opt) => opt.value === selectedCategory)?.label ??
+    'Achievement';
 
   const isEvaluatedCategory = [
     'projects',
@@ -75,7 +99,7 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
     'hackathons',
     'internships',
     'publications',
-  ].includes(category);
+  ].includes(selectedCategory);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,7 +108,7 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
     try {
       const payload: Record<string, unknown> = {};
 
-      if (category === 'projects') {
+      if (selectedCategory === 'projects') {
         payload.title = formData.title?.trim();
         payload.description = formData.description?.trim() || null;
         // Parse comma-separated tech stack into Array<string>
@@ -96,9 +120,11 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
         } else {
           payload.tech_stack = [];
         }
-        payload.github_url = formData.github_url?.trim() || formData.repo_url?.trim() || null;
-        payload.live_url = formData.live_url?.trim() || formData.demo_url?.trim() || null;
-      } else if (category === 'hackathons') {
+        payload.github_url =
+          formData.github_url?.trim() || formData.repo_url?.trim() || null;
+        payload.live_url =
+          formData.live_url?.trim() || formData.demo_url?.trim() || null;
+      } else if (selectedCategory === 'hackathons') {
         payload.name = formData.name?.trim() || formData.event_name?.trim();
         payload.organizer = formData.organizer?.trim() || 'Independent';
         payload.year = formData.year
@@ -108,7 +134,7 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
         payload.prize_amount = formData.prize_amount
           ? parseFloat(formData.prize_amount)
           : null;
-      } else if (category === 'internships') {
+      } else if (selectedCategory === 'internships') {
         payload.company = formData.company?.trim() || formData.company_name?.trim();
         payload.role = formData.role?.trim();
         payload.duration_months = formData.duration_months
@@ -117,23 +143,24 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
         payload.stipend_monthly = formData.stipend_monthly
           ? parseFloat(formData.stipend_monthly)
           : null;
-      } else if (category === 'publications') {
+      } else if (selectedCategory === 'publications') {
         payload.title = formData.title?.trim();
         payload.journal_or_conference = formData.journal_or_conference?.trim();
         payload.year = formData.year
           ? parseInt(formData.year, 10)
           : new Date().getFullYear();
-        payload.doi_url = formData.doi_url?.trim() || formData.doi_or_url?.trim() || null;
+        payload.doi_url =
+          formData.doi_url?.trim() || formData.doi_or_url?.trim() || null;
         payload.impact_factor = formData.impact_factor
           ? parseFloat(formData.impact_factor)
           : null;
-      } else if (category === 'certifications') {
+      } else if (selectedCategory === 'certifications') {
         payload.title = formData.title?.trim();
         payload.issuer = formData.issuer?.trim();
         payload.issue_date = formData.issue_date?.trim() || null;
         payload.expiry_date = formData.expiry_date?.trim() || null;
         payload.credential_url = formData.credential_url?.trim() || null;
-      } else if (category === 'mooc-courses') {
+      } else if (selectedCategory === 'mooc-courses') {
         payload.course_name = formData.course_name?.trim();
         payload.platform = formData.platform?.trim();
         payload.duration_hours = formData.duration_hours
@@ -141,11 +168,11 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
           : 40;
         payload.completion_date = formData.completion_date?.trim() || null;
         payload.certificate_url = formData.certificate_url?.trim() || null;
-      } else if (category === 'workshops') {
+      } else if (selectedCategory === 'workshops') {
         payload.name = formData.name?.trim() || formData.title?.trim();
         payload.role = formData.role?.trim() || 'attendee';
         payload.date = formData.date?.trim() || formData.attended_date?.trim() || null;
-      } else if (category === 'leadership') {
+      } else if (selectedCategory === 'leadership') {
         payload.club_or_org =
           formData.club_or_org?.trim() || formData.organization?.trim();
         payload.role = formData.role?.trim() || formData.position?.trim();
@@ -161,7 +188,7 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
         payload.document_mime_type = documentUpload.mime_type;
       }
 
-      await apiClient.post(`/students/me/${category}`, payload);
+      await apiClient.post(`/students/me/${selectedCategory}`, payload);
       success(`${getCategoryTitle()} recorded and queued for verification!`);
       setFormData({});
       setDocumentUpload(null);
@@ -225,7 +252,7 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
             type="button"
             onClick={onClose}
             disabled={isLoading}
-            className="text-ink-muted hover:text-ink p-1 rounded-md transition-colors"
+            className="text-ink-muted hover:text-ink p-1 rounded-md transition-colors cursor-pointer"
             aria-label="Close dialog"
           >
             <X className="h-5 w-5" />
@@ -233,7 +260,34 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          {category === 'certifications' && (
+          {allowCategorySelect && (
+            <div>
+              <label
+                htmlFor="achievement-category-select"
+                className="block text-xs font-semibold text-ink-secondary mb-1.5 uppercase tracking-eyebrow"
+              >
+                Achievement Category
+              </label>
+              <select
+                id="achievement-category-select"
+                name="category"
+                value={selectedCategory}
+                disabled={isLoading}
+                onChange={(e) =>
+                  handleCategoryChange(e.target.value as AchievementCategory)
+                }
+                className="w-full rounded-xs border border-hairline bg-surface px-3 py-1.5 text-sm text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:bg-canvas-soft disabled:text-ink-muted"
+              >
+                {CATEGORY_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {selectedCategory === 'certifications' && (
             <>
               <Input
                 label="Certification Title"
@@ -288,7 +342,7 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
             </>
           )}
 
-          {category === 'mooc-courses' && (
+          {selectedCategory === 'mooc-courses' && (
             <>
               <Input
                 label="Course Name"
@@ -335,7 +389,7 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
             </>
           )}
 
-          {category === 'hackathons' && (
+          {selectedCategory === 'hackathons' && (
             <>
               <Input
                 label="Hackathon / Event Name"
@@ -391,7 +445,7 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
             </>
           )}
 
-          {category === 'projects' && (
+          {selectedCategory === 'projects' && (
             <>
               <Input
                 label="Project Title"
@@ -442,7 +496,7 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
             </>
           )}
 
-          {category === 'publications' && (
+          {selectedCategory === 'publications' && (
             <>
               <Input
                 label="Paper / Article Title"
@@ -490,7 +544,7 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
             </>
           )}
 
-          {category === 'internships' && (
+          {selectedCategory === 'internships' && (
             <>
               <Input
                 label="Company / Organization"
@@ -538,7 +592,7 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
             </>
           )}
 
-          {category === 'workshops' && (
+          {selectedCategory === 'workshops' && (
             <>
               <Input
                 label="Workshop Name"
@@ -565,7 +619,7 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
             </>
           )}
 
-          {category === 'leadership' && (
+          {selectedCategory === 'leadership' && (
             <>
               <Input
                 label="Club or Organization"
