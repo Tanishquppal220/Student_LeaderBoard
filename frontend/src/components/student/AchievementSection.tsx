@@ -732,63 +732,123 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
         Add verified records to build your comprehensive student rank.
       </p>
       <Button
-        variant="utility"
-        size="sm"
+        variant="primary"
+        size="md"
         className="mt-4"
         onClick={() => setIsAddModalOpen(true)}
       >
-        <Plus className="h-3.5 w-3.5 mr-1" />
+        <Plus className="h-4 w-4 mr-1.5" />
         Add Record
       </Button>
     </div>
   );
 
+  const totalEntries = tabs.reduce((sum, t) => sum + t.count, 0);
+  const activeTabInfo = tabs.find((t) => t.key === activeTab);
+
+  const handleCategoryKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const keys = tabs.map((t) => t.key);
+    const currentIndex = keys.indexOf(activeTab);
+    let nextIndex = -1;
+
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+      nextIndex = (currentIndex + 1) % keys.length;
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+      nextIndex = (currentIndex - 1 + keys.length) % keys.length;
+    } else if (e.key === 'Home') {
+      nextIndex = 0;
+    } else if (e.key === 'End') {
+      nextIndex = keys.length - 1;
+    }
+
+    if (nextIndex !== -1) {
+      e.preventDefault();
+      const nextKey = keys[nextIndex];
+      setActiveTab(nextKey);
+      document.getElementById(`achievement-cat-${nextKey}`)?.focus();
+    }
+  };
+
   return (
-    <div className="mt-0">
-      {/* Category Tabs */}
-      <div className="flex items-center space-x-1 overflow-x-auto pb-2 border-b border-hairline">
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              onClick={() => setActiveTab(tab.key)}
-              className={`flex items-center space-x-2 px-3 py-2 rounded-md text-xs font-medium transition-all shrink-0 cursor-pointer ${
-                isActive
-                  ? 'bg-surface text-ink shadow-sm border border-hairline font-semibold'
-                  : 'text-ink-secondary hover:text-ink hover:bg-surface/50'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              <span>{tab.label}</span>
-              <Badge variant={tab.variant} className="ml-1 px-1.5 py-0 text-[10px]">
-                {tab.count}
-              </Badge>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Tab Header with Add Button */}
-      <div className="flex items-center justify-between mt-6 mb-4">
-        <div>
-          <h3 className="text-base font-bold tracking-heading-3 text-ink">
-            {tabs.find((t) => t.key === activeTab)?.label} Portfolio
-          </h3>
-          <p className="text-xs text-ink-muted">
-            All submitted items are automatically evaluated and verified using AI
-            rubrics.
-          </p>
+    <div className="mt-0 flex flex-col md:flex-row gap-6 items-start">
+      {/* Left Category Sidebar */}
+      <aside className="w-full md:w-64 shrink-0 rounded-xl border border-hairline bg-surface p-3 shadow-level-1">
+        <div className="flex items-center justify-between px-2 pb-2.5 mb-2 border-b border-hairline">
+          <span className="text-[11px] font-semibold text-ink-muted uppercase tracking-eyebrow">
+            Categories
+          </span>
+          <span className="text-[11px] font-mono text-ink-muted">
+            {totalEntries} total
+          </span>
         </div>
-        <Button variant="primary" size="sm" onClick={() => setIsAddModalOpen(true)}>
-          <Plus className="h-4 w-4 mr-1" />
-          Add Entry
-        </Button>
-      </div>
 
-      {/* Tab Content */}
-      {renderActiveList()}
+        <div
+          role="tablist"
+          aria-label="Achievement categories"
+          onKeyDown={handleCategoryKeyDown}
+          className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-1 gap-1.5"
+        >
+          {tabs.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                id={`achievement-cat-${tab.key}`}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                tabIndex={isActive ? 0 : -1}
+                onClick={() => setActiveTab(tab.key)}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs sm:text-sm transition-all cursor-pointer text-left ${
+                  isActive
+                    ? 'bg-primary/10 text-primary border border-primary/25 font-semibold shadow-2xs'
+                    : 'text-ink-secondary hover:text-ink hover:bg-canvas-soft border border-transparent font-medium'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{tab.label}</span>
+                </span>
+                <Badge
+                  variant={tab.variant}
+                  className="px-1.5 py-0 text-[10px] shrink-0"
+                >
+                  {tab.count}
+                </Badge>
+              </button>
+            );
+          })}
+        </div>
+      </aside>
+
+      {/* Main Category Content Area */}
+      <div className="flex-1 min-w-0 w-full">
+        {/* Category Header with Prominent Add Entry Button */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 pb-4 border-b border-hairline">
+          <div>
+            <h3 className="text-lg font-bold tracking-heading-3 text-ink">
+              {activeTabInfo?.label} Portfolio
+            </h3>
+            <p className="text-xs text-ink-muted mt-0.5">
+              All submitted items are automatically evaluated and verified using AI
+              rubrics.
+            </p>
+          </div>
+          <Button
+            variant="primary"
+            size="lg"
+            className="shrink-0"
+            onClick={() => setIsAddModalOpen(true)}
+          >
+            <Plus className="h-5 w-5 mr-2" />
+            Add Entry
+          </Button>
+        </div>
+
+        {/* Category Entries */}
+        {renderActiveList()}
+      </div>
 
       {/* Add Modal */}
       <AddAchievementModal

@@ -166,18 +166,18 @@ export const StudentProfilePage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <Button
                 variant="utility"
-                size="sm"
+                size="md"
                 onClick={() => setIsEditModalOpen(true)}
               >
-                <Edit3 className="h-3.5 w-3.5 mr-1.5" />
+                <Edit3 className="h-4 w-4 mr-1.5" />
                 Edit Profile
               </Button>
               <Button
                 variant="primary"
-                size="sm"
+                size="md"
                 onClick={() => setIsAddAchievementOpen(true)}
               >
-                <Plus className="h-3.5 w-3.5 mr-1.5" />
+                <Plus className="h-4 w-4 mr-1.5" />
                 Add Achievement
               </Button>
             </div>
