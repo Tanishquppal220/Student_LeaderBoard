@@ -34,11 +34,7 @@ import { apiClient } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 
 type EvaluatedAchievement =
-  | Project
-  | Certification
-  | Hackathon
-  | Internship
-  | Publication;
+  Project | Certification | Hackathon | Internship | Publication;
 
 interface ScorecardModalProps {
   isOpen: boolean;
@@ -89,17 +85,18 @@ export const ScorecardModal: React.FC<ScorecardModalProps> = ({
 
   if (!isOpen || !achievement) return null;
 
-  const status: VerificationStatus =
-    achievement.verification_status || 'PENDING';
+  const status: VerificationStatus = achievement.verification_status || 'PENDING';
   const evalData = (achievement.ai_evaluation as Record<string, unknown>) || {};
   const scoreAwarded = achievement.score_awarded ?? achievement.score ?? 0;
-  const confidence = achievement.confidence_score ?? (evalData.confidence_score as number) ?? null;
+  const confidence =
+    achievement.confidence_score ?? (evalData.confidence_score as number) ?? null;
   const justification =
     (evalData.technical_justification as string) ||
     (evalData.justification as string) ||
     null;
   const tips = (evalData.actionable_tips as string[]) || [];
-  const tier = (evalData.complexity_tier as number) || (evalData.tier as number) || null;
+  const tier =
+    (evalData.complexity_tier as number) || (evalData.tier as number) || null;
   const tierLabel = (evalData.tier_label as string) || null;
   const fraudFlag = (evalData.fraud_flag as boolean) || false;
   const fraudReason = (evalData.fraud_reason as string) || null;
@@ -262,9 +259,7 @@ export const ScorecardModal: React.FC<ScorecardModalProps> = ({
             <div className="flex items-start space-x-3 p-3.5 rounded-lg border border-red-500/30 bg-red-500/10 text-red-700">
               <ShieldAlert className="h-5 w-5 shrink-0 mt-0.5 text-red-600" />
               <div className="text-xs">
-                <p className="font-bold text-red-800">
-                  Integrity Verification Alert
-                </p>
+                <p className="font-bold text-red-800">Integrity Verification Alert</p>
                 <p className="mt-0.5">
                   {fraudReason ||
                     'Plagiarism, altered author metadata, or template reuse was detected during automated analysis.'}
@@ -301,11 +296,7 @@ export const ScorecardModal: React.FC<ScorecardModalProps> = ({
                   <Badge
                     variant={
                       getTierDisplay(tier).color as
-                        | 'teal'
-                        | 'purple'
-                        | 'sky'
-                        | 'orange'
-                        | 'default'
+                        'teal' | 'purple' | 'sky' | 'orange' | 'default'
                     }
                     className="text-xs font-semibold py-1 px-2.5"
                   >
@@ -392,8 +383,8 @@ export const ScorecardModal: React.FC<ScorecardModalProps> = ({
                           isStudent
                             ? 'bg-primary/10 text-ink border border-primary/20'
                             : isAdmin
-                            ? 'bg-amber-500/10 text-ink border border-amber-500/20'
-                            : 'bg-canvas-soft text-ink border border-hairline'
+                              ? 'bg-amber-500/10 text-ink border border-amber-500/20'
+                              : 'bg-canvas-soft text-ink border border-hairline'
                         }`}
                       >
                         <div className="flex items-center space-x-1.5 mb-1 text-[10px] font-semibold">

@@ -78,8 +78,7 @@ export const DocumentDropzone: React.FC<DocumentDropzoneProps> = ({
       const axiosErr = err as {
         response?: { data?: { detail?: string } };
       };
-      const msg =
-        axiosErr.response?.data?.detail || 'Failed to upload document proof.';
+      const msg = axiosErr.response?.data?.detail || 'Failed to upload document proof.';
       setErrorMessage(msg);
       toastError(msg);
     } finally {
