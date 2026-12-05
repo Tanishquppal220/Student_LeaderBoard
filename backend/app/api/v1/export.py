@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -19,6 +19,34 @@ router = APIRouter(
     tags=["Placement & Institutional Data Export"],
     dependencies=[Depends(require_admin)],
 )
+
+
+def _get_export_ordering(sort_by: str):
+    """Build primary and secondary SQL ordering clauses for CSV export."""
+    if sort_by == "coding":
+        coding_expr = (
+            func.coalesce(StudentProfile.github_score, 0.0)
+            + func.coalesce(StudentProfile.leetcode_score, 0.0)
+        ) / 2.0
+        return (coding_expr.desc(), StudentProfile.composite_score.desc())
+    elif sort_by in ("academics", "cgpa"):
+        return (StudentProfile.cgpa.desc(), StudentProfile.composite_score.desc())
+    elif sort_by == "github":
+        return (
+            StudentProfile.github_score.desc(),
+            StudentProfile.composite_score.desc(),
+        )
+    elif sort_by == "leetcode":
+        return (
+            StudentProfile.leetcode_score.desc(),
+            StudentProfile.composite_score.desc(),
+        )
+    elif sort_by == "innovation":
+        return (
+            StudentProfile.innovation_score.desc(),
+            StudentProfile.composite_score.desc(),
+        )
+    return (StudentProfile.composite_score.desc(), StudentProfile.cgpa.desc())
 
 
 @router.get(
@@ -42,6 +70,17 @@ async def export_students_csv(
         None, description="Minimum composite score (e.g. 70.0)"
     ),
     verified_only: bool = Query(True, description="Export only verified students"),
+    sort_by: str = Query(
+        "composite",
+        pattern="^(composite|coding|academics|cgpa|github|leetcode|innovation)$",
+        description="Sort field for placement shortlist export",
+    ),
+    limit: Optional[int] = Query(
+        None,
+        ge=1,
+        le=500,
+        description="Maximum number of top students to export (e.g. 20)",
+    ),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -60,11 +99,15 @@ async def export_students_csv(
     if verified_only:
         query = query.where(StudentProfile.is_verified.is_(True))
 
-    if program and program != "All Programs":
-        query = query.where(StudentProfile.program == program)
+    if program and program.strip().lower() != "all programs":
+        query = query.where(
+            func.lower(StudentProfile.program) == program.strip().lower()
+        )
 
-    if branch and branch != "All Branches":
-        query = query.where(StudentProfile.branch == branch)
+    if branch and branch.strip().lower() != "all branches":
+        query = query.where(
+            func.lower(StudentProfile.branch) == branch.strip().lower()
+        )
 
     if batch:
         query = query.where(StudentProfile.batch == batch)
@@ -75,9 +118,16 @@ async def export_students_csv(
     if min_composite_score is not None:
         query = query.where(StudentProfile.composite_score >= min_composite_score)
 
+    primary_order, secondary_order = _get_export_ordering(sort_by)
     query = query.order_by(
-        StudentProfile.composite_score.desc(), StudentProfile.cgpa.desc()
+        primary_order,
+        secondary_order,
+        StudentProfile.created_at.asc(),
+        StudentProfile.id.asc(),
     )
+
+    if limit is not None:
+        query = query.limit(limit)
 
     result = await db.execute(query)
     students = result.scalars().all()
@@ -156,13 +206,15 @@ async def export_students_csv(
     filename = f"placement_leaderboard_export_{filename_ts}.csv"
 
     logger.info(
-        "CSV export generated: filename=%s rows=%d program=%s branch=%s batch=%s verified_only=%s",
+        "CSV export generated: filename=%s rows=%d program=%s branch=%s batch=%s verified_only=%s sort_by=%s limit=%s",
         filename,
         len(students),
         program,
         branch,
         batch,
         verified_only,
+        sort_by,
+        limit,
     )
 
     return Response(

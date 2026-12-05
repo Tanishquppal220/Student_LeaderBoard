@@ -3,7 +3,7 @@ import uuid
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import Float, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -88,13 +88,43 @@ def _compute_badges(profile: StudentProfile, rank: Optional[int] = None) -> List
     return badges[:3]
 
 
+def _compute_custom_weighted_score(
+    profile: StudentProfile,
+    w_coding: float,
+    w_academics: float,
+    w_innovation: float,
+) -> float:
+    """Compute normalized 0-100 score across coding, academics, and innovation."""
+    total_w = w_coding + w_academics + w_innovation
+    if total_w <= 0.0:
+        return round(float(profile.composite_score or 0.0), 2)
+    coding_score = (
+        float(profile.github_score or 0.0) + float(profile.leetcode_score or 0.0)
+    ) / 2.0
+    academics_score = float(profile.cgpa or 0.0) * 10.0
+    innovation_score = _calculate_dimension_score(
+        profile, LeaderboardDimension.INNOVATION
+    )
+    weighted = (
+        w_coding * coding_score
+        + w_academics * academics_score
+        + w_innovation * innovation_score
+    ) / total_w
+    return round(weighted, 2)
+
+
 def _build_item(
     profile: StudentProfile,
     rank: int,
     dimension: LeaderboardDimension,
+    dimension_score_override: Optional[float] = None,
 ) -> LeaderboardStudentItem:
     """Transform student ORM profile to ranked leaderboard item."""
-    dim_score = _calculate_dimension_score(profile, dimension)
+    dim_score = (
+        dimension_score_override
+        if dimension_score_override is not None
+        else _calculate_dimension_score(profile, dimension)
+    )
     return LeaderboardStudentItem(
         rank=rank,
         id=profile.id,
@@ -238,18 +268,64 @@ async def _hydrate_missing_student_profiles(
     return hydrated
 
 
-def _get_ordering(dimension: LeaderboardDimension):
-    """Determine SQL ordering clause based on requested dimension."""
+def _get_sort_expression(
+    dimension: LeaderboardDimension,
+    sort_by: Optional[str] = None,
+    custom_weights: Optional[tuple[float, float, float]] = None,
+):
+    """Determine primary SQL sort expression from sort_by, custom weights, or dimension."""
+    if sort_by and sort_by != "dimension":
+        if sort_by == "composite":
+            return StudentProfile.composite_score
+        elif sort_by == "cgpa":
+            return StudentProfile.cgpa
+        elif sort_by == "github":
+            return StudentProfile.github_score
+        elif sort_by == "leetcode":
+            return StudentProfile.leetcode_score
+        elif sort_by == "innovation":
+            return StudentProfile.innovation_score
+
+    if custom_weights is not None:
+        wc, wa, wi = custom_weights
+        total_w = wc + wa + wi
+        if total_w > 0.0:
+            coding_expr = (
+                func.coalesce(StudentProfile.github_score, 0.0)
+                + func.coalesce(StudentProfile.leetcode_score, 0.0)
+            ) / 2.0
+            academics_expr = (
+                cast(func.coalesce(StudentProfile.cgpa, 0.0), Float) * 10.0
+            )
+            innovation_expr = func.coalesce(StudentProfile.innovation_score, 0.0)
+            return (
+                wc * coding_expr + wa * academics_expr + wi * innovation_expr
+            ) / total_w
+
     if dimension == LeaderboardDimension.CODING:
         return (
-            (StudentProfile.github_score + StudentProfile.leetcode_score) / 2.0
-        ).desc()
+            func.coalesce(StudentProfile.github_score, 0.0)
+            + func.coalesce(StudentProfile.leetcode_score, 0.0)
+        ) / 2.0
     elif dimension == LeaderboardDimension.ACADEMICS:
-        return StudentProfile.cgpa.desc()
+        return StudentProfile.cgpa
     elif dimension == LeaderboardDimension.INNOVATION:
-        return StudentProfile.innovation_score.desc()
+        return StudentProfile.innovation_score
     else:
-        return StudentProfile.composite_score.desc()
+        return StudentProfile.composite_score
+
+
+def _get_ordering(
+    dimension: LeaderboardDimension,
+    sort_by: Optional[str] = None,
+    sort_order: str = "desc",
+    custom_weights: Optional[tuple[float, float, float]] = None,
+):
+    """Determine SQL ordering clause based on requested dimension, sort_by, or custom weights."""
+    expr = _get_sort_expression(
+        dimension, sort_by=sort_by, custom_weights=custom_weights
+    )
+    return expr.asc() if sort_order == "asc" else expr.desc()
 
 
 @router.get(
@@ -273,17 +349,56 @@ async def get_leaderboard(
     search: Optional[str] = Query(
         None, description="Search by name or registration number"
     ),
+    min_cgpa: Optional[float] = Query(
+        None, ge=0.0, le=10.0, description="Minimum CGPA cutoff (0.0 - 10.0)"
+    ),
+    sort_by: Optional[str] = Query(
+        None,
+        pattern="^(dimension|composite|cgpa|github|leetcode|innovation)$",
+        description="Sort field override",
+    ),
+    sort_order: str = Query(
+        "desc",
+        pattern="^(asc|desc)$",
+        description="Sort direction (asc or desc)",
+    ),
+    w_coding: Optional[float] = Query(
+        None, ge=0.0, le=100.0, description="Custom weight for Coding dimension"
+    ),
+    w_academics: Optional[float] = Query(
+        None, ge=0.0, le=100.0, description="Custom weight for Academics (CGPA) dimension"
+    ),
+    w_innovation: Optional[float] = Query(
+        None, ge=0.0, le=100.0, description="Custom weight for Innovation dimension"
+    ),
     page: int = Query(1, ge=1, description="Page number (1-indexed)"),
     size: int = Query(20, ge=1, le=100, description="Items per page"),
     db: AsyncSession = Depends(get_db),
 ):
     """
     Public leaderboard endpoint returning ranked verified students.
-    Supports 4 dimensions (Overall, Coding, Academics, Innovation) and multi-field cohort filters.
+    Supports 4 dimensions (Overall, Coding, Academics, Innovation), cohort & CGPA filters,
+    custom sorting, and custom normalized weighting across Coding, Academics, and Innovation.
     Utilizes Redis Sorted Sets for sub-millisecond O(log N + M) retrieval when unconstrained.
     """
+    wc = float(w_coding or 0.0)
+    wa = float(w_academics or 0.0)
+    wi = float(w_innovation or 0.0)
+    has_custom_weights = (wc + wa + wi) > 0.0
+    has_custom_sort = (sort_order != "desc") or (
+        sort_by is not None and sort_by != "dimension"
+    )
+
     # 1. Fast path: Redis ZSET for unfiltered public queries (sub-ms, zero relational disk I/O)
-    if not (program or branch or batch or search):
+    if not (
+        program
+        or branch
+        or batch
+        or search
+        or min_cgpa is not None
+        or has_custom_sort
+        or has_custom_weights
+    ):
         redis_total = await zget_total_ranked(dimension.value)
         if redis_total > 0:
             offset = (page - 1) * size
@@ -360,6 +475,8 @@ async def get_leaderboard(
         query = query.where(func.lower(StudentProfile.branch) == branch.lower().strip())
     if batch:
         query = query.where(StudentProfile.batch == batch)
+    if min_cgpa is not None:
+        query = query.where(StudentProfile.cgpa >= min_cgpa)
     if search:
         s = f"%{search.strip().lower()}%"
         query = query.where(
@@ -375,7 +492,13 @@ async def get_leaderboard(
     total = (await db.execute(count_stmt)).scalar() or 0
 
     # 2. Ordering & pagination
-    order_clause = _get_ordering(dimension)
+    custom_weights = (wc, wa, wi) if has_custom_weights else None
+    order_clause = _get_ordering(
+        dimension,
+        sort_by=sort_by,
+        sort_order=sort_order,
+        custom_weights=custom_weights,
+    )
     offset = (page - 1) * size
 
     paginated_query = (
@@ -396,7 +519,16 @@ async def get_leaderboard(
     students = result.scalars().all()
 
     items = [
-        _build_item(student, rank=offset + idx + 1, dimension=dimension)
+        _build_item(
+            student,
+            rank=offset + idx + 1,
+            dimension=dimension,
+            dimension_score_override=(
+                _compute_custom_weighted_score(student, wc, wa, wi)
+                if has_custom_weights
+                else None
+            ),
+        )
         for idx, student in enumerate(students)
     ]
 
@@ -424,11 +556,14 @@ async def get_podium(
     program: Optional[str] = Query(None, description="Filter by academic program"),
     branch: Optional[str] = Query(None, description="Filter by department branch"),
     batch: Optional[int] = Query(None, description="Filter by graduation year batch"),
+    min_cgpa: Optional[float] = Query(
+        None, ge=0.0, le=10.0, description="Minimum CGPA cutoff (0.0 - 10.0)"
+    ),
     db: AsyncSession = Depends(get_db),
 ):
     """Retrieve top 3 podium entries (Gold, Silver, Bronze) for the active filters."""
     # Fast path: Redis ZSET for unfiltered podium (sub-ms, zero relational disk I/O)
-    if not (program or branch or batch):
+    if not (program or branch or batch or min_cgpa is not None):
         top_3_entries = await zget_top_students(dimension.value, offset=0, limit=3)
         if top_3_entries:
             student_ids = [sid for sid, _ in top_3_entries]
@@ -478,6 +613,8 @@ async def get_podium(
         query = query.where(func.lower(StudentProfile.branch) == branch.lower().strip())
     if batch:
         query = query.where(StudentProfile.batch == batch)
+    if min_cgpa is not None:
+        query = query.where(StudentProfile.cgpa >= min_cgpa)
 
     order_clause = _get_ordering(dimension)
     podium_query = (

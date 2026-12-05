@@ -57,8 +57,13 @@ async def _create_test_student(
         await recalculate_student_score(profile.id, session)
         await session.refresh(profile)
 
-        if innovation_score > 0.0:
-            profile.innovation_score = innovation_score
+        if github_score > 0.0 or leetcode_score > 0.0 or innovation_score > 0.0:
+            if github_score > 0.0:
+                profile.github_score = github_score
+            if leetcode_score > 0.0:
+                profile.leetcode_score = leetcode_score
+            if innovation_score > 0.0:
+                profile.innovation_score = innovation_score
             await session.commit()
             await session.refresh(profile)
             from app.services.scoring import sync_student_to_leaderboard
@@ -464,3 +469,175 @@ async def test_leaderboard_out_of_bounds_pagination_served_from_redis(
         assert len(executed_statements) == 0, (
             f"Expected 0 DB queries for out-of-bounds page, got {len(executed_statements)}: {executed_statements}"
         )
+
+
+@pytest.mark.asyncio
+async def test_leaderboard_min_cgpa_and_podium_cutoff(client: AsyncClient):
+    """Verify min_cgpa cutoff filters both /leaderboard and /leaderboard/podium."""
+    branch = f"AIML_{uuid.uuid4().hex[:6].upper()}"
+    s_high = await _create_test_student(
+        "High CGPA",
+        f"2026{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        branch,
+        2026,
+        9.2,
+    )
+    s_mid = await _create_test_student(
+        "Mid CGPA",
+        f"2026{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        branch,
+        2026,
+        8.3,
+    )
+    s_low = await _create_test_student(
+        "Low CGPA",
+        f"2026{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        branch,
+        2026,
+        7.4,
+    )
+
+    resp = await client.get(f"/api/v1/leaderboard?branch={branch}&min_cgpa=8.0")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total"] == 2
+    ids = {item["id"] for item in data["items"]}
+    assert str(s_high.id) in ids
+    assert str(s_mid.id) in ids
+    assert str(s_low.id) not in ids
+
+    podium_resp = await client.get(
+        f"/api/v1/leaderboard/podium?branch={branch}&min_cgpa=8.5"
+    )
+    assert podium_resp.status_code == 200
+    podium = podium_resp.json()
+    assert podium["rank_1"]["id"] == str(s_high.id)
+    assert podium["rank_2"] is None
+    assert podium["rank_3"] is None
+
+
+@pytest.mark.asyncio
+async def test_leaderboard_sort_by_and_sort_order(client: AsyncClient):
+    """Verify sort_by and sort_order override ordering across fields."""
+    branch = f"CYBER_{uuid.uuid4().hex[:6].upper()}"
+    s_a = await _create_test_student(
+        "Cyber Alpha",
+        f"2026{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        branch,
+        2026,
+        9.5,
+        github_score=30.0,
+        leetcode_score=90.0,
+        innovation_score=40.0,
+    )
+    s_b = await _create_test_student(
+        "Cyber Beta",
+        f"2026{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        branch,
+        2026,
+        7.5,
+        github_score=95.0,
+        leetcode_score=45.0,
+        innovation_score=85.0,
+    )
+
+    # Sort by github desc -> s_b first
+    resp_gh_desc = await client.get(
+        f"/api/v1/leaderboard?branch={branch}&sort_by=github&sort_order=desc"
+    )
+    assert resp_gh_desc.status_code == 200
+    items_gh_desc = resp_gh_desc.json()["items"]
+    assert [it["id"] for it in items_gh_desc] == [str(s_b.id), str(s_a.id)]
+
+    # Sort by github asc -> s_a first
+    resp_gh_asc = await client.get(
+        f"/api/v1/leaderboard?branch={branch}&sort_by=github&sort_order=asc"
+    )
+    assert resp_gh_asc.status_code == 200
+    items_gh_asc = resp_gh_asc.json()["items"]
+    assert [it["id"] for it in items_gh_asc] == [str(s_a.id), str(s_b.id)]
+
+    # Sort by leetcode desc -> s_a first
+    resp_lc = await client.get(
+        f"/api/v1/leaderboard?branch={branch}&sort_by=leetcode&sort_order=desc"
+    )
+    assert resp_lc.status_code == 200
+    assert [it["id"] for it in resp_lc.json()["items"]] == [str(s_a.id), str(s_b.id)]
+
+    # Sort by cgpa asc -> s_b first
+    resp_cgpa = await client.get(
+        f"/api/v1/leaderboard?branch={branch}&sort_by=cgpa&sort_order=asc"
+    )
+    assert resp_cgpa.status_code == 200
+    assert [it["id"] for it in resp_cgpa.json()["items"]] == [str(s_b.id), str(s_a.id)]
+
+    # Sort by innovation desc -> s_b first
+    resp_innov = await client.get(
+        f"/api/v1/leaderboard?branch={branch}&sort_by=innovation&sort_order=desc"
+    )
+    assert resp_innov.status_code == 200
+    assert [it["id"] for it in resp_innov.json()["items"]] == [str(s_b.id), str(s_a.id)]
+
+    # Invalid sort_order / sort_by rejected with 422
+    bad_order = await client.get(f"/api/v1/leaderboard?branch={branch}&sort_order=sideways")
+    assert bad_order.status_code == 422
+    bad_sort = await client.get(f"/api/v1/leaderboard?branch={branch}&sort_by=unknown")
+    assert bad_sort.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_leaderboard_custom_weights(client: AsyncClient):
+    """Verify normalized custom weights compute dimension_score and order results."""
+    branch = f"WEIGHT_{uuid.uuid4().hex[:6].upper()}"
+    # Coding: (90+90)/2 = 90, Academics: 6.0*10 = 60, Innovation: 20
+    s_coder = await _create_test_student(
+        "Coder Heavy",
+        f"2026{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        branch,
+        2026,
+        6.0,
+        github_score=90.0,
+        leetcode_score=90.0,
+        innovation_score=20.0,
+    )
+    # Coding: (20+20)/2 = 20, Academics: 9.5*10 = 95, Innovation: 10
+    s_scholar = await _create_test_student(
+        "Scholar Heavy",
+        f"2026{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        branch,
+        2026,
+        9.5,
+        github_score=20.0,
+        leetcode_score=20.0,
+        innovation_score=10.0,
+    )
+
+    # 80% coding, 20% academics -> Coder = 84.0, Scholar = 35.0
+    resp_coding_pref = await client.get(
+        f"/api/v1/leaderboard?branch={branch}&w_coding=80&w_academics=20&w_innovation=0"
+    )
+    assert resp_coding_pref.status_code == 200
+    items = resp_coding_pref.json()["items"]
+    assert len(items) == 2
+    assert items[0]["id"] == str(s_coder.id)
+    assert items[0]["dimension_score"] == 84.0
+    assert items[1]["id"] == str(s_scholar.id)
+    assert items[1]["dimension_score"] == 35.0
+
+    # Unnormalized weights (10 coding, 40 academics => total 50) -> Scholar = 80.0, Coder = 66.0
+    resp_acad_pref = await client.get(
+        f"/api/v1/leaderboard?branch={branch}&w_coding=10&w_academics=40"
+    )
+    assert resp_acad_pref.status_code == 200
+    items_acad = resp_acad_pref.json()["items"]
+    assert items_acad[0]["id"] == str(s_scholar.id)
+    assert items_acad[0]["dimension_score"] == 80.0
+    assert items_acad[1]["id"] == str(s_coder.id)
+    assert items_acad[1]["dimension_score"] == 66.0
