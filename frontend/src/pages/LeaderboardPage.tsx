@@ -1,107 +1,147 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import {
-  Trophy,
-  Code2,
-  GraduationCap,
-  Sparkles,
   Search,
-  RefreshCw,
-  Users,
-  Zap,
+  RotateCcw,
+  SlidersHorizontal,
+  Download,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useLeaderboardSocket } from '../hooks/useLeaderboardSocket';
 import { Input } from '../components/ui/Input';
+import { Button } from '../components/ui/Button';
 import { PodiumSection } from '../components/leaderboard/PodiumSection';
 import { LeaderboardTable } from '../components/leaderboard/LeaderboardTable';
 import { MyRankBar } from '../components/leaderboard/MyRankBar';
 import { LiveActivityBanner } from '../components/leaderboard/LiveActivityBanner';
 import { StudentShowcaseModal } from '../components/leaderboard/StudentShowcaseModal';
+import { PROGRAM_OPTIONS, BRANCH_OPTIONS, BATCH_OPTIONS } from '../constants/academics';
 import type {
   LeaderboardDimension,
   LeaderboardEvent,
   LeaderboardResponse,
+  LeaderboardSortBy,
   LeaderboardStudentItem,
   MyRankResponse,
   PodiumResponse,
+  SortOrder,
 } from '../types';
-
-const PROGRAM_OPTIONS = ['All Programs', 'BTech', 'MTech', 'BCA', 'MCA', 'BSc', 'MSc'];
-
-const BRANCH_OPTIONS = [
-  'All Branches',
-  'Computer Science & Engineering (CSE)',
-  'Information Technology (IT)',
-  'Artificial Intelligence & Data Science (AI/DS)',
-  'Electronics & Communication (ECE)',
-  'Electrical & Electronics (EEE)',
-  'Mechanical Engineering (MECH)',
-  'Civil Engineering (CIVIL)',
-];
-
-const BATCH_OPTIONS = [
-  'All Batches',
-  '2024',
-  '2025',
-  '2026',
-  '2027',
-  '2028',
-  '2029',
-  '2030',
-];
 
 const DIMENSIONS: Array<{
   id: LeaderboardDimension;
   label: string;
   shortLabel: string;
-  icon: React.ElementType;
-  description: string;
+  subtitle: string;
 }> = [
   {
     id: 'overall',
-    label: 'Overall Composite',
+    label: 'Overall composite',
     shortLabel: 'Overall',
-    icon: Trophy,
-    description:
-      'Weighted 9-dimension composite score evaluating academic & technical excellence.',
+    subtitle: '9-parameter score',
   },
   {
     id: 'coding',
-    label: 'Coding & Problem Solving',
+    label: 'Coding & problem solving',
     shortLabel: 'Coding',
-    icon: Code2,
-    description:
-      'Ranked by GitHub engineering output (stars, PRs) and LeetCode algorithmic solves.',
+    subtitle: 'GitHub & LeetCode',
   },
   {
     id: 'academics',
     label: 'Academics (CGPA)',
     shortLabel: 'Academics',
-    icon: GraduationCap,
-    description: 'Academic grade point average normalized across college departments.',
+    subtitle: 'Normalized CGPA',
   },
   {
     id: 'innovation',
-    label: 'Innovation & Building',
+    label: 'Innovation & building',
     shortLabel: 'Innovation',
-    icon: Sparkles,
-    description: 'Competitive hackathon placements and deployed technical projects.',
+    subtitle: 'Projects & hackathons',
   },
 ];
 
+const SPECIALIZATION_CHIPS: Array<{ label: string; value: string }> = [
+  { label: 'All Branches', value: 'All Branches' },
+  { label: 'AIML', value: 'AI & Machine Learning (AIML)' },
+  { label: 'Cybersecurity', value: 'Cybersecurity' },
+  { label: 'CSE', value: 'Computer Science & Engineering (CSE)' },
+  { label: 'AI/DS', value: 'Artificial Intelligence & Data Science (AI/DS)' },
+  { label: 'IT', value: 'Information Technology (IT)' },
+  { label: 'ECE', value: 'Electronics & Communication (ECE)' },
+];
+
+const TOP_LIMIT_OPTIONS: Array<{ label: string; value: number }> = [
+  { label: 'Top 10', value: 10 },
+  { label: 'Top 20', value: 20 },
+  { label: 'Top 50', value: 50 },
+  { label: 'All 100', value: 100 },
+];
+
+const MIN_CGPA_OPTIONS: Array<{ label: string; value: string }> = [
+  { label: 'Any CGPA', value: '' },
+  { label: '7.0+ CGPA', value: '7.0' },
+  { label: '7.5+ CGPA', value: '7.5' },
+  { label: '8.0+ CGPA', value: '8.0' },
+  { label: '8.5+ CGPA', value: '8.5' },
+  { label: '9.0+ CGPA', value: '9.0' },
+];
+
+const SORT_BY_OPTIONS: Array<{ label: string; value: LeaderboardSortBy }> = [
+  { label: 'Dimension Score', value: 'dimension' },
+  { label: 'Composite Score', value: 'composite' },
+  { label: 'CGPA', value: 'cgpa' },
+  { label: 'GitHub', value: 'github' },
+  { label: 'LeetCode', value: 'leetcode' },
+  { label: 'Innovation', value: 'innovation' },
+];
+
+const CRITERIA_PRESETS: Array<{
+  label: string;
+  coding: number;
+  academics: number;
+  innovation: number;
+}> = [
+  { label: 'Balanced', coding: 40, academics: 35, innovation: 25 },
+  { label: 'Coding-first', coding: 65, academics: 15, innovation: 20 },
+  { label: 'Academic honors', coding: 20, academics: 65, innovation: 15 },
+];
+
 export const LeaderboardPage: React.FC = () => {
-  const { studentProfile } = useAuth();
+  const { user, studentProfile } = useAuth();
+  const isAdmin = user?.role === 'admin';
 
   const [dimension, setDimension] = useState<LeaderboardDimension>('overall');
   const [cohortMode, setCohortMode] = useState<'all' | 'my'>('all');
 
-  // Filters
+  // Filters & Shortlist Controls
   const [program, setProgram] = useState('All Programs');
   const [branch, setBranch] = useState('All Branches');
   const [batch, setBatch] = useState('All Batches');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [limit, setLimit] = useState<number>(20);
+  const [minCgpa, setMinCgpa] = useState<string>('');
+  const [sortBy, setSortBy] = useState<LeaderboardSortBy>('dimension');
+  const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
+
+  // Inline Custom Criteria Weights
+  const [isCriteriaOpen, setIsCriteriaOpen] = useState(false);
+  const [useCustomWeights, setUseCustomWeights] = useState(false);
+  const [weightCoding, setWeightCoding] = useState<number>(40);
+  const [weightAcademics, setWeightAcademics] = useState<number>(35);
+  const [weightInnovation, setWeightInnovation] = useState<number>(25);
+  const [debouncedWeights, setDebouncedWeights] = useState<{
+    enabled: boolean;
+    coding: number;
+    academics: number;
+    innovation: number;
+  }>({
+    enabled: false,
+    coding: 40,
+    academics: 35,
+    innovation: 25,
+  });
 
   // Pagination & Data
   const [page, setPage] = useState(1);
@@ -111,6 +151,8 @@ export const LeaderboardPage: React.FC = () => {
   const [podiumData, setPodiumData] = useState<PodiumResponse | null>(null);
   const [myRankData, setMyRankData] = useState<MyRankResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   // Showcase Modal State
   const [selectedStudent, setSelectedStudent] = useState<LeaderboardStudentItem | null>(
@@ -135,7 +177,20 @@ export const LeaderboardPage: React.FC = () => {
     return () => clearTimeout(handler);
   }, [search]);
 
-  // Handle Cohort quick-switch
+  // Debounce custom criteria weights so slider adjustments feel smooth
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedWeights({
+        enabled: useCustomWeights,
+        coding: weightCoding,
+        academics: weightAcademics,
+        innovation: weightInnovation,
+      });
+      setPage(1);
+    }, 180);
+    return () => clearTimeout(handler);
+  }, [useCustomWeights, weightCoding, weightAcademics, weightInnovation]);
+
   const handleCohortToggle = (mode: 'all' | 'my') => {
     setCohortMode(mode);
     setPage(1);
@@ -150,21 +205,69 @@ export const LeaderboardPage: React.FC = () => {
     }
   };
 
+  const handleResetFilters = () => {
+    setProgram('All Programs');
+    setBranch('All Branches');
+    setBatch('All Batches');
+    setSearch('');
+    setDebouncedSearch('');
+    setLimit(20);
+    setMinCgpa('');
+    setSortBy('dimension');
+    setSortOrder('desc');
+    setUseCustomWeights(false);
+    setWeightCoding(40);
+    setWeightAcademics(35);
+    setWeightInnovation(25);
+    setCohortMode('all');
+    setExportError(null);
+    setPage(1);
+  };
+
+  const hasActiveFilters =
+    program !== 'All Programs' ||
+    branch !== 'All Branches' ||
+    batch !== 'All Batches' ||
+    search.trim() !== '' ||
+    limit !== 20 ||
+    minCgpa !== '' ||
+    sortBy !== 'dimension' ||
+    sortOrder !== 'desc' ||
+    useCustomWeights;
+
   // Fetch Leaderboard and Podium
   const fetchLeaderboard = useCallback(async () => {
     try {
       setIsLoading(true);
 
+      const parsedMinCgpa = minCgpa ? parseFloat(minCgpa) : undefined;
       const params: Record<string, string | number> = {
         dimension,
         page,
-        size: 20,
+        size: limit,
+        sort_order: sortOrder,
       };
 
       if (program !== 'All Programs') params.program = program;
       if (branch !== 'All Branches') params.branch = branch;
       if (batch !== 'All Batches') params.batch = parseInt(batch, 10);
       if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
+      if (parsedMinCgpa !== undefined && !Number.isNaN(parsedMinCgpa)) {
+        params.min_cgpa = parsedMinCgpa;
+      }
+      if (sortBy !== 'dimension') {
+        params.sort_by = sortBy;
+      }
+
+      const totalCustomWeight =
+        debouncedWeights.coding +
+        debouncedWeights.academics +
+        debouncedWeights.innovation;
+      if (debouncedWeights.enabled && totalCustomWeight > 0) {
+        params.w_coding = debouncedWeights.coding;
+        params.w_academics = debouncedWeights.academics;
+        params.w_innovation = debouncedWeights.innovation;
+      }
 
       const [boardRes, podiumRes] = await Promise.all([
         apiClient.get<LeaderboardResponse>('/leaderboard', { params }),
@@ -174,6 +277,10 @@ export const LeaderboardPage: React.FC = () => {
             program: program !== 'All Programs' ? program : undefined,
             branch: branch !== 'All Branches' ? branch : undefined,
             batch: batch !== 'All Batches' ? parseInt(batch, 10) : undefined,
+            min_cgpa:
+              parsedMinCgpa !== undefined && !Number.isNaN(parsedMinCgpa)
+                ? parsedMinCgpa
+                : undefined,
           },
         }),
       ]);
@@ -185,7 +292,19 @@ export const LeaderboardPage: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [dimension, program, branch, batch, debouncedSearch, page]);
+  }, [
+    dimension,
+    program,
+    branch,
+    batch,
+    debouncedSearch,
+    limit,
+    minCgpa,
+    sortBy,
+    sortOrder,
+    debouncedWeights,
+    page,
+  ]);
 
   // Fetch current user rank if logged in as student
   const fetchMyRank = useCallback(async () => {
@@ -196,7 +315,6 @@ export const LeaderboardPage: React.FC = () => {
       });
       setMyRankData(res.data);
     } catch {
-      // Graceful fallback if rank not found
       setMyRankData(null);
     }
   }, [studentProfile, dimension]);
@@ -255,18 +373,69 @@ export const LeaderboardPage: React.FC = () => {
     fetchMyRank();
   }, [fetchMyRank]);
 
+  // Direct Admin CSV Export for active Top-N shortlist
+  const handleExportShortlistCsv = async () => {
+    try {
+      setIsExporting(true);
+      setExportError(null);
+
+      const exportSortMap: Record<LeaderboardDimension, string> = {
+        overall: 'composite',
+        coding: 'coding',
+        academics: 'academics',
+        innovation: 'innovation',
+      };
+      const resolvedSortBy = sortBy === 'dimension' ? exportSortMap[dimension] : sortBy;
+
+      const params: Record<string, string | number | boolean> = {
+        verified_only: true,
+        sort_by: resolvedSortBy,
+        limit,
+      };
+
+      if (program !== 'All Programs') params.program = program;
+      if (branch !== 'All Branches') params.branch = branch;
+      if (batch !== 'All Batches') params.batch = parseInt(batch, 10);
+      if (minCgpa) params.min_cgpa = parseFloat(minCgpa);
+
+      const response = await apiClient.get('/export/students/csv', {
+        params,
+        responseType: 'blob',
+      });
+
+      const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8;' });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+
+      const contentDisposition = response.headers['content-disposition'];
+      let filename = `studentrank_top_${limit}_shortlist.csv`;
+      if (contentDisposition) {
+        const match = contentDisposition.match(/filename="?([^"]+)"?/);
+        if (match && match[1]) filename = match[1];
+      }
+
+      link.setAttribute('download', filename);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Failed to export shortlist CSV:', err);
+      setExportError('Failed to export CSV shortlist. Please retry.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   // Jump to my row in the table
   const handleJumpToRow = () => {
     if (!studentProfile) return;
     const element = document.getElementById(`student-row-${studentProfile.id}`);
     if (element) {
       element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      element.classList.add('ring-2', 'ring-primary');
-      setTimeout(() => {
-        element.classList.remove('ring-2', 'ring-primary');
-      }, 2000);
+      element.focus();
     } else {
-      // If student is on a different page or cohort filter, switch to my cohort
       handleCohortToggle('my');
     }
   };
@@ -276,230 +445,239 @@ export const LeaderboardPage: React.FC = () => {
     setIsShowcaseOpen(true);
   };
 
+  const handleCloseShowcase = useCallback(() => {
+    setIsShowcaseOpen(false);
+    setSelectedStudent(null);
+  }, []);
+
   const activeDimObj = DIMENSIONS.find((d) => d.id === dimension) || DIMENSIONS[0];
 
+  const weightSum = weightCoding + weightAcademics + weightInnovation;
+  const normalizedWeights = useMemo(() => {
+    if (weightSum <= 0) {
+      return { coding: 0, academics: 0, innovation: 0 };
+    }
+    return {
+      coding: Math.round((weightCoding / weightSum) * 100),
+      academics: Math.round((weightAcademics / weightSum) * 100),
+      innovation: Math.round((weightInnovation / weightSum) * 100),
+    };
+  }, [weightCoding, weightAcademics, weightInnovation, weightSum]);
+
+  const liveDotClass =
+    isLiveEnabled && connectionStatus === 'connected'
+      ? 'bg-sticker-green'
+      : isLiveEnabled && connectionStatus === 'connecting'
+        ? 'bg-sticker-orange'
+        : 'bg-ink-faint';
+
+  const liveStatusLabel =
+    isLiveEnabled && connectionStatus === 'connected'
+      ? 'Live sync on'
+      : isLiveEnabled && connectionStatus === 'connecting'
+        ? 'Connecting'
+        : !isLiveEnabled
+          ? 'Live sync paused'
+          : 'Live sync offline';
+
   return (
-    <div className="min-h-[calc(100vh-3.5rem)] bg-canvas-soft pb-24 pt-8 px-4 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-6xl">
-        {/* Page Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-hairline">
+    <div className="min-h-[calc(100vh-3.5rem)] bg-canvas-soft pb-24 pt-8">
+      <div className="wrap space-y-6">
+        {/* Notion Page Header */}
+        <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-hairline">
           <div>
-            <div className="flex items-center space-x-2">
-              <span className="p-2 rounded-xl bg-primary/10 text-primary border border-primary/20">
-                <Trophy className="h-6 w-6" />
-              </span>
-              <div>
-                <h1 className="text-2xl sm:text-3xl font-bold tracking-heading-1 text-ink">
-                  Student Hall of Fame
-                </h1>
-                <p className="text-xs text-ink-muted mt-0.5">
-                  Real-time multi-dimensional leaderboard evaluating verified
-                  achievements.
-                </p>
-              </div>
-            </div>
+            <h1 className="text-[26px] sm:text-[32px] font-bold tracking-heading-1 text-ink leading-tight">
+              Verified student leaderboard
+            </h1>
+            <p className="text-sm text-ink-muted mt-1">
+              Filter verified cohorts, adjust criteria weights, and pull placement
+              shortlists.
+            </p>
           </div>
 
-          {/* Status Controls */}
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-            {/* Live Sync Status Indicator */}
-            {isLiveEnabled && connectionStatus === 'connected' ? (
-              <div
-                title="Connected to real-time event stream"
-                className="inline-flex items-center gap-2 h-8 px-3 rounded-full bg-surface border border-hairline shadow-level-1 text-xs"
-              >
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                </span>
-                <span className="font-medium text-ink">Live Sync</span>
-              </div>
-            ) : isLiveEnabled && connectionStatus === 'connecting' ? (
-              <div
-                title="Reconnecting to real-time event stream..."
-                className="inline-flex items-center gap-2 h-8 px-3 rounded-full bg-surface border border-hairline shadow-level-1 text-xs"
-              >
-                <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse"></span>
-                <span className="font-medium text-ink">Connecting...</span>
-              </div>
-            ) : (
-              <div
-                title={
-                  !isLiveEnabled
-                    ? 'Live updates paused'
-                    : 'Real-time live sync disconnected'
-                }
-                className="inline-flex items-center gap-2 h-8 px-3 rounded-full bg-surface border border-hairline shadow-level-1 text-xs"
-              >
-                <span className="h-2 w-2 rounded-full bg-ink-faint"></span>
-                <span className="font-medium text-ink-muted">
-                  {!isLiveEnabled ? 'Stream Paused' : 'Offline'}
-                </span>
-              </div>
+            {leaderboardData && (
+              <span className="inline-flex items-center h-8 px-3 rounded-md border border-hairline bg-surface text-[13px] text-ink-secondary tabular-nums">
+                <strong className="font-semibold text-ink mr-1">
+                  {leaderboardData.total}
+                </strong>
+                verified
+              </span>
             )}
 
-            {/* Live Toggle */}
             <button
               type="button"
-              onClick={() => setIsLiveEnabled(!isLiveEnabled)}
+              onClick={() => setIsLiveEnabled((prev) => !prev)}
+              aria-pressed={isLiveEnabled}
               title={
-                isLiveEnabled
-                  ? 'Click to pause live updates'
-                  : 'Click to resume live updates'
+                isLiveEnabled ? 'Pause live leaderboard updates' : 'Resume live updates'
               }
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-surface border border-hairline shadow-level-1 text-xs font-medium transition-all hover:bg-canvas-soft hover:border-ink-faint/30 cursor-pointer"
+              className="inline-flex items-center gap-2 h-8 px-3 rounded-md border border-hairline bg-surface text-[13px] font-medium text-ink transition-colors duration-150 hover:bg-canvas-soft cursor-pointer"
             >
-              <Zap
-                className={`h-3.5 w-3.5 transition-colors ${
-                  isLiveEnabled ? 'fill-emerald-500 text-emerald-600' : 'text-ink-faint'
-                }`}
-              />
               <span
-                className={isLiveEnabled ? 'font-semibold text-ink' : 'text-ink-muted'}
-              >
-                {isLiveEnabled ? 'Live On' : 'Paused'}
-              </span>
+                className={`h-2 w-2 rounded-full ${liveDotClass}`}
+                aria-hidden="true"
+              />
+              <span>{liveStatusLabel}</span>
             </button>
-
-            {/* College Total Verified Count */}
-            {leaderboardData && (
-              <div className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-surface border border-hairline shadow-level-1 text-xs">
-                <Users className="h-3.5 w-3.5 text-primary" />
-                <span className="font-semibold text-ink">{leaderboardData.total}</span>
-                <span className="text-ink-muted">Verified</span>
-              </div>
-            )}
           </div>
-        </div>
+        </header>
 
         {/* Dimension Tabs */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-6">
+        <div
+          role="tablist"
+          aria-label="Evaluation dimensions"
+          className="grid grid-cols-2 lg:grid-cols-4 gap-2"
+        >
           {DIMENSIONS.map((dim) => {
-            const Icon = dim.icon;
             const isSelected = dimension === dim.id;
             return (
               <button
                 key={dim.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
                 onClick={() => {
                   setDimension(dim.id);
                   setPage(1);
                 }}
-                className={`flex items-center space-x-2.5 p-3 rounded-xl border text-left transition-all ${
+                className={`rounded-lg border px-4 py-3 text-left transition-colors duration-150 cursor-pointer ${
                   isSelected
-                    ? 'border-primary bg-surface shadow-level-1 text-primary'
-                    : 'border-hairline bg-surface/50 text-ink-muted hover:bg-surface hover:text-ink'
+                    ? 'border-primary bg-surface text-ink'
+                    : 'border-hairline bg-surface/70 text-ink-secondary hover:bg-surface hover:text-ink'
                 }`}
               >
-                <Icon
-                  className={`h-4 w-4 shrink-0 ${
-                    isSelected ? 'text-primary' : 'text-ink-muted'
-                  }`}
-                />
-                <div className="min-w-0">
-                  <span className="font-bold text-xs block truncate">
-                    {dim.shortLabel}
-                  </span>
-                  <span className="text-[10px] text-ink-muted truncate block">
-                    {dim.id === 'overall'
-                      ? 'Composite'
-                      : dim.id === 'coding'
-                        ? 'GH + LeetCode'
-                        : dim.id === 'academics'
-                          ? 'CGPA'
-                          : 'Hacks & Projects'}
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`text-sm font-semibold ${
+                      isSelected ? 'text-primary' : 'text-ink'
+                    }`}
+                  >
+                    {dim.label}
                   </span>
                 </div>
+                <span className="text-xs text-ink-muted block mt-0.5">
+                  {dim.subtitle}
+                </span>
               </button>
             );
           })}
         </div>
 
-        {/* Cohort Quick-Switch & Filter Section */}
-        <div className="mt-6 rounded-xl border border-hairline bg-surface p-4 sm:p-5 shadow-level-1 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            {/* Quick Cohort Pills */}
-            <div className="flex items-center space-x-2">
-              <span className="text-xs uppercase font-bold tracking-eyebrow text-ink-muted mr-1">
-                View:
+        {/* Specialization Chips + Shortlist Filter Workspace */}
+        <section
+          aria-label="Shortlist filters and criteria"
+          className="rounded-lg border border-hairline bg-surface p-4 sm:p-5 space-y-4"
+        >
+          {/* Top bar: Specialization chips + Cohort switch + Reset */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[13px] font-medium text-ink-muted mr-1">
+                Specialization:
               </span>
-              <button
-                onClick={() => handleCohortToggle('all')}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
-                  cohortMode === 'all'
-                    ? 'border-primary bg-primary text-white shadow-xs'
-                    : 'border-hairline bg-canvas-soft text-ink-muted hover:text-ink'
-                }`}
-              >
-                All College Directory
-              </button>
-              {studentProfile && (
-                <button
-                  onClick={() => handleCohortToggle('my')}
-                  className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
-                    cohortMode === 'my'
-                      ? 'border-primary bg-primary text-white shadow-xs'
-                      : 'border-hairline bg-canvas-soft text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  My Cohort ({studentProfile.program} {studentProfile.branch}{' '}
-                  {studentProfile.batch})
-                </button>
-              )}
+              {SPECIALIZATION_CHIPS.map((chip) => {
+                const isActive = branch === chip.value;
+                return (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => {
+                      setBranch(chip.value);
+                      setCohortMode('all');
+                      setPage(1);
+                    }}
+                    className={`px-3 py-1 rounded-full text-[13px] font-medium border transition-colors duration-150 cursor-pointer ${
+                      isActive
+                        ? 'border-primary bg-primary text-on-primary'
+                        : 'border-hairline bg-canvas-soft text-ink-secondary hover:text-ink hover:bg-[#eceae8]'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Clear Filters Reset */}
-            {(program !== 'All Programs' ||
-              branch !== 'All Branches' ||
-              batch !== 'All Batches' ||
-              search.trim() !== '') && (
-              <button
-                onClick={() => {
-                  setProgram('All Programs');
-                  setBranch('All Branches');
-                  setBatch('All Batches');
-                  setSearch('');
-                  setCohortMode('all');
-                  setPage(1);
-                }}
-                className="text-xs text-primary hover:underline font-medium inline-flex items-center gap-1 self-start sm:self-auto"
-              >
-                <RefreshCw className="h-3 w-3" /> Reset Filters
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {studentProfile && (
+                <div className="inline-flex rounded-md border border-hairline bg-canvas-soft p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => handleCohortToggle('all')}
+                    className={`px-2.5 py-1 rounded-xs text-xs font-medium transition-colors duration-150 cursor-pointer ${
+                      cohortMode === 'all'
+                        ? 'bg-surface text-ink shadow-2xs'
+                        : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    All students
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCohortToggle('my')}
+                    className={`px-2.5 py-1 rounded-xs text-xs font-medium transition-colors duration-150 cursor-pointer ${
+                      cohortMode === 'my'
+                        ? 'bg-surface text-primary shadow-2xs'
+                        : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    My cohort
+                  </button>
+                </div>
+              )}
+
+              {hasActiveFilters && (
+                <Button variant="ghost" size="sm" onClick={handleResetFilters}>
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Reset filters</span>
+                </Button>
+              )}
+            </div>
           </div>
 
-          {/* Filter Dropdowns & Search */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-3 border-t border-hairline">
-            {/* Search Input */}
+          {/* Row 1: Search & Academic Cohort Dropdowns */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-hairline">
             <div>
-              <label className="block text-[11px] font-semibold text-ink-muted uppercase tracking-eyebrow mb-1">
-                Search Student
+              <label
+                htmlFor="leaderboard-search"
+                className="block text-[13px] font-medium text-ink-secondary mb-1.5"
+              >
+                Search student
               </label>
               <div className="relative">
-                <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-ink-muted" />
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-ink-muted"
+                  aria-hidden="true"
+                />
                 <Input
+                  id="leaderboard-search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Name or Reg No..."
-                  className="pl-8 text-xs py-1.5 h-8"
+                  placeholder="Name, reg. no., or GitHub"
+                  className="pl-8 h-9 text-[13px]"
                 />
               </div>
             </div>
 
-            {/* Program Filter */}
             <div>
-              <label className="block text-[11px] font-semibold text-ink-muted uppercase tracking-eyebrow mb-1">
+              <label
+                htmlFor="leaderboard-program"
+                className="block text-[13px] font-medium text-ink-secondary mb-1.5"
+              >
                 Program
               </label>
               <select
+                id="leaderboard-program"
                 value={program}
                 onChange={(e) => {
                   setProgram(e.target.value);
                   setCohortMode('all');
                   setPage(1);
                 }}
-                className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary h-8"
+                className="w-full h-9 rounded-xs border border-hairline bg-surface px-2.5 text-[13px] text-ink hover:border-[#cfccc7] focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
               >
+                <option value="All Programs">All Programs</option>
                 {PROGRAM_OPTIONS.map((opt) => (
                   <option key={opt} value={opt}>
                     {opt}
@@ -508,20 +686,24 @@ export const LeaderboardPage: React.FC = () => {
               </select>
             </div>
 
-            {/* Branch Filter */}
             <div>
-              <label className="block text-[11px] font-semibold text-ink-muted uppercase tracking-eyebrow mb-1">
+              <label
+                htmlFor="leaderboard-branch"
+                className="block text-[13px] font-medium text-ink-secondary mb-1.5"
+              >
                 Branch
               </label>
               <select
+                id="leaderboard-branch"
                 value={branch}
                 onChange={(e) => {
                   setBranch(e.target.value);
                   setCohortMode('all');
                   setPage(1);
                 }}
-                className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary h-8 truncate"
+                className="w-full h-9 rounded-xs border border-hairline bg-surface px-2.5 text-[13px] text-ink hover:border-[#cfccc7] focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 truncate"
               >
+                <option value="All Branches">All Branches</option>
                 {BRANCH_OPTIONS.map((opt) => (
                   <option key={opt} value={opt}>
                     {opt}
@@ -530,55 +712,353 @@ export const LeaderboardPage: React.FC = () => {
               </select>
             </div>
 
-            {/* Batch Filter */}
             <div>
-              <label className="block text-[11px] font-semibold text-ink-muted uppercase tracking-eyebrow mb-1">
-                Passing Batch
+              <label
+                htmlFor="leaderboard-batch"
+                className="block text-[13px] font-medium text-ink-secondary mb-1.5"
+              >
+                Passing batch
               </label>
               <select
+                id="leaderboard-batch"
                 value={batch}
                 onChange={(e) => {
                   setBatch(e.target.value);
                   setCohortMode('all');
                   setPage(1);
                 }}
-                className="w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary h-8"
+                className="w-full h-9 rounded-xs border border-hairline bg-surface px-2.5 text-[13px] text-ink hover:border-[#cfccc7] focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
               >
+                <option value="All Batches">All Batches</option>
                 {BATCH_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
+                  <option key={opt} value={opt.toString()}>
                     {opt}
                   </option>
                 ))}
               </select>
             </div>
           </div>
-        </div>
 
-        {/* Real-Time Live Activity Notification Banner */}
-        <div className="mt-4">
-          <LiveActivityBanner
-            event={activeBannerEvent}
-            onDismiss={() => setActiveBannerEvent(null)}
-          />
-        </div>
+          {/* Row 2: Shortlist Controls (Top N, Min CGPA, Sort By, Sort Order) + Actions */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 pt-3 border-t border-hairline items-end">
+            <div>
+              <label
+                htmlFor="leaderboard-limit"
+                className="block text-[13px] font-medium text-ink-secondary mb-1.5"
+              >
+                Shortlist limit
+              </label>
+              <select
+                id="leaderboard-limit"
+                value={limit}
+                onChange={(e) => {
+                  setLimit(parseInt(e.target.value, 10));
+                  setPage(1);
+                }}
+                className="w-full h-9 rounded-xs border border-hairline bg-surface px-2.5 text-[13px] text-ink tabular-nums hover:border-[#cfccc7] focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              >
+                {TOP_LIMIT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-        {/* Grand Podium Section (Top 3) */}
-        <div className="mt-6">
-          <PodiumSection
-            podium={podiumData}
-            dimensionName={activeDimObj.shortLabel}
-            onSelectStudent={handleOpenShowcase}
-          />
-        </div>
+            <div>
+              <label
+                htmlFor="leaderboard-min-cgpa"
+                className="block text-[13px] font-medium text-ink-secondary mb-1.5"
+              >
+                Min CGPA cutoff
+              </label>
+              <select
+                id="leaderboard-min-cgpa"
+                value={minCgpa}
+                onChange={(e) => {
+                  setMinCgpa(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full h-9 rounded-xs border border-hairline bg-surface px-2.5 text-[13px] text-ink tabular-nums hover:border-[#cfccc7] focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              >
+                {MIN_CGPA_OPTIONS.map((opt) => (
+                  <option key={opt.label} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-        {/* Leaderboard Table (Ranks 1 to N) */}
-        <div className="mt-6">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm uppercase font-bold tracking-eyebrow text-ink-muted">
-              Rankings Directory ({leaderboardData?.total || 0})
+            <div>
+              <label
+                htmlFor="leaderboard-sort-by"
+                className="block text-[13px] font-medium text-ink-secondary mb-1.5"
+              >
+                Sort by
+              </label>
+              <select
+                id="leaderboard-sort-by"
+                value={sortBy}
+                onChange={(e) => {
+                  setSortBy(e.target.value as LeaderboardSortBy);
+                  setPage(1);
+                }}
+                className="w-full h-9 rounded-xs border border-hairline bg-surface px-2.5 text-[13px] text-ink hover:border-[#cfccc7] focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              >
+                {SORT_BY_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="leaderboard-sort-order"
+                className="block text-[13px] font-medium text-ink-secondary mb-1.5"
+              >
+                Order
+              </label>
+              <select
+                id="leaderboard-sort-order"
+                value={sortOrder}
+                onChange={(e) => {
+                  setSortOrder(e.target.value as SortOrder);
+                  setPage(1);
+                }}
+                className="w-full h-9 rounded-xs border border-hairline bg-surface px-2.5 text-[13px] text-ink hover:border-[#cfccc7] focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              >
+                <option value="desc">Descending</option>
+                <option value="asc">Ascending</option>
+              </select>
+            </div>
+
+            <div className={isAdmin ? '' : 'lg:col-span-2'}>
+              <Button
+                type="button"
+                variant="utility"
+                size="md"
+                aria-expanded={isCriteriaOpen}
+                onClick={() => setIsCriteriaOpen((prev) => !prev)}
+                className={`w-full h-9 justify-between text-[13px] ${
+                  useCustomWeights ? 'border-primary text-primary' : ''
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <SlidersHorizontal
+                    className="h-3.5 w-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Customize criteria
+                    {useCustomWeights
+                      ? ` (${normalizedWeights.coding}/${normalizedWeights.academics}/${normalizedWeights.innovation})`
+                      : ''}
+                  </span>
+                </span>
+                {isCriteriaOpen ? (
+                  <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                )}
+              </Button>
+            </div>
+
+            {isAdmin && (
+              <div>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  isLoading={isExporting}
+                  onClick={handleExportShortlistCsv}
+                  className="w-full h-9 text-[13px]"
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="tabular-nums">Export Top {limit} CSV</span>
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {exportError && (
+            <p role="alert" className="text-[13px] text-[#b91c1c]">
+              {exportError}
+            </p>
+          )}
+
+          {/* Collapsible Inline Custom Criteria Bar */}
+          {isCriteriaOpen && (
+            <div className="rounded-md border border-hairline bg-canvas-soft/75 p-4 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[13px] font-semibold text-ink">
+                    Custom shortlist criteria weights
+                  </h2>
+                  <p className="text-xs text-ink-muted mt-0.5">
+                    Re-rank the table using custom weights across Coding, Academics
+                    (CGPA), and Innovation. Weights normalize automatically to 100%.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUseCustomWeights(false);
+                      setPage(1);
+                    }}
+                    className={`px-2.5 py-1 rounded-xs text-xs font-medium border transition-colors duration-150 cursor-pointer ${
+                      !useCustomWeights
+                        ? 'border-primary bg-primary text-on-primary'
+                        : 'border-hairline bg-surface text-ink-secondary hover:text-ink'
+                    }`}
+                  >
+                    Default formula
+                  </button>
+                  {CRITERIA_PRESETS.map((preset) => {
+                    const isPresetActive =
+                      useCustomWeights &&
+                      weightCoding === preset.coding &&
+                      weightAcademics === preset.academics &&
+                      weightInnovation === preset.innovation;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          setUseCustomWeights(true);
+                          setWeightCoding(preset.coding);
+                          setWeightAcademics(preset.academics);
+                          setWeightInnovation(preset.innovation);
+                          if (sortBy !== 'dimension') {
+                            setSortBy('dimension');
+                          }
+                          setPage(1);
+                        }}
+                        className={`px-2.5 py-1 rounded-xs text-xs font-medium border transition-colors duration-150 cursor-pointer ${
+                          isPresetActive
+                            ? 'border-primary bg-primary text-on-primary'
+                            : 'border-hairline bg-surface text-ink-secondary hover:text-ink'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <div className="flex items-center justify-between text-[13px] mb-1">
+                    <label htmlFor="weight-coding" className="font-medium text-ink">
+                      Coding %
+                    </label>
+                    <span className="text-xs text-ink-muted tabular-nums">
+                      {weightCoding} raw ({normalizedWeights.coding}%)
+                    </span>
+                  </div>
+                  <input
+                    id="weight-coding"
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={weightCoding}
+                    onChange={(e) => {
+                      setUseCustomWeights(true);
+                      setWeightCoding(parseInt(e.target.value, 10));
+                      if (sortBy !== 'dimension') setSortBy('dimension');
+                    }}
+                    className="w-full accent-primary cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-[13px] mb-1">
+                    <label htmlFor="weight-academics" className="font-medium text-ink">
+                      Academics (CGPA) %
+                    </label>
+                    <span className="text-xs text-ink-muted tabular-nums">
+                      {weightAcademics} raw ({normalizedWeights.academics}%)
+                    </span>
+                  </div>
+                  <input
+                    id="weight-academics"
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={weightAcademics}
+                    onChange={(e) => {
+                      setUseCustomWeights(true);
+                      setWeightAcademics(parseInt(e.target.value, 10));
+                      if (sortBy !== 'dimension') setSortBy('dimension');
+                    }}
+                    className="w-full accent-primary cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-[13px] mb-1">
+                    <label htmlFor="weight-innovation" className="font-medium text-ink">
+                      Innovation %
+                    </label>
+                    <span className="text-xs text-ink-muted tabular-nums">
+                      {weightInnovation} raw ({normalizedWeights.innovation}%)
+                    </span>
+                  </div>
+                  <input
+                    id="weight-innovation"
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={weightInnovation}
+                    onChange={(e) => {
+                      setUseCustomWeights(true);
+                      setWeightInnovation(parseInt(e.target.value, 10));
+                      if (sortBy !== 'dimension') setSortBy('dimension');
+                    }}
+                    className="w-full accent-primary cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              {useCustomWeights && weightSum === 0 && (
+                <p className="text-xs text-[#9e3a00]">
+                  Set at least one weight above 0% to compute a custom ranking.
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* Live Activity Notification */}
+        <LiveActivityBanner
+          event={activeBannerEvent}
+          onDismiss={() => setActiveBannerEvent(null)}
+        />
+
+        {/* Top 3 Summary Strip */}
+        <PodiumSection
+          podium={podiumData}
+          dimensionName={activeDimObj.shortLabel}
+          onSelectStudent={handleOpenShowcase}
+        />
+
+        {/* Main Rankings Directory */}
+        <section aria-label="Student rankings table">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-2.5">
+            <h2 className="text-sm font-semibold text-ink tabular-nums">
+              Rankings directory ({leaderboardData?.total ?? 0})
             </h2>
-            <span className="text-xs text-ink-muted">
-              Click any student row to view verified portfolio
+            <span className="text-[13px] text-ink-muted">
+              {useCustomWeights && weightSum > 0
+                ? `Sorted by custom criteria (${normalizedWeights.coding}% coding · ${normalizedWeights.academics}% CGPA · ${normalizedWeights.innovation}% innovation)`
+                : 'Select any row to inspect the verified student portfolio'}
             </span>
           </div>
 
@@ -586,16 +1066,20 @@ export const LeaderboardPage: React.FC = () => {
             students={leaderboardData?.items || []}
             isLoading={isLoading}
             page={page}
+            pageSize={limit}
             pages={leaderboardData?.pages || 1}
             total={leaderboardData?.total || 0}
             dimensionName={activeDimObj.shortLabel}
+            sortBy={sortBy}
+            isCustomCriteria={useCustomWeights && weightSum > 0}
             currentStudentId={studentProfile?.id}
             rankDeltas={rankDeltas}
             recentlyUpdatedId={recentlyUpdatedId}
             onPageChange={(p) => setPage(p)}
             onSelectStudent={handleOpenShowcase}
+            onResetFilters={hasActiveFilters ? handleResetFilters : undefined}
           />
-        </div>
+        </section>
       </div>
 
       {/* Sticky Bottom "My Rank" Bar */}
@@ -605,14 +1089,11 @@ export const LeaderboardPage: React.FC = () => {
         onJumpToRow={handleJumpToRow}
       />
 
-      {/* Verified Student Showcase Modal */}
+      {/* Verified Student Portfolio Modal */}
       <StudentShowcaseModal
         studentId={selectedStudent?.id || null}
         isOpen={isShowcaseOpen}
-        onClose={() => {
-          setIsShowcaseOpen(false);
-          setSelectedStudent(null);
-        }}
+        onClose={handleCloseShowcase}
       />
     </div>
   );

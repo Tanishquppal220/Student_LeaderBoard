@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { X, Download, FileSpreadsheet } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { X, Download } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { Button } from '../ui/Button';
 import {
@@ -13,6 +13,21 @@ interface PlacementExportModalProps {
   onClose: () => void;
 }
 
+type ExportSortBy =
+  'composite' | 'coding' | 'academics' | 'cgpa' | 'github' | 'leetcode' | 'innovation';
+
+type LimitPreset = 'all' | '10' | '20' | '50' | 'custom';
+
+const SORT_BY_OPTIONS: Array<{ value: ExportSortBy; label: string }> = [
+  { value: 'composite', label: 'Composite score' },
+  { value: 'coding', label: 'Coding (GitHub + LeetCode)' },
+  { value: 'academics', label: 'Academics (CGPA)' },
+  { value: 'cgpa', label: 'CGPA' },
+  { value: 'github', label: 'GitHub score' },
+  { value: 'leetcode', label: 'LeetCode score' },
+  { value: 'innovation', label: 'Innovation score' },
+];
+
 export const PlacementExportModal: React.FC<PlacementExportModalProps> = ({
   isOpen,
   onClose,
@@ -22,19 +37,88 @@ export const PlacementExportModal: React.FC<PlacementExportModalProps> = ({
   const [batch, setBatch] = useState('All Batches');
   const [minCgpa, setMinCgpa] = useState<string>('7.5');
   const [minComposite, setMinComposite] = useState<string>('60.0');
+  const [sortBy, setSortBy] = useState<ExportSortBy>('composite');
+  const [limitPreset, setLimitPreset] = useState<LimitPreset>('all');
+  const [customLimit, setCustomLimit] = useState<string>('25');
   const [verifiedOnly, setVerifiedOnly] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const pressedOutsideRef = useRef(false);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (isOpen && !dialog.open) {
+      setErrorMessage(null);
+      dialog.showModal();
+    } else if (!isOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
+  const isPointerOutside = (e: React.PointerEvent<HTMLDialogElement>) => {
+    const dialog = dialogRef.current;
+    if (!dialog) return false;
+    const rect = dialog.getBoundingClientRect();
+    return (
+      e.clientX < rect.left ||
+      e.clientX > rect.right ||
+      e.clientY < rect.top ||
+      e.clientY > rect.bottom
+    );
+  };
+
+  const resolveLimit = (): number | undefined | 'invalid' => {
+    if (limitPreset === 'all') return undefined;
+    if (limitPreset === 'custom') {
+      const parsed = parseInt(customLimit, 10);
+      if (Number.isNaN(parsed) || parsed < 1 || parsed > 500) {
+        return 'invalid';
+      }
+      return parsed;
+    }
+    return parseInt(limitPreset, 10);
+  };
+
   const handleDownload = async () => {
+    setErrorMessage(null);
+
+    if (minCgpa.trim()) {
+      const parsedCgpa = parseFloat(minCgpa);
+      if (Number.isNaN(parsedCgpa) || parsedCgpa < 0 || parsedCgpa > 10) {
+        setErrorMessage('Minimum CGPA must be between 0.0 and 10.0.');
+        return;
+      }
+    }
+
+    if (minComposite.trim()) {
+      const parsedComposite = parseFloat(minComposite);
+      if (
+        Number.isNaN(parsedComposite) ||
+        parsedComposite < 0 ||
+        parsedComposite > 100
+      ) {
+        setErrorMessage('Minimum composite score must be between 0 and 100.');
+        return;
+      }
+    }
+
+    const resolvedLimit = resolveLimit();
+    if (resolvedLimit === 'invalid') {
+      setErrorMessage('Top N limit must be a whole number between 1 and 500.');
+      return;
+    }
+
     try {
       setIsExporting(true);
-      setErrorMessage(null);
 
       const params: Record<string, string | number | boolean> = {
         verified_only: verifiedOnly,
+        sort_by: sortBy,
       };
 
       if (program !== 'All Programs') params.program = program;
@@ -42,19 +126,18 @@ export const PlacementExportModal: React.FC<PlacementExportModalProps> = ({
       if (batch !== 'All Batches') params.batch = parseInt(batch, 10);
       if (minCgpa.trim()) params.min_cgpa = parseFloat(minCgpa);
       if (minComposite.trim()) params.min_composite_score = parseFloat(minComposite);
+      if (resolvedLimit !== undefined) params.limit = resolvedLimit;
 
       const response = await apiClient.get('/export/students/csv', {
         params,
         responseType: 'blob',
       });
 
-      // Create browser blob download link
       const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8;' });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
 
-      // Extract filename from header or fallback
       const contentDisposition = response.headers['content-disposition'];
       let filename = 'placement_leaderboard_export.csv';
       if (contentDisposition) {
@@ -71,77 +154,130 @@ export const PlacementExportModal: React.FC<PlacementExportModalProps> = ({
       onClose();
     } catch (err) {
       console.error('Failed to export placement CSV:', err);
-      setErrorMessage('Failed to generate CSV export. Please check filters and retry.');
+      setErrorMessage('Failed to generate CSV export. Check your filters and retry.');
     } finally {
       setIsExporting(false);
     }
   };
 
+  const controlClassName =
+    'w-full rounded-xs border border-hairline bg-surface px-3 py-1.5 text-sm text-ink transition-colors duration-150 hover:border-[#cfccc7] focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20';
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="w-full max-w-lg rounded-2xl border border-hairline bg-surface p-6 shadow-level-3 space-y-5 animate-in zoom-in-95 duration-200">
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="export-modal-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!isExporting) onClose();
+      }}
+      onPointerDown={(e) => {
+        pressedOutsideRef.current = isPointerOutside(e);
+      }}
+      onPointerUp={(e) => {
+        if (pressedOutsideRef.current && isPointerOutside(e) && !isExporting) {
+          onClose();
+        }
+        pressedOutsideRef.current = false;
+      }}
+      className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-xl border border-hairline bg-surface p-0 text-ink shadow-level-2 overscroll-contain backdrop:bg-black/35 backdrop:overflow-hidden"
+    >
+      <div className="p-6 max-h-[90vh] overflow-y-auto overscroll-contain space-y-5">
         {/* Header */}
-        <div className="flex items-start justify-between border-b border-hairline pb-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20">
-              <FileSpreadsheet className="h-5 w-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-ink">
-                Export Placement Recruitment Data
-              </h3>
-              <p className="text-xs text-ink-muted mt-0.5">
-                Generate filtered student lists for corporate campus drives
-              </p>
-            </div>
+        <div className="flex items-start justify-between gap-4 border-b border-hairline pb-4">
+          <div>
+            <h1
+              id="export-modal-title"
+              className="text-lg font-semibold tracking-title text-ink"
+            >
+              Export placement shortlist CSV
+            </h1>
+            <p className="text-[13px] text-ink-muted mt-1">
+              Filter, sort, and slice verified student records for recruitment drives.
+            </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-ink-muted hover:text-ink hover:bg-canvas-soft transition-colors"
+            disabled={isExporting}
+            aria-label="Close export dialog"
+            className="rounded-md p-1.5 text-ink-muted hover:text-ink hover:bg-canvas-soft transition-colors cursor-pointer"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
         {errorMessage && (
-          <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">
+          <div
+            role="alert"
+            className="rounded-xs border border-[#fecaca] bg-[#fef2f2] px-3.5 py-2.5 text-[13px] text-[#991b1b]"
+          >
             {errorMessage}
           </div>
         )}
 
-        {/* Filter Configuration */}
-        <div className="space-y-3.5 text-xs">
-          {/* Academic Program */}
-          <div>
-            <label className="block font-semibold text-ink-muted uppercase tracking-eyebrow text-[11px] mb-1">
-              Program
-            </label>
-            <select
-              value={program}
-              onChange={(e) => setProgram(e.target.value)}
-              className="w-full rounded-lg border border-hairline bg-surface px-3 py-2 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-            >
-              <option value="All Programs">All Programs</option>
-              {PROGRAM_OPTIONS.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
-                </option>
-              ))}
-            </select>
+        {/* Filter & Sort Configuration */}
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label
+                htmlFor="export-program"
+                className="block text-[13px] font-medium text-ink-secondary mb-1.5 leading-snug"
+              >
+                Program
+              </label>
+              <select
+                id="export-program"
+                value={program}
+                onChange={(e) => setProgram(e.target.value)}
+                className={controlClassName}
+              >
+                <option value="All Programs">All programs</option>
+                {PROGRAM_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="export-batch"
+                className="block text-[13px] font-medium text-ink-secondary mb-1.5 leading-snug"
+              >
+                Graduation batch
+              </label>
+              <select
+                id="export-batch"
+                value={batch}
+                onChange={(e) => setBatch(e.target.value)}
+                className={`${controlClassName} tabular-nums`}
+              >
+                <option value="All Batches">All batches</option>
+                {BATCH_OPTIONS.map((opt) => (
+                  <option key={opt} value={String(opt)}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          {/* Engineering Branch */}
           <div>
-            <label className="block font-semibold text-ink-muted uppercase tracking-eyebrow text-[11px] mb-1">
-              Branch / Department
+            <label
+              htmlFor="export-branch"
+              className="block text-[13px] font-medium text-ink-secondary mb-1.5 leading-snug"
+            >
+              Branch / department
             </label>
             <select
+              id="export-branch"
               value={branch}
               onChange={(e) => setBranch(e.target.value)}
-              className="w-full rounded-lg border border-hairline bg-surface px-3 py-2 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary truncate"
+              className={`${controlClassName} truncate`}
             >
-              <option value="All Branches">All Branches</option>
+              <option value="All Branches">All branches</option>
               {BRANCH_OPTIONS.map((opt) => (
                 <option key={opt} value={opt}>
                   {opt}
@@ -150,32 +286,76 @@ export const PlacementExportModal: React.FC<PlacementExportModalProps> = ({
             </select>
           </div>
 
-          {/* Graduation Batch */}
-          <div>
-            <label className="block font-semibold text-ink-muted uppercase tracking-eyebrow text-[11px] mb-1">
-              Graduation Batch
-            </label>
-            <select
-              value={batch}
-              onChange={(e) => setBatch(e.target.value)}
-              className="w-full rounded-lg border border-hairline bg-surface px-3 py-2 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-            >
-              <option value="All Batches">All Batches</option>
-              {BATCH_OPTIONS.map((opt) => (
-                <option key={opt} value={String(opt)}>
-                  {opt}
-                </option>
-              ))}
-            </select>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label
+                htmlFor="export-sort-by"
+                className="block text-[13px] font-medium text-ink-secondary mb-1.5 leading-snug"
+              >
+                Sort by
+              </label>
+              <select
+                id="export-sort-by"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as ExportSortBy)}
+                className={controlClassName}
+              >
+                {SORT_BY_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="export-limit-preset"
+                className="block text-[13px] font-medium text-ink-secondary mb-1.5 leading-snug"
+              >
+                Top N limit
+              </label>
+              <div className="flex items-center gap-2">
+                <select
+                  id="export-limit-preset"
+                  value={limitPreset}
+                  onChange={(e) => setLimitPreset(e.target.value as LimitPreset)}
+                  className={`${controlClassName} tabular-nums`}
+                >
+                  <option value="all">All matching</option>
+                  <option value="10">Top 10</option>
+                  <option value="20">Top 20</option>
+                  <option value="50">Top 50</option>
+                  <option value="custom">Custom count</option>
+                </select>
+                {limitPreset === 'custom' && (
+                  <input
+                    id="export-custom-limit"
+                    aria-label="Custom Top N limit"
+                    type="number"
+                    min={1}
+                    max={500}
+                    step={1}
+                    value={customLimit}
+                    onChange={(e) => setCustomLimit(e.target.value)}
+                    placeholder="25"
+                    className={`${controlClassName} w-24 shrink-0 tabular-nums`}
+                  />
+                )}
+              </div>
+            </div>
           </div>
 
-          {/* Sliders / Numerical Filters */}
-          <div className="grid grid-cols-2 gap-3 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label className="block font-semibold text-ink-muted uppercase tracking-eyebrow text-[11px] mb-1">
-                Min. CGPA Cutoff
+              <label
+                htmlFor="export-min-cgpa"
+                className="block text-[13px] font-medium text-ink-secondary mb-1.5 leading-snug"
+              >
+                Minimum CGPA cutoff
               </label>
               <input
+                id="export-min-cgpa"
                 type="number"
                 step="0.1"
                 min="0"
@@ -183,15 +363,19 @@ export const PlacementExportModal: React.FC<PlacementExportModalProps> = ({
                 value={minCgpa}
                 onChange={(e) => setMinCgpa(e.target.value)}
                 placeholder="e.g. 8.0"
-                className="w-full rounded-lg border border-hairline bg-surface px-3 py-2 text-xs text-ink font-mono focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={`${controlClassName} tabular-nums`}
               />
             </div>
 
             <div>
-              <label className="block font-semibold text-ink-muted uppercase tracking-eyebrow text-[11px] mb-1">
-                Min. Composite Score
+              <label
+                htmlFor="export-min-composite"
+                className="block text-[13px] font-medium text-ink-secondary mb-1.5 leading-snug"
+              >
+                Minimum composite score
               </label>
               <input
+                id="export-min-composite"
                 type="number"
                 step="1"
                 min="0"
@@ -199,54 +383,49 @@ export const PlacementExportModal: React.FC<PlacementExportModalProps> = ({
                 value={minComposite}
                 onChange={(e) => setMinComposite(e.target.value)}
                 placeholder="e.g. 60.0"
-                className="w-full rounded-lg border border-hairline bg-surface px-3 py-2 text-xs text-ink font-mono focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={`${controlClassName} tabular-nums`}
               />
             </div>
           </div>
 
-          {/* Verified Toggle */}
-          <div className="flex items-center gap-2 pt-1">
+          <div className="flex items-center gap-2.5 pt-1">
             <input
               type="checkbox"
-              id="verifiedOnly"
+              id="export-verified-only"
               checked={verifiedOnly}
               onChange={(e) => setVerifiedOnly(e.target.checked)}
-              className="rounded border-hairline text-primary focus:ring-primary h-4 w-4"
+              className="h-4 w-4 rounded-xs border-hairline accent-primary cursor-pointer"
             />
             <label
-              htmlFor="verifiedOnly"
-              className="font-semibold text-ink cursor-pointer"
+              htmlFor="export-verified-only"
+              className="text-[13px] font-medium text-ink cursor-pointer"
             >
-              Include Verified Students Only (Recommended)
+              Include verified students only (recommended)
             </label>
           </div>
         </div>
 
         {/* Footer Actions */}
         <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-hairline">
-          <Button variant="ghost" onClick={onClose} disabled={isExporting}>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={onClose}
+            disabled={isExporting}
+          >
             Cancel
           </Button>
           <Button
+            type="button"
             variant="primary"
             onClick={handleDownload}
-            disabled={isExporting}
-            className="inline-flex items-center gap-1.5"
+            isLoading={isExporting}
           >
-            {isExporting ? (
-              <>
-                <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                <span>Exporting CSV...</span>
-              </>
-            ) : (
-              <>
-                <Download className="h-4 w-4" />
-                <span>Download CSV</span>
-              </>
-            )}
+            <Download className="h-4 w-4" aria-hidden="true" />
+            <span>Download CSV</span>
           </Button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };

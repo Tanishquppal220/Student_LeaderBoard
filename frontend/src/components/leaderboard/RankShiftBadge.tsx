@@ -12,9 +12,9 @@ export const RankShiftBadge: React.FC<RankShiftBadgeProps> = ({ delta }) => {
     return (
       <span
         title={`Climbed ${delta} ${delta === 1 ? 'rank' : 'ranks'}`}
-        className="inline-flex items-center gap-0.5 rounded-full border border-emerald-200/80 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold tracking-tight text-emerald-700 shadow-xs transition-all duration-300"
+        className="inline-flex items-center gap-0.5 rounded-sm border border-sticker-green/30 bg-sticker-green/10 px-1.5 py-0.5 text-xs font-medium tabular-nums text-[#0f7a26]"
       >
-        <ArrowUp className="h-3 w-3 stroke-[2.5]" />+{delta}
+        <ArrowUp className="h-3 w-3" aria-hidden="true" />+{delta}
       </span>
     );
   }
@@ -22,9 +22,9 @@ export const RankShiftBadge: React.FC<RankShiftBadgeProps> = ({ delta }) => {
   return (
     <span
       title={`Dropped ${Math.abs(delta)} ${Math.abs(delta) === 1 ? 'rank' : 'ranks'}`}
-      className="inline-flex items-center gap-0.5 rounded-full border border-rose-200/80 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold tracking-tight text-rose-700 shadow-xs transition-all duration-300"
+      className="inline-flex items-center gap-0.5 rounded-sm border border-[#fecaca] bg-[#fef2f2] px-1.5 py-0.5 text-xs font-medium tabular-nums text-[#b91c1c]"
     >
-      <ArrowDown className="h-3 w-3 stroke-[2.5]" />
+      <ArrowDown className="h-3 w-3" aria-hidden="true" />
       {delta}
     </span>
   );

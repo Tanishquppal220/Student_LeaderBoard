@@ -14,7 +14,7 @@ export const Card: React.FC<CardProps> = ({
   return (
     <div
       className={`bg-surface rounded-lg border border-hairline p-6 ${
-        elevated ? 'shadow-level-2' : 'shadow-level-1'
+        elevated ? 'shadow-level-1' : ''
       } ${className}`}
       {...props}
     >

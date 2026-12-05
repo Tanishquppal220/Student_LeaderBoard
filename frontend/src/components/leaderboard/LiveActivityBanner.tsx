@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Zap, Trophy, Sliders, X, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Sliders, X, CheckCircle2, ArrowUpRight, Activity } from 'lucide-react';
 import type { LeaderboardEvent } from '../../types';
 
 interface LiveActivityBannerProps {
@@ -13,11 +13,14 @@ export const LiveActivityBanner: React.FC<LiveActivityBannerProps> = ({
 }) => {
   const [visible, setVisible] = useState(false);
   const [currentEvent, setCurrentEvent] = useState<LeaderboardEvent | null>(null);
+  const onDismissRef = useRef(onDismiss);
+
+  useEffect(() => {
+    onDismissRef.current = onDismiss;
+  }, [onDismiss]);
 
   useEffect(() => {
     if (!event) return;
-
-    // Filter out internal non-user-facing events
     if (event.type === 'CONNECTED' || event.type === 'PONG') return;
 
     setCurrentEvent(event);
@@ -25,11 +28,11 @@ export const LiveActivityBanner: React.FC<LiveActivityBannerProps> = ({
 
     const timer = setTimeout(() => {
       setVisible(false);
-      if (onDismiss) onDismiss();
+      if (onDismissRef.current) onDismissRef.current();
     }, 5000);
 
     return () => clearTimeout(timer);
-  }, [event, onDismiss]);
+  }, [event]);
 
   if (!visible || !currentEvent) return null;
 
@@ -37,73 +40,77 @@ export const LiveActivityBanner: React.FC<LiveActivityBannerProps> = ({
     switch (currentEvent.type) {
       case 'PODIUM_CHANGED':
         return {
-          icon: <Trophy className="h-4 w-4 text-amber-500 animate-bounce" />,
-          title: 'Podium Shake-up!',
+          icon: <ArrowUpRight className="h-4 w-4 text-primary" aria-hidden="true" />,
+          title: 'Top 3 updated',
           desc: (
             <span>
-              <strong>{currentEvent.student_name}</strong> surged to{' '}
-              <span className="font-semibold text-amber-600">
+              <strong className="font-semibold text-ink">
+                {currentEvent.student_name}
+              </strong>{' '}
+              moved to{' '}
+              <span className="font-semibold text-primary tabular-nums">
                 Rank #{currentEvent.podium_rank || currentEvent.new_rank}
               </span>{' '}
-              with {currentEvent.new_score} pts!
+              with <span className="tabular-nums">{currentEvent.new_score} pts</span>.
             </span>
           ),
-          border: 'border-amber-200',
-          bg: 'bg-amber-50/90 text-amber-950',
         };
       case 'SCORE_UPDATED':
         return {
-          icon: <Zap className="h-4 w-4 text-emerald-500 animate-pulse" />,
-          title: 'Live Score Update',
+          icon: <Activity className="h-4 w-4 text-sticker-green" aria-hidden="true" />,
+          title: 'Score updated',
           desc: (
             <span>
-              <strong>{currentEvent.student_name}</strong> updated their score to{' '}
-              <span className="font-semibold text-emerald-600">
+              <strong className="font-semibold text-ink">
+                {currentEvent.student_name}
+              </strong>{' '}
+              updated to{' '}
+              <span className="font-semibold text-[#0f7a26] tabular-nums">
                 {currentEvent.new_score} pts
               </span>
-              {currentEvent.rank_delta && currentEvent.rank_delta > 0
-                ? ` (climbed +${currentEvent.rank_delta} ranks to #${currentEvent.new_rank})`
-                : currentEvent.new_rank
-                  ? ` (Rank #${currentEvent.new_rank})`
-                  : ''}
+              {currentEvent.rank_delta && currentEvent.rank_delta > 0 ? (
+                <span className="tabular-nums">
+                  {' '}
+                  (climbed +{currentEvent.rank_delta} to #{currentEvent.new_rank})
+                </span>
+              ) : currentEvent.new_rank ? (
+                <span className="tabular-nums"> (Rank #{currentEvent.new_rank})</span>
+              ) : null}
+              .
             </span>
           ),
-          border: 'border-emerald-200',
-          bg: 'bg-emerald-50/90 text-emerald-950',
         };
       case 'FORMULA_UPDATED':
         return {
-          icon: <Sliders className="h-4 w-4 text-blue-500" />,
-          title: 'Formula Revision Active',
+          icon: <Sliders className="h-4 w-4 text-primary" aria-hidden="true" />,
+          title: 'Scoring formula updated',
           desc: (
-            <span>
-              Institutional scoring weights revised (v{currentEvent.version}). All
-              student ranks recalculated.
+            <span className="tabular-nums">
+              Institutional weights revised (v{currentEvent.version}). Student ranks
+              recalculated.
             </span>
           ),
-          border: 'border-blue-200',
-          bg: 'bg-blue-50/90 text-blue-950',
         };
       case 'STUDENT_VERIFIED':
         return {
-          icon: <CheckCircle2 className="h-4 w-4 text-indigo-500" />,
-          title: 'Student Verified',
+          icon: (
+            <CheckCircle2 className="h-4 w-4 text-sticker-green" aria-hidden="true" />
+          ),
+          title: 'Student verified',
           desc: (
             <span>
-              <strong>{currentEvent.student_name}</strong> was verified and entered the
-              leaderboard.
+              <strong className="font-semibold text-ink">
+                {currentEvent.student_name}
+              </strong>{' '}
+              was verified and added to public rankings.
             </span>
           ),
-          border: 'border-indigo-200',
-          bg: 'bg-indigo-50/90 text-indigo-950',
         };
       default:
         return {
-          icon: <Zap className="h-4 w-4 text-neutral-500" />,
-          title: 'Leaderboard Update',
-          desc: <span>{currentEvent.message || 'Rankings refreshed'}</span>,
-          border: 'border-hairline',
-          bg: 'bg-surface text-ink',
+          icon: <Activity className="h-4 w-4 text-ink-muted" aria-hidden="true" />,
+          title: 'Rankings refreshed',
+          desc: <span>{currentEvent.message || 'Leaderboard data updated.'}</span>,
         };
     }
   };
@@ -114,22 +121,25 @@ export const LiveActivityBanner: React.FC<LiveActivityBannerProps> = ({
     <div
       role="status"
       aria-live="polite"
-      className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 shadow-xs transition-all duration-300 animate-in fade-in slide-in-from-top-2 ${content.border} ${content.bg}`}
+      className="flex items-center justify-between gap-3 rounded-md border border-hairline bg-surface px-3.5 py-2.5 shadow-level-1 text-[13px] text-ink-secondary"
     >
-      <div className="flex items-center gap-2.5 text-xs sm:text-sm">
+      <div className="flex items-center gap-2.5 min-w-0">
         <div className="shrink-0">{content.icon}</div>
-        <div>
-          <span className="font-semibold">{content.title}: </span>
-          <span className="opacity-90">{content.desc}</span>
-        </div>
+        <p className="truncate sm:whitespace-normal">
+          <span className="font-semibold text-ink">{content.title}: </span>
+          {content.desc}
+        </p>
       </div>
       <button
         type="button"
-        onClick={() => setVisible(false)}
-        className="shrink-0 rounded-md p-1 opacity-60 hover:opacity-100 hover:bg-black/5 transition-colors"
+        onClick={() => {
+          setVisible(false);
+          if (onDismissRef.current) onDismissRef.current();
+        }}
+        className="shrink-0 rounded-md p-1 text-ink-muted hover:text-ink hover:bg-canvas-soft transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer"
         aria-label="Dismiss notification"
       >
-        <X className="h-3.5 w-3.5" />
+        <X className="h-4 w-4" />
       </button>
     </div>
   );

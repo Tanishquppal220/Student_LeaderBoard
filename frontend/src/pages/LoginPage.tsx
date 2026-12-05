@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { Award, ArrowRight, Shield, User as UserIcon } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Shield, User as UserIcon } from 'lucide-react';
 import { getAuthConfig } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -15,6 +15,8 @@ const getInitialDemoAccountsEnabled = (): boolean => {
   return buildEnv === 'development';
 };
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export const LoginPage: React.FC = () => {
   const { login } = useAuth();
   const { success, error } = useToast();
@@ -23,10 +25,18 @@ export const LoginPage: React.FC = () => {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [emailError, setEmailError] = useState<string | undefined>();
+  const [passwordError, setPasswordError] = useState<string | undefined>();
+  const [formError, setFormError] = useState<string | null>(null);
+  const [touched, setTouched] = useState<{ email?: boolean; password?: boolean }>({});
   const [isLoading, setIsLoading] = useState(false);
   const [demoAccountsEnabled, setDemoAccountsEnabled] = useState<boolean>(
     getInitialDemoAccountsEnabled
   );
+
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -47,17 +57,41 @@ export const LoginPage: React.FC = () => {
     };
   }, []);
 
+  const validateEmail = (value: string): string | undefined => {
+    const trimmed = value.trim();
+    if (!trimmed) return 'Enter your university email address.';
+    if (!EMAIL_PATTERN.test(trimmed)) return 'Enter a valid email address.';
+    return undefined;
+  };
+
+  const validatePassword = (value: string): string | undefined => {
+    if (!value) return 'Enter your password.';
+    return undefined;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password) {
-      error('Please enter both email and password.');
+    setFormError(null);
+
+    const nextEmailError = validateEmail(email);
+    const nextPasswordError = validatePassword(password);
+    setEmailError(nextEmailError);
+    setPasswordError(nextPasswordError);
+    setTouched({ email: true, password: true });
+
+    if (nextEmailError) {
+      emailRef.current?.focus();
+      return;
+    }
+    if (nextPasswordError) {
+      passwordRef.current?.focus();
       return;
     }
 
     setIsLoading(true);
     try {
-      const loggedInUser = await login(email, password);
-      success(`Welcome back, ${loggedInUser.email}!`);
+      const loggedInUser = await login(email.trim(), password);
+      success(`Signed in as ${loggedInUser.email}.`);
 
       const from = (location.state as { from?: { pathname: string } })?.from?.pathname;
       if (from) {
@@ -69,7 +103,11 @@ export const LoginPage: React.FC = () => {
       }
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { detail?: string } } };
-      error(axiosErr.response?.data?.detail || 'Invalid email or password.');
+      const message =
+        axiosErr.response?.data?.detail ||
+        'Sign-in failed. Check your email and password, then try again.';
+      setFormError(message);
+      error(message);
     } finally {
       setIsLoading(false);
     }
@@ -77,6 +115,9 @@ export const LoginPage: React.FC = () => {
 
   const handleFillDemo = (type: 'student' | 'admin') => {
     if (!demoAccountsEnabled) return;
+    setFormError(null);
+    setEmailError(undefined);
+    setPasswordError(undefined);
     if (type === 'student') {
       setEmail('demo_student@university.edu');
       setPassword('SecurePassword123!');
@@ -89,41 +130,111 @@ export const LoginPage: React.FC = () => {
   return (
     <div className="flex min-h-[calc(100vh-3.5rem)] items-center justify-center py-12 px-4 sm:px-6 lg:px-8 bg-canvas-soft">
       <div className="w-full max-w-md">
-        {/* Header Icon */}
-        <div className="text-center mb-8">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-surface border border-hairline shadow-level-1">
-            <Award className="h-6 w-6 text-primary" />
-          </div>
-          <h2 className="mt-4 text-2xl font-bold tracking-heading-2 text-ink">
+        <div className="mb-7 text-center">
+          <h1 className="text-[26px] font-bold tracking-heading-2 leading-[1.23] text-ink">
             Sign in to StudentRank
-          </h2>
-          <p className="mt-1 text-sm text-ink-muted">
-            Access your profile, rank metrics, and achievement portfolio.
+          </h1>
+          <p className="mt-1.5 text-sm text-ink-muted">
+            Access your verified profile, score breakdown, and achievement records.
           </p>
         </div>
 
-        {/* Login Card */}
-        <div className="rounded-xl border border-hairline bg-surface p-8 shadow-level-1">
-          <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="rounded-lg border border-hairline bg-surface p-6 sm:p-8">
+          {formError && (
+            <div
+              role="alert"
+              className="mb-5 rounded-xs border border-[#fecaca] bg-[#fef2f2] px-3.5 py-2.5 text-[13px] text-[#991b1b]"
+            >
+              {formError}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
             <Input
+              ref={emailRef}
+              id="login-email"
+              name="email"
               label="Email address"
               type="email"
-              autoComplete="email"
+              autoComplete="username"
+              spellCheck={false}
+              enterKeyHint="next"
               required
               placeholder="student@university.edu"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              error={emailError}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (emailError) setEmailError(undefined);
+                if (formError) setFormError(null);
+              }}
+              onBlur={() => {
+                if (touched.email || email.trim()) {
+                  setEmailError(validateEmail(email));
+                }
+              }}
             />
 
-            <Input
-              label="Password"
-              type="password"
-              autoComplete="current-password"
-              required
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
+            <div className="w-full">
+              <label
+                htmlFor="login-password"
+                className="block text-[13px] font-medium text-ink-secondary mb-1.5 leading-snug"
+              >
+                Password
+              </label>
+              <div className="relative">
+                <input
+                  ref={passwordRef}
+                  id="login-password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  enterKeyHint="done"
+                  required
+                  placeholder="Enter your password"
+                  value={password}
+                  aria-invalid={passwordError ? true : undefined}
+                  aria-describedby={passwordError ? 'login-password-error' : undefined}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (passwordError) setPasswordError(undefined);
+                    if (formError) setFormError(null);
+                  }}
+                  onBlur={() => {
+                    if (touched.password) {
+                      setPasswordError(validatePassword(password));
+                    }
+                  }}
+                  className={`w-full rounded-xs border bg-surface pl-3 pr-10 py-1.5 text-sm text-ink placeholder:text-ink-faint transition-colors duration-150 focus:outline-none focus:ring-2 ${
+                    passwordError
+                      ? 'border-[#dc2626] focus:border-[#dc2626] focus:ring-[#dc2626]/20'
+                      : 'border-hairline hover:border-[#cfccc7] focus:border-primary focus:ring-primary/20'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-pressed={showPassword}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute inset-y-0 right-0 flex items-center px-2.5 text-ink-muted hover:text-ink cursor-pointer rounded-r-xs"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+              {passwordError && (
+                <p
+                  id="login-password-error"
+                  role="alert"
+                  className="mt-1.5 text-xs text-[#b91c1c]"
+                >
+                  {passwordError}
+                </p>
+              )}
+            </div>
 
             <Button
               type="submit"
@@ -131,48 +242,52 @@ export const LoginPage: React.FC = () => {
               className="w-full mt-2"
               isLoading={isLoading}
             >
-              Sign In
-              <ArrowRight className="ml-1.5 h-4 w-4" />
+              <span>Sign in</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Button>
           </form>
 
-          {/* Quick Demo Credentials (development only) */}
           {demoAccountsEnabled && (
             <div className="mt-6 pt-5 border-t border-hairline">
-              <p className="text-xs font-semibold text-ink-muted uppercase tracking-eyebrow mb-2.5 text-center">
-                Quick Test Credentials
+              <p className="text-[13px] font-medium text-ink-muted mb-2.5 text-center">
+                Development test accounts
               </p>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2.5">
                 <Button
                   type="button"
                   variant="utility"
                   size="sm"
                   onClick={() => handleFillDemo('student')}
-                  className="w-full space-x-1"
+                  className="w-full"
                 >
-                  <UserIcon className="h-3 w-3 text-sticker-sky" />
-                  <span>Demo Student</span>
+                  <UserIcon
+                    className="h-3.5 w-3.5 text-ink-secondary"
+                    aria-hidden="true"
+                  />
+                  <span>Demo student</span>
                 </Button>
                 <Button
                   type="button"
                   variant="utility"
                   size="sm"
                   onClick={() => handleFillDemo('admin')}
-                  className="w-full space-x-1"
+                  className="w-full"
                 >
-                  <Shield className="h-3 w-3 text-secondary" />
-                  <span>Demo Admin</span>
+                  <Shield
+                    className="h-3.5 w-3.5 text-ink-secondary"
+                    aria-hidden="true"
+                  />
+                  <span>Demo admin</span>
                 </Button>
               </div>
             </div>
           )}
         </div>
 
-        {/* Footer Link */}
         <p className="mt-6 text-center text-sm text-ink-muted">
-          Don&apos;t have an account yet?{' '}
-          <Link to="/register" className="font-semibold text-primary hover:underline">
-            Create an account
+          Don&apos;t have a profile yet?{' '}
+          <Link to="/register" className="font-medium text-primary hover:underline">
+            Create student profile
           </Link>
         </p>
       </div>

@@ -311,6 +311,9 @@ export interface StudentScoreBreakdown {
 }
 
 export type LeaderboardDimension = 'overall' | 'coding' | 'academics' | 'innovation';
+export type LeaderboardSortBy =
+  'dimension' | 'composite' | 'cgpa' | 'github' | 'leetcode' | 'innovation';
+export type SortOrder = 'desc' | 'asc';
 
 export interface LeaderboardStudentItem {
   rank: number;
