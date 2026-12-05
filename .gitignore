@@ -77,3 +77,15 @@ Thumbs.db
 # Storage / User Uploads
 backend/uploads/
 uploads/
+
+# Local AI agent & design tooling state
+.agents/
+.impeccable/
+.taste-skill/
+skills-lock.json
+
+# Additional tool & build caches
+.ruff_cache/
+.mypy_cache/
+.coverage.*
+frontend/.vite/
