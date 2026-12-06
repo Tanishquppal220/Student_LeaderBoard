@@ -19,6 +19,7 @@ dependencies = [
     "redis>=5.0.4",
     "sqlalchemy[asyncio]>=2.0",
     "uvicorn[standard]>=0.30.0",
+    "httpx2>=2.18.0",
 ]
 
 [dependency-groups]
