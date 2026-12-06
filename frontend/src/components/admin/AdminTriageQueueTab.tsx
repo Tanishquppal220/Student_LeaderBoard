@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import type { TriageItem, VerificationStatus } from '../../types';
 import { Button } from '../ui/Button';
-import { apiClient } from '../../api/client';
+import { API_BASE_URL, apiClient } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 
 const TRIAGE_FILTER_OPTIONS = [
@@ -370,7 +370,7 @@ export const AdminTriageQueueTab: React.FC = () => {
                           </span>
                         </div>
                         <a
-                          href={`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/v1/uploads/document/${item.student_id}/${item.document_path.split('/').pop()}`}
+                          href={`${API_BASE_URL}/api/v1/uploads/document/${item.student_id}/${item.document_path.split('/').pop()}`}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="text-primary hover:underline font-semibold flex items-center space-x-1 shrink-0 ml-2"

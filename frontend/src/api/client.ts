@@ -2,7 +2,11 @@ import axios from 'axios';
 import type { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import type { AuthConfigResponse, TokenResponse } from '../types';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+export const API_BASE_URL =
+  import.meta.env.VITE_API_URL ||
+  (['5173', '3000'].includes(window.location.port)
+    ? `${window.location.protocol}//${window.location.hostname}:8000`
+    : '');
 
 export const apiClient = axios.create({
   baseURL: `${API_BASE_URL}/api/v1`,

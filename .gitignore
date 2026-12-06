@@ -89,3 +89,8 @@ skills-lock.json
 .mypy_cache/
 .coverage.*
 frontend/.vite/
+
+# EC2 deployment secrets & runtime state
+deploy/.ec2_instance_info.env
+deploy/.env*
+deploy/*.pem
