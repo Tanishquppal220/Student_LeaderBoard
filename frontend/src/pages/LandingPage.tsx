@@ -1,7 +1,28 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Check, RotateCcw } from 'lucide-react';
+import {
+  ArrowRight,
+  Award,
+  BookOpen,
+  Briefcase,
+  Check,
+  CheckCircle2,
+  Code2,
+  Cpu,
+  FileText,
+  Filter,
+  FolderGit2,
+  GitBranch,
+  GraduationCap,
+  Layers,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+  Trophy,
+  type LucideIcon,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { BrandLogo } from '../components/layout/BrandLogo';
 
 type PreviewBranch = 'AIML' | 'Cybersecurity' | 'CSE';
 type PreviewSortKey = 'overall' | 'coding' | 'cgpa';
@@ -227,69 +248,165 @@ const PREVIEW_STUDENTS: Record<PreviewBranch, PreviewStudent[]> = {
   ],
 };
 
-const EVALUATION_PARAMETERS = [
+interface EvaluationAreaCard {
+  parameter: string;
+  focus: string;
+  gate: string;
+  icon: LucideIcon;
+  badgeStyle: string;
+  borderAccent: string;
+}
+
+const EVALUATION_PARAMETERS: EvaluationAreaCard[] = [
   {
-    parameter: 'Academic Performance (CGPA)',
-    weight: '25%',
-    rule: 'Linear scale (CGPA / 10) × 100',
-    gate: 'Admin-verified student profile',
+    parameter: 'Academic Performance',
+    focus: 'Cumulative GPA and steady semester consistency',
+    gate: 'Admin-verified record',
+    icon: GraduationCap,
+    badgeStyle: 'bg-primary/10 text-primary',
+    borderAccent: 'border-t-primary',
   },
   {
     parameter: 'Technical Projects',
-    weight: '15%',
-    rule: 'Rank decay γ = 0.70, saturation K = 60',
-    gate: 'Repository & evidence review',
+    focus: 'Original builds, architecture, and shipped demos',
+    gate: 'Repository check',
+    icon: FolderGit2,
+    badgeStyle: 'bg-sticker-teal/15 text-sticker-teal',
+    borderAccent: 'border-t-sticker-teal',
   },
   {
     parameter: 'Competitive Hackathons',
-    weight: '15%',
-    rule: 'Tiered placement points, saturation K = 70',
-    gate: 'Admin triage approval',
+    focus: 'Competition results and rapid engineering impact',
+    gate: 'Admin triage audit',
+    icon: Trophy,
+    badgeStyle: 'bg-sticker-orange/15 text-sticker-orange',
+    borderAccent: 'border-t-sticker-orange',
   },
   {
     parameter: 'Industry Certifications',
-    weight: '10%',
-    rule: 'Accredited issuer tiers, saturation K = 50',
-    gate: 'Certificate document audit',
+    focus: 'Recognized cloud, security, and core credentials',
+    gate: 'Certificate check',
+    icon: Award,
+    badgeStyle: 'bg-sticker-sky/20 text-primary-active',
+    borderAccent: 'border-t-sticker-sky',
   },
   {
     parameter: 'Internships & Experience',
-    weight: '10%',
-    rule: 'Duration & stipend weight, saturation K = 60',
-    gate: 'Offer or completion check',
+    focus: 'Verified industry roles and production tenure',
+    gate: 'Offer or completion',
+    icon: Briefcase,
+    badgeStyle: 'bg-secondary/10 text-secondary',
+    borderAccent: 'border-t-secondary',
   },
   {
     parameter: 'GitHub Engineering',
-    weight: '8%',
-    rule: 'Commits, repos & PRs, saturation K = 150',
-    gate: 'OAuth / handle sync',
+    focus: 'Open-source repositories, PRs, and commit cadence',
+    gate: 'OAuth / profile sync',
+    icon: GitBranch,
+    badgeStyle: 'bg-ink/8 text-ink',
+    borderAccent: 'border-t-ink',
   },
   {
     parameter: 'LeetCode Problem Solving',
-    weight: '7%',
-    rule: 'Difficulty tiers & rating, saturation K = 300',
-    gate: 'Profile API sync',
+    focus: 'Algorithmic depth across problem difficulties',
+    gate: 'Handle API sync',
+    icon: Cpu,
+    badgeStyle: 'bg-sticker-orange/15 text-sticker-orange-deep',
+    borderAccent: 'border-t-sticker-orange',
   },
   {
     parameter: 'Academic Publications',
-    weight: '5%',
-    rule: 'Venue & DOI citation check, saturation K = 50',
-    gate: 'CrossRef / paper review',
+    focus: 'Peer-reviewed papers and research citations',
+    gate: 'Venue & DOI audit',
+    icon: FileText,
+    badgeStyle: 'bg-sticker-purple/35 text-sticker-purple-deep',
+    borderAccent: 'border-t-sticker-purple-deep',
   },
   {
     parameter: 'MOOCs, Workshops & Leadership',
-    weight: '5%',
-    rule: 'Combined track, saturation K = 45',
+    focus: 'Continuous learning tracks and campus leadership',
     gate: 'Admin verification',
+    icon: BookOpen,
+    badgeStyle: 'bg-sticker-green/15 text-[#0d6820]',
+    borderAccent: 'border-t-sticker-green',
   },
 ];
+
+const BRANCH_META: Record<
+  PreviewBranch,
+  { dotClass: string; badgeClass: string; barClass: string }
+> = {
+  AIML: {
+    dotClass: 'bg-primary',
+    badgeClass: 'bg-primary/10 text-primary border-primary/25',
+    barClass: 'bg-primary',
+  },
+  Cybersecurity: {
+    dotClass: 'bg-sticker-purple-deep',
+    badgeClass:
+      'bg-sticker-purple/30 text-sticker-purple-deep border-sticker-purple-deep/20',
+    barClass: 'bg-sticker-purple-deep',
+  },
+  CSE: {
+    dotClass: 'bg-sticker-teal',
+    badgeClass: 'bg-sticker-teal/15 text-sticker-teal border-sticker-teal/30',
+    barClass: 'bg-sticker-teal',
+  },
+};
+
+function getRankBadgeClass(index: number): string {
+  if (index === 0)
+    return 'bg-sticker-orange/15 text-sticker-orange border-sticker-orange/30';
+  if (index === 1) return 'bg-sticker-sky/20 text-primary-active border-sticker-sky/40';
+  if (index === 2) return 'bg-sticker-teal/15 text-sticker-teal border-sticker-teal/30';
+  return 'bg-canvas-soft text-ink-muted border-hairline';
+}
+
+function useRevealOnce<T extends HTMLElement>() {
+  const ref = useRef<T | null>(null);
+  const [visible, setVisible] = useState<boolean>(() => {
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return true;
+    }
+    return false;
+  });
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || visible) return;
+
+    if (typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.12, rootMargin: '0px 0px -48px 0px' }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visible]);
+
+  return [ref, visible] as const;
+}
 
 const STATEMENT_TOKENS: Array<{ text: string; accent?: boolean }> = [
   { text: 'Raw' },
   { text: 'counts' },
   { text: 'reward' },
   { text: 'volume' },
-  { text: 'spam.' },
+  { text: 'over' },
+  { text: 'depth.' },
   { text: 'Ten' },
   { text: 'trivial' },
   { text: 'repositories' },
@@ -306,24 +423,16 @@ const STATEMENT_TOKENS: Array<{ text: string; accent?: boolean }> = [
   { text: 'recruiter' },
   { text: 'shortlists.' },
   { text: 'StudentRank' },
-  { text: 'applies' },
-  { text: 'S(x) = 100(1 - e^(-x/K))', accent: true },
-  { text: 'across' },
-  { text: 'diminishing-returns' },
-  { text: 'curves,' },
-  { text: 'decays' },
-  { text: 'secondary' },
-  { text: 'projects' },
-  { text: 'by' },
-  { text: 'γ = 0.70,', accent: true },
+  { text: 'scores' },
+  { text: 'quality before quantity,', accent: true },
+  { text: 'prioritizes' },
+  { text: 'flagship work,', accent: true },
   { text: 'and' },
   { text: 'holds' },
   { text: 'new' },
   { text: 'submissions' },
-  { text: 'in' },
-  { text: 'admin quarantine', accent: true },
-  { text: 'until' },
-  { text: 'approved.' },
+  { text: 'under review' },
+  { text: 'until verified.', accent: true },
 ];
 
 const CRITERIA_CANDIDATES = [
@@ -381,6 +490,11 @@ export const LandingPage: React.FC = () => {
     }
     return 0.28;
   });
+
+  // One-shot marketing section reveals
+  const [workflowsRef, workflowsVisible] = useRevealOnce<HTMLDivElement>();
+  const [scoringRef, scoringVisible] = useRevealOnce<HTMLDivElement>();
+  const [shortlistRef, shortlistVisible] = useRevealOnce<HTMLDivElement>();
 
   // Custom criteria preview weights
   const [codingWeight, setCodingWeight] = useState<number>(40);
@@ -510,33 +624,71 @@ export const LandingPage: React.FC = () => {
     nextTab?.focus();
   };
 
+  const activeBranchMeta = BRANCH_META[activeBranch];
+
   return (
     <div className="bg-canvas-soft text-ink">
       {/* 1. First Viewport: Split Hero */}
-      <section className="pt-10 pb-14 sm:pt-14 sm:pb-20">
-        <div className="wrap">
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] gap-10 lg:gap-12 items-start">
-            {/* Left Column: Plain Category H1 + Sub-line + Fact + Two Actions */}
-            <div className="pt-2 lg:pt-4">
-              <h1 className="text-[2.25rem] sm:text-[2.875rem] lg:text-[3.25rem] font-bold leading-[1.06] tracking-[-0.03em] text-ink text-balance">
-                Verified student rankings for college placements
+      <section className="relative overflow-hidden pt-8 pb-14 sm:pt-10 sm:pb-16">
+        {/* Subtle Notion-paper ambient color glow behind the hero preview */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 right-[-6rem] h-[420px] w-[420px] rounded-full bg-sticker-sky/12 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-28 right-40 h-[300px] w-[300px] rounded-full bg-sticker-purple/18 blur-3xl"
+        />
+
+        <div className="wrap relative">
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] gap-10 xl:gap-12 items-start">
+            {/* Left Column: Sticker Pill + H1 + Sub-line + Visual Proof + Two Actions */}
+            <div className="pt-1 xl:pt-2">
+              <div className="hero-enter inline-flex items-center gap-2 rounded-full border border-hairline bg-surface px-3 py-1 text-xs font-medium text-ink-secondary shadow-level-1">
+                <span
+                  className="h-2 w-2 rounded-full bg-sticker-green"
+                  aria-hidden="true"
+                />
+                <span>Campus placement intelligence &amp; verified portfolios</span>
+              </div>
+
+              <h1 className="hero-enter hero-enter-delay-1 mt-4 text-[2.25rem] sm:text-[2.875rem] lg:text-[3.15rem] font-bold leading-[1.06] tracking-[-0.03em] text-ink text-balance">
+                Verified student rankings for{' '}
+                <span className="text-primary">college placements</span>
               </h1>
 
-              <p className="mt-5 text-[16px] leading-[1.55] text-ink-secondary max-w-[46ch]">
-                Students keep portfolios and verified achievements updated in one
-                record. Teachers and placement teams pull filtered Top-20 branch
+              <p className="hero-enter hero-enter-delay-2 mt-5 text-[16px] leading-[1.55] text-ink-secondary max-w-[46ch]">
+                Students maintain verified portfolios and live coding profiles in one
+                hub. Placement teams filter cohorts and export recruiter-ready
                 shortlists in seconds.
               </p>
 
-              <p className="mt-4 text-[14px] leading-5 text-ink-muted tabular-nums">
-                9 weighted evaluation parameters · Admin verification gate before public
-                ranking
-              </p>
+              {/* Visual capability chips instead of a flat monochrome footnote */}
+              <div className="hero-enter hero-enter-delay-2 mt-5 flex flex-wrap gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface px-2.5 py-1 text-xs font-medium text-ink-secondary">
+                  <ShieldCheck
+                    className="h-3.5 w-3.5 text-sticker-teal"
+                    aria-hidden="true"
+                  />
+                  Admin-verified cohorts
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface px-2.5 py-1 text-xs font-medium text-ink-secondary">
+                  <Code2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  GitHub &amp; LeetCode sync
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface px-2.5 py-1 text-xs font-medium text-ink-secondary">
+                  <Sparkles
+                    className="h-3.5 w-3.5 text-sticker-orange"
+                    aria-hidden="true"
+                  />
+                  Role-weighted shortlists
+                </span>
+              </div>
 
-              <div className="mt-7 flex flex-wrap items-center gap-3">
+              <div className="hero-enter hero-enter-delay-3 mt-7 flex flex-wrap items-center gap-3">
                 <Link
                   to="/leaderboard"
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-primary px-6 py-2.5 text-[15px] font-medium text-on-primary transition-colors duration-150 hover:bg-primary-active active:bg-primary-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  className="btn-press inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-primary px-6 py-2.5 text-[15px] font-medium text-on-primary hover:bg-primary-active active:bg-primary-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 >
                   <span>View leaderboard</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -544,7 +696,7 @@ export const LandingPage: React.FC = () => {
 
                 <Link
                   to={secondaryHeroTarget}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-hairline bg-surface px-6 py-2.5 text-[15px] font-medium text-ink transition-colors duration-150 hover:bg-canvas-soft active:bg-[#eceae8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  className="btn-press inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-hairline bg-surface px-6 py-2.5 text-[15px] font-medium text-ink hover:bg-canvas-soft active:bg-[#eceae8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 >
                   <span>{secondaryHeroLabel}</span>
                 </Link>
@@ -553,22 +705,32 @@ export const LandingPage: React.FC = () => {
 
             {/* Right Column: Interactive Notion-style Teacher Shortlist Preview */}
             <div
-              className="rounded-lg border border-hairline bg-surface overflow-hidden"
+              className="hero-enter hero-enter-delay-2 rounded-xl border border-hairline bg-surface shadow-level-1 overflow-hidden"
               aria-label="Interactive teacher shortlist preview"
             >
+              {/* Subtle top color bar */}
+              <div className="grid grid-cols-4 h-1">
+                <span className="bg-primary" />
+                <span className="bg-sticker-teal" />
+                <span className="bg-sticker-orange" />
+                <span className="bg-sticker-purple" />
+              </div>
+
               {/* Frame Header */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3 sm:px-5">
                 <div className="flex items-center gap-2">
                   <span
-                    className="h-2 w-2 rounded-full bg-primary"
+                    className={`h-2.5 w-2.5 rounded-full transition-colors duration-200 ${activeBranchMeta.dotClass}`}
                     aria-hidden="true"
                   />
                   <span className="text-[13px] font-semibold text-ink">
                     Branch shortlist workspace
                   </span>
                 </div>
-                <span className="rounded-xs border border-hairline bg-canvas-soft px-2 py-0.5 text-xs text-ink-muted">
-                  Illustrative preview data
+                <span
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors duration-200 ${activeBranchMeta.badgeClass}`}
+                >
+                  {activeBranch} Cohort · Preview
                 </span>
               </div>
 
@@ -582,6 +744,7 @@ export const LandingPage: React.FC = () => {
                 >
                   {PREVIEW_BRANCHES.map((branch, index) => {
                     const selected = activeBranch === branch;
+                    const branchDot = BRANCH_META[branch].dotClass;
                     return (
                       <button
                         key={branch}
@@ -592,12 +755,16 @@ export const LandingPage: React.FC = () => {
                         tabIndex={selected ? 0 : -1}
                         onClick={() => setActiveBranch(branch)}
                         onKeyDown={(e) => handleBranchTabKeyDown(e, index)}
-                        className={`relative shrink-0 pb-2.5 text-[13px] font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+                        className={`relative inline-flex items-center gap-1.5 shrink-0 pb-2.5 text-[13px] font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
                           selected
                             ? 'text-primary-active after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary'
                             : 'text-ink-muted hover:text-ink'
                         }`}
                       >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${branchDot}`}
+                          aria-hidden="true"
+                        />
                         {branch}
                       </button>
                     );
@@ -611,7 +778,7 @@ export const LandingPage: React.FC = () => {
                       type="button"
                       aria-pressed={top20Only}
                       onClick={() => setTop20Only((prev) => !prev)}
-                      className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-150 cursor-pointer ${
+                      className={`btn-press inline-flex min-h-[32px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium cursor-pointer ${
                         top20Only
                           ? 'border-primary/40 bg-primary/10 text-primary-active'
                           : 'border-hairline bg-surface text-ink-secondary hover:text-ink'
@@ -627,9 +794,9 @@ export const LandingPage: React.FC = () => {
                       type="button"
                       aria-pressed={minCgpa8}
                       onClick={() => setMinCgpa8((prev) => !prev)}
-                      className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors duration-150 cursor-pointer ${
+                      className={`btn-press inline-flex min-h-[32px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium tabular-nums cursor-pointer ${
                         minCgpa8
-                          ? 'border-primary/40 bg-primary/10 text-primary-active'
+                          ? 'border-sticker-teal/40 bg-sticker-teal/15 text-sticker-teal'
                           : 'border-hairline bg-surface text-ink-secondary hover:text-ink'
                       }`}
                     >
@@ -659,7 +826,7 @@ export const LandingPage: React.FC = () => {
                           onClick={() => setSortKey(option.id)}
                           className={`rounded-xs px-2.5 py-1 text-xs font-medium transition-colors duration-150 cursor-pointer ${
                             active
-                              ? 'bg-canvas-soft text-ink'
+                              ? 'bg-primary/10 text-primary-active'
                               : 'text-ink-muted hover:text-ink'
                           }`}
                         >
@@ -707,10 +874,16 @@ export const LandingPage: React.FC = () => {
                     {filteredPreviewRows.map((student, index) => (
                       <tr
                         key={student.id}
-                        className="transition-colors duration-150 hover:bg-canvas-soft/50"
+                        className="transition-colors duration-150 hover:bg-canvas-soft/60"
                       >
-                        <td className="py-2.5 pl-4 pr-2 font-medium text-ink-muted sm:pl-5">
-                          #{index + 1}
+                        <td className="py-2.5 pl-4 pr-2 sm:pl-5">
+                          <span
+                            className={`inline-flex h-6 min-w-[28px] items-center justify-center rounded-md border px-1.5 text-xs font-semibold ${getRankBadgeClass(
+                              index
+                            )}`}
+                          >
+                            #{index + 1}
+                          </span>
                         </td>
                         <td className="py-2.5 px-2">
                           <div className="font-medium text-ink leading-snug">
@@ -726,13 +899,26 @@ export const LandingPage: React.FC = () => {
                         <td className="py-2.5 px-2 text-right text-ink-secondary">
                           {student.codingScore.toFixed(1)}
                         </td>
-                        <td className="py-2.5 px-2 text-right font-semibold text-ink">
-                          {student.overallScore.toFixed(1)}
+                        <td className="py-2.5 px-2 text-right">
+                          <div className="inline-flex flex-col items-end gap-1">
+                            <span className="font-semibold text-ink">
+                              {student.overallScore.toFixed(1)}
+                            </span>
+                            <span className="block h-1 w-14 overflow-hidden rounded-full bg-canvas-soft">
+                              <span
+                                className={`block h-full w-full origin-left rounded-full transition-transform duration-300 ${activeBranchMeta.barClass}`}
+                                style={{
+                                  transform: `scaleX(${Math.min(1, student.overallScore / 100)})`,
+                                  transitionTimingFunction: 'var(--ease-out)',
+                                }}
+                              />
+                            </span>
+                          </div>
                         </td>
                         <td className="py-2.5 pl-2 pr-4 text-right sm:pr-5">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0d6820]">
-                            <span
-                              className="h-1.5 w-1.5 rounded-full bg-sticker-green"
+                          <span className="inline-flex items-center gap-1 rounded-full bg-sticker-green/12 px-2 py-0.5 text-[11px] font-medium text-[#0d6820]">
+                            <CheckCircle2
+                              className="h-3 w-3 text-sticker-green"
                               aria-hidden="true"
                             />
                             Verified
@@ -764,202 +950,224 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* 2. Workflow & Evaluation Matrix */}
+      {/* 2. Workflow & Visual Evaluation Grid */}
       <section
         id="workflows"
         className="border-t border-hairline bg-canvas-soft py-16 sm:py-20"
       >
-        <div className="wrap">
+        <div
+          ref={workflowsRef}
+          data-visible={workflowsVisible}
+          className="wrap reveal-up"
+        >
           <div className="max-w-[62ch]">
-            <h2 className="text-[1.75rem] sm:text-[2.25rem] font-bold leading-[1.14] tracking-[-0.025em] text-ink">
-              Student portfolios and placement shortlists
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-sticker-sky/18 px-3 py-1 text-xs font-semibold text-primary-active">
+              <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Unified Workflow</span>
+            </span>
+            <h2 className="mt-3 text-[1.75rem] sm:text-[2.25rem] font-bold leading-[1.14] tracking-[-0.025em] text-ink">
+              One verified record, two clear workflows
             </h2>
             <p className="mt-3 text-[16px] leading-[1.55] text-ink-secondary">
-              Students keep academic records and platform links current in one profile.
-              Faculty and placement coordinators filter cohorts, verify evidence, and
-              export shortlists as CSV.
+              Students keep academic profiles and connected coding metrics current;
+              faculty and placement coordinators filter cohorts and export CSV
+              shortlists.
             </p>
           </div>
 
-          {/* Two-sided Notion Workflow */}
+          {/* Two-sided Color-Accented Workflow Cards */}
           <div className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="rounded-lg border border-hairline bg-surface p-6">
-              <div className="flex items-center justify-between border-b border-hairline pb-3">
-                <h3 className="text-[18px] font-semibold tracking-[-0.015em] text-ink">
-                  For students
-                </h3>
-                <span className="text-xs font-medium text-ink-muted">
-                  Profile &amp; sync
-                </span>
+            <div className="card-hover rounded-xl border border-hairline bg-surface overflow-hidden">
+              <div className="h-1 bg-primary" />
+              <div className="p-6">
+                <div className="flex items-center justify-between border-b border-hairline pb-4">
+                  <div className="flex items-center gap-3">
+                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                      <GraduationCap className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <h3 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">
+                        For students
+                      </h3>
+                      <p className="text-xs text-ink-muted">Portfolio &amp; sync</p>
+                    </div>
+                  </div>
+                  <span className="rounded-full bg-sticker-sky/20 px-2.5 py-0.5 text-[11px] font-medium text-primary-active">
+                    My Profile
+                  </span>
+                </div>
+                <ol className="mt-4 space-y-3.5">
+                  {[
+                    {
+                      title: 'Academic profile & live handles',
+                      desc: 'Keep CGPA, branch, and batch updated alongside GitHub & LeetCode sync.',
+                    },
+                    {
+                      title: 'Eight verified achievement tracks',
+                      desc: 'Log projects, hackathons, internships, certifications, papers, and leadership.',
+                    },
+                    {
+                      title: 'Admin verification gate',
+                      desc: 'Submitted documents enter review before counting toward public rankings.',
+                    },
+                    {
+                      title: 'Dedicated score composition view',
+                      desc: 'Move cleanly across Portfolio, Connected platforms, and Score composition.',
+                    },
+                  ].map((step, idx) => (
+                    <li key={step.title} className="flex items-start gap-3">
+                      <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/12 text-[11px] font-bold text-primary tabular-nums">
+                        {idx + 1}
+                      </span>
+                      <div>
+                        <div className="text-[14px] font-medium text-ink">
+                          {step.title}
+                        </div>
+                        <p className="mt-0.5 text-[13px] leading-[1.45] text-ink-muted">
+                          {step.desc}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
               </div>
-              <ol className="divide-y divide-hairline">
-                <li className="py-3.5">
-                  <div className="text-[14px] font-medium text-ink">
-                    Academic record and coding handles
-                  </div>
-                  <p className="mt-1 text-[14px] leading-[1.45] text-ink-muted">
-                    Update CGPA, program, branch, and passing batch, then connect GitHub
-                    and LeetCode for metric sync.
-                  </p>
-                </li>
-                <li className="py-3.5">
-                  <div className="text-[14px] font-medium text-ink">
-                    Eight verified achievement categories
-                  </div>
-                  <p className="mt-1 text-[14px] leading-[1.45] text-ink-muted">
-                    Record certifications, MOOCs, hackathons, projects, publications,
-                    internships, workshops, and leadership roles.
-                  </p>
-                </li>
-                <li className="py-3.5">
-                  <div className="text-[14px] font-medium text-ink">
-                    Admin verification review
-                  </div>
-                  <p className="mt-1 text-[14px] leading-[1.45] text-ink-muted">
-                    New profiles and uploaded documents move through administrator audit
-                    before entering public rankings.
-                  </p>
-                </li>
-                <li className="pt-3.5">
-                  <div className="text-[14px] font-medium text-ink">
-                    Dimension score breakdown
-                  </div>
-                  <p className="mt-1 text-[14px] leading-[1.45] text-ink-muted">
-                    Track points earned per parameter, cohort rank, and overall standing
-                    from the student portal.
-                  </p>
-                </li>
-              </ol>
             </div>
 
-            <div className="rounded-lg border border-hairline bg-surface p-6">
-              <div className="flex items-center justify-between border-b border-hairline pb-3">
-                <h3 className="text-[18px] font-semibold tracking-[-0.015em] text-ink">
-                  For teachers and placement teams
-                </h3>
-                <span className="text-xs font-medium text-ink-muted">
-                  Filter &amp; export
-                </span>
+            <div className="card-hover rounded-xl border border-hairline bg-surface overflow-hidden">
+              <div className="h-1 bg-sticker-teal" />
+              <div className="p-6">
+                <div className="flex items-center justify-between border-b border-hairline pb-4">
+                  <div className="flex items-center gap-3">
+                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-sticker-teal/15 text-sticker-teal">
+                      <Filter className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <h3 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">
+                        For teachers &amp; placement teams
+                      </h3>
+                      <p className="text-xs text-ink-muted">
+                        Filter, verify &amp; export
+                      </p>
+                    </div>
+                  </div>
+                  <span className="rounded-full bg-sticker-teal/15 px-2.5 py-0.5 text-[11px] font-medium text-sticker-teal">
+                    Admin Console
+                  </span>
+                </div>
+                <ol className="mt-4 space-y-3.5">
+                  {[
+                    {
+                      title: 'Cohort & branch isolation',
+                      desc: 'Filter BTech, MTech, BCA, MCA, BSc, and MSc across engineering branches.',
+                    },
+                    {
+                      title: 'CGPA cutoffs & Top-N slicing',
+                      desc: 'Apply GPA thresholds and lock shortlists to Top 10, Top 20, or Top 50.',
+                    },
+                    {
+                      title: 'Drive-specific weight tuning',
+                      desc: 'Rebalance Coding, Academics, and Innovation focus per company drive.',
+                    },
+                    {
+                      title: 'AI triage & dedicated CSV export',
+                      desc: 'Approve flagged evidence and download recruiter-ready CSV shortlists.',
+                    },
+                  ].map((step, idx) => (
+                    <li key={step.title} className="flex items-start gap-3">
+                      <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sticker-teal/15 text-[11px] font-bold text-sticker-teal tabular-nums">
+                        {idx + 1}
+                      </span>
+                      <div>
+                        <div className="text-[14px] font-medium text-ink">
+                          {step.title}
+                        </div>
+                        <p className="mt-0.5 text-[13px] leading-[1.45] text-ink-muted">
+                          {step.desc}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
               </div>
-              <ol className="divide-y divide-hairline">
-                <li className="py-3.5">
-                  <div className="text-[14px] font-medium text-ink">
-                    Program, branch, and batch filters
-                  </div>
-                  <p className="mt-1 text-[14px] leading-[1.45] text-ink-muted">
-                    Isolate BTech, MTech, BCA, MCA, BSc, or MSc cohorts across CSE,
-                    AIML, Cybersecurity, AI/DS, IT, and ECE.
-                  </p>
-                </li>
-                <li className="py-3.5">
-                  <div className="text-[14px] font-medium text-ink">
-                    CGPA cutoffs and Top-N limits
-                  </div>
-                  <p className="mt-1 text-[14px] leading-[1.45] text-ink-muted">
-                    Apply minimum CGPA thresholds from 7.0+ to 9.0+ and restrict results
-                    to Top 10, Top 20, or Top 50 candidates.
-                  </p>
-                </li>
-                <li className="py-3.5">
-                  <div className="text-[14px] font-medium text-ink">
-                    Custom recruiting criteria
-                  </div>
-                  <p className="mt-1 text-[14px] leading-[1.45] text-ink-muted">
-                    Adjust Coding, Academics, and Innovation weights or sort directly by
-                    CGPA, GitHub, or LeetCode scores.
-                  </p>
-                </li>
-                <li className="pt-3.5">
-                  <div className="text-[14px] font-medium text-ink">
-                    Triage approval and CSV export
-                  </div>
-                  <p className="mt-1 text-[14px] leading-[1.45] text-ink-muted">
-                    Approve or clarify flagged student evidence in the admin queue and
-                    download filtered shortlists as CSV.
-                  </p>
-                </li>
-              </ol>
             </div>
           </div>
 
-          {/* 9-Parameter Evaluation Matrix */}
-          <div className="mt-8 rounded-lg border border-hairline bg-surface overflow-hidden">
-            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-hairline px-5 py-4">
+          {/* 9-Dimension Colored Sticker Bento Grid (replaces dense text table) */}
+          <div className="mt-10">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
               <h3
                 id="evaluation-matrix-title"
-                className="text-[16px] font-semibold text-ink"
+                className="text-[18px] font-semibold text-ink"
               >
-                Nine weighted evaluation parameters
+                Nine verified evaluation dimensions
               </h3>
-              <span className="text-xs text-ink-muted tabular-nums">
-                Default institutional weights total 100%
+              <span className="text-xs text-ink-muted">
+                Normalized 0–100 index · Institutional weights configurable
               </span>
             </div>
 
             <div
-              tabIndex={0}
               role="region"
               aria-labelledby="evaluation-matrix-title"
-              className="overflow-x-auto"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5"
             >
-              <table className="w-full min-w-[640px] border-collapse text-left text-[14px] tabular-nums">
-                <thead>
-                  <tr className="border-b border-hairline bg-canvas-soft/60 text-xs text-ink-muted">
-                    <th scope="col" className="py-2.5 pl-5 pr-3 font-medium">
-                      Parameter
-                    </th>
-                    <th scope="col" className="py-2.5 px-3 font-medium text-right">
-                      Default weight
-                    </th>
-                    <th scope="col" className="py-2.5 px-3 font-medium">
-                      Scoring rule
-                    </th>
-                    <th scope="col" className="py-2.5 pl-3 pr-5 font-medium">
-                      Verification gate
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-hairline">
-                  {EVALUATION_PARAMETERS.map((row) => (
-                    <tr key={row.parameter} className="hover:bg-canvas-soft/40">
-                      <th scope="row" className="py-3 pl-5 pr-3 font-medium text-ink">
-                        {row.parameter}
-                      </th>
-                      <td className="py-3 px-3 text-right font-semibold text-ink">
-                        {row.weight}
-                      </td>
-                      <td className="py-3 px-3 text-ink-secondary">{row.rule}</td>
-                      <td className="py-3 pl-3 pr-5 text-ink-muted">{row.gate}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t border-hairline bg-canvas-soft/60 text-[13px] font-semibold text-ink">
-                    <td className="py-3 pl-5 pr-3">Composite total</td>
-                    <td className="py-3 px-3 text-right">100%</td>
-                    <td className="py-3 px-3 font-normal text-ink-secondary">
-                      Normalized 0.00–100.00 scale
-                    </td>
-                    <td className="py-3 pl-3 pr-5 font-normal text-ink-muted">
-                      Verified profiles only
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
+              {EVALUATION_PARAMETERS.map((item, idx) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.parameter}
+                    style={{
+                      transitionDelay: workflowsVisible ? `${idx * 35}ms` : '0ms',
+                    }}
+                    className={`card-hover reveal-up rounded-xl border border-hairline border-t-2 ${item.borderAccent} bg-surface p-4 flex flex-col justify-between gap-3`}
+                    data-visible={workflowsVisible}
+                  >
+                    <div className="flex items-start gap-3">
+                      <span
+                        className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${item.badgeStyle}`}
+                      >
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <h4 className="text-[14px] font-semibold text-ink leading-snug">
+                          {item.parameter}
+                        </h4>
+                        <p className="mt-1 text-[13px] leading-[1.45] text-ink-muted">
+                          {item.focus}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="pt-2 border-t border-hairline flex items-center justify-between text-[11px]">
+                      <span className="text-ink-faint font-medium">Verification</span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-canvas-soft px-2 py-0.5 font-medium text-ink-secondary border border-hairline">
+                        <CheckCircle2
+                          className="h-3 w-3 text-sticker-green"
+                          aria-hidden="true"
+                        />
+                        {item.gate}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
       </section>
 
-      {/* 3. Scroll-driven Statement & Anti-Gaming Mechanism */}
+      {/* 3. Scroll-driven Statement & Visual Anti-Gaming Principles */}
       <section
         id="scoring"
         ref={statementRef}
         className="border-t border-hairline bg-surface py-16 sm:py-24"
       >
-        <div className="wrap">
-          <h2 className="text-[1.75rem] sm:text-[2.25rem] font-bold leading-[1.14] tracking-[-0.025em] text-ink">
-            Saturation math stops score inflation
+        <div ref={scoringRef} data-visible={scoringVisible} className="wrap reveal-up">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-sticker-orange/15 px-3 py-1 text-xs font-semibold text-sticker-orange">
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Integrity First</span>
+          </span>
+          <h2 className="mt-3 text-[1.75rem] sm:text-[2.25rem] font-bold leading-[1.14] tracking-[-0.025em] text-ink">
+            Built to stop score inflation
           </h2>
 
           <p className="mt-7 max-w-[44ch] text-[1.375rem] sm:text-[1.75rem] font-semibold leading-[1.38] tracking-[-0.02em]">
@@ -984,89 +1192,172 @@ export const LandingPage: React.FC = () => {
           </p>
 
           <div className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-5">
-            <div className="rounded-lg border border-hairline bg-canvas-soft/50 p-5">
-              <div className="text-xs font-medium text-primary-active tabular-nums">
-                S(x) = 100(1 - e^(-x/K))
+            <div className="card-hover rounded-xl border border-hairline border-t-2 border-t-sticker-orange bg-canvas-soft/50 p-5 flex flex-col justify-between gap-4">
+              <div>
+                <div className="text-xs font-semibold text-sticker-orange">
+                  Anti-inflation design
+                </div>
+                <h3 className="mt-1.5 text-[16px] font-semibold text-ink">
+                  Quality over volume
+                </h3>
+                <p className="mt-1.5 text-[13.5px] leading-[1.5] text-ink-secondary">
+                  High-impact verified achievements carry meaningful weight, while
+                  repetitive low-effort submissions cannot inflate rankings.
+                </p>
               </div>
-              <h3 className="mt-2 text-[16px] font-semibold text-ink">
-                Diminishing returns curve
-              </h3>
-              <p className="mt-1.5 text-[14px] leading-[1.5] text-ink-secondary">
-                Early verified achievements carry full impact while repetitive
-                submissions converge smoothly below 100 across calibrated K constants.
-              </p>
+              <div className="flex items-end gap-1.5 pt-2" aria-hidden="true">
+                <span className="h-7 flex-1 rounded-xs bg-sticker-orange" />
+                <span className="h-5 flex-1 rounded-xs bg-sticker-orange/70" />
+                <span className="h-3.5 flex-1 rounded-xs bg-sticker-orange/45" />
+                <span className="h-2.5 flex-1 rounded-xs bg-sticker-orange/25" />
+                <span className="h-2 flex-1 rounded-xs bg-sticker-orange/15" />
+              </div>
             </div>
 
-            <div className="rounded-lg border border-hairline bg-canvas-soft/50 p-5">
-              <div className="text-xs font-medium text-primary-active tabular-nums">
-                Rank decay γ = 0.70
+            <div className="card-hover rounded-xl border border-hairline border-t-2 border-t-primary bg-canvas-soft/50 p-5 flex flex-col justify-between gap-4">
+              <div>
+                <div className="text-xs font-semibold text-primary">
+                  Portfolio prioritization
+                </div>
+                <h3 className="mt-1.5 text-[16px] font-semibold text-ink">
+                  Flagship project protection
+                </h3>
+                <p className="mt-1.5 text-[13.5px] leading-[1.5] text-ink-secondary">
+                  Your strongest verified builds anchor your score first so experimental
+                  side demos never dilute flagship engineering work.
+                </p>
               </div>
-              <h3 className="mt-2 text-[16px] font-semibold text-ink">
-                Flagship project protection
-              </h3>
-              <p className="mt-1.5 text-[14px] leading-[1.5] text-ink-secondary">
-                Verified projects sort descending: rank 1 keeps 100% weight, rank 2
-                keeps 70%, and rank 3 keeps 49% so small demos never dilute top builds.
-              </p>
+              <div className="space-y-1.5 pt-1" aria-hidden="true">
+                <div className="flex items-center gap-2 text-[11px] text-ink-muted">
+                  <span className="w-16">Flagship</span>
+                  <span className="h-2 flex-1 rounded-full bg-primary" />
+                </div>
+                <div className="flex items-center gap-2 text-[11px] text-ink-muted">
+                  <span className="w-16">Secondary</span>
+                  <span className="h-2 w-2/3 rounded-full bg-sticker-sky" />
+                </div>
+                <div className="flex items-center gap-2 text-[11px] text-ink-muted">
+                  <span className="w-16">Minor</span>
+                  <span className="h-2 w-1/3 rounded-full bg-sticker-sky/45" />
+                </div>
+              </div>
             </div>
 
-            <div className="rounded-lg border border-hairline bg-canvas-soft/50 p-5">
-              <div className="text-xs font-medium text-primary-active tabular-nums">
-                Policy: is_verified = true
+            <div className="card-hover rounded-xl border border-hairline border-t-2 border-t-sticker-green bg-canvas-soft/50 p-5 flex flex-col justify-between gap-4">
+              <div>
+                <div className="text-xs font-semibold text-[#0d6820]">
+                  Verification gate
+                </div>
+                <h3 className="mt-1.5 text-[16px] font-semibold text-ink">
+                  Admin verification quarantine
+                </h3>
+                <p className="mt-1.5 text-[13.5px] leading-[1.5] text-ink-secondary">
+                  Unverified accounts edit portfolios privately. Only reviewed profiles
+                  and verified evidence appear in public rankings and CSV exports.
+                </p>
               </div>
-              <h3 className="mt-2 text-[16px] font-semibold text-ink">
-                Admin verification quarantine
-              </h3>
-              <p className="mt-1.5 text-[14px] leading-[1.5] text-ink-secondary">
-                Unverified accounts edit portfolios privately. Only
-                administrator-approved profiles and verified items enter public rankings
-                and CSV exports.
-              </p>
+              <div
+                className="flex flex-wrap items-center gap-1.5 pt-1"
+                aria-hidden="true"
+              >
+                <span className="rounded-full bg-sticker-orange/15 px-2 py-0.5 text-[11px] font-medium text-sticker-orange">
+                  Submitted
+                </span>
+                <span className="text-ink-faint text-xs">-&gt;</span>
+                <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-medium text-primary">
+                  Admin audit
+                </span>
+                <span className="text-ink-faint text-xs">-&gt;</span>
+                <span className="rounded-full bg-sticker-green/15 px-2 py-0.5 text-[11px] font-medium text-[#0d6820]">
+                  Ranked
+                </span>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 4. Custom Criteria & Placement Export (#ffffff on #f6f5f4) */}
+      {/* 4. Custom Criteria & Placement Export */}
       <section
         id="shortlists"
         className="border-t border-hairline bg-canvas-soft py-16 sm:py-20"
       >
-        <div className="wrap">
+        <div
+          ref={shortlistRef}
+          data-visible={shortlistVisible}
+          className="wrap reveal-up"
+        >
           <div className="max-w-[60ch]">
-            <h2 className="text-[1.75rem] sm:text-[2.25rem] font-bold leading-[1.14] tracking-[-0.025em] text-ink">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-sticker-teal/15 px-3 py-1 text-xs font-semibold text-sticker-teal">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Interactive Shortlist Simulator</span>
+            </span>
+            <h2 className="mt-3 text-[1.75rem] sm:text-[2.25rem] font-bold leading-[1.14] tracking-[-0.025em] text-ink">
               Custom placement criteria for each drive
             </h2>
             <p className="mt-3 text-[16px] leading-[1.55] text-ink-secondary">
               Re-weight Coding, Academics, and Innovation percentages for a recruiting
-              role and preview how shortlist order updates before opening the live
-              leaderboard.
+              role and watch the candidate ranking update in real time.
             </p>
           </div>
 
-          <div className="mt-8 rounded-lg border border-hairline bg-surface p-6 sm:p-8">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-              {/* Sliders & Presets */}
-              <div className="lg:col-span-5 space-y-5">
+          <div className="mt-8 rounded-xl border border-hairline bg-surface p-6 sm:p-8 shadow-level-1">
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
+              {/* Sliders, Live Mix Bar & Presets */}
+              <div className="xl:col-span-5 space-y-5">
+                {/* Live Color-Coded Proportion Bar */}
+                <div>
+                  <div className="flex items-center justify-between text-xs font-medium text-ink-muted mb-1.5">
+                    <span>Active weight mix</span>
+                    <span className="tabular-nums">
+                      {normalizedWeights.coding}% / {normalizedWeights.academics}% /{' '}
+                      {normalizedWeights.innovation}%
+                    </span>
+                  </div>
+                  <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-canvas-soft border border-hairline">
+                    <div
+                      className="absolute inset-0 bg-primary transition-[clip-path] duration-200"
+                      style={{
+                        clipPath: `inset(0 ${100 - normalizedWeights.coding}% 0 0)`,
+                        transitionTimingFunction: 'var(--ease-out)',
+                      }}
+                    />
+                    <div
+                      className="absolute inset-0 bg-sticker-teal transition-[clip-path] duration-200"
+                      style={{
+                        clipPath: `inset(0 ${Math.max(0, 100 - normalizedWeights.coding - normalizedWeights.academics)}% 0 ${normalizedWeights.coding}%)`,
+                        transitionTimingFunction: 'var(--ease-out)',
+                      }}
+                    />
+                    <div
+                      className="absolute inset-0 bg-sticker-orange transition-[clip-path] duration-200"
+                      style={{
+                        clipPath: `inset(0 0 0 ${Math.min(100, normalizedWeights.coding + normalizedWeights.academics)}%)`,
+                        transitionTimingFunction: 'var(--ease-out)',
+                      }}
+                    />
+                  </div>
+                </div>
+
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => applyPreset(40, 35, 25)}
-                    className="rounded-md border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-[#eceae8] cursor-pointer"
+                    className="btn-press rounded-md border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink hover:bg-[#eceae8] cursor-pointer"
                   >
                     Balanced (40 / 35 / 25)
                   </button>
                   <button
                     type="button"
                     onClick={() => applyPreset(60, 25, 15)}
-                    className="rounded-md border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-[#eceae8] cursor-pointer"
+                    className="btn-press rounded-md border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink hover:bg-[#eceae8] cursor-pointer"
                   >
                     Coding-first (60 / 25 / 15)
                   </button>
                   <button
                     type="button"
                     onClick={() => applyPreset(25, 55, 20)}
-                    className="rounded-md border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-[#eceae8] cursor-pointer"
+                    className="btn-press rounded-md border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink hover:bg-[#eceae8] cursor-pointer"
                   >
                     Academic honors (25 / 55 / 20)
                   </button>
@@ -1075,10 +1366,17 @@ export const LandingPage: React.FC = () => {
                 <div className="space-y-4">
                   <div>
                     <div className="flex items-center justify-between text-[13px] mb-1.5">
-                      <label htmlFor="criteria-coding" className="font-medium text-ink">
-                        Coding (GitHub + LeetCode)
+                      <label
+                        htmlFor="criteria-coding"
+                        className="inline-flex items-center gap-1.5 font-medium text-ink"
+                      >
+                        <span
+                          className="h-2 w-2 rounded-full bg-primary"
+                          aria-hidden="true"
+                        />
+                        <span>Coding (GitHub + LeetCode)</span>
                       </label>
-                      <span className="font-semibold text-ink tabular-nums">
+                      <span className="font-semibold text-primary tabular-nums">
                         {normalizedWeights.coding}%
                       </span>
                     </div>
@@ -1097,11 +1395,15 @@ export const LandingPage: React.FC = () => {
                     <div className="flex items-center justify-between text-[13px] mb-1.5">
                       <label
                         htmlFor="criteria-academics"
-                        className="font-medium text-ink"
+                        className="inline-flex items-center gap-1.5 font-medium text-ink"
                       >
-                        Academics (CGPA)
+                        <span
+                          className="h-2 w-2 rounded-full bg-sticker-teal"
+                          aria-hidden="true"
+                        />
+                        <span>Academics (CGPA)</span>
                       </label>
-                      <span className="font-semibold text-ink tabular-nums">
+                      <span className="font-semibold text-sticker-teal tabular-nums">
                         {normalizedWeights.academics}%
                       </span>
                     </div>
@@ -1112,7 +1414,7 @@ export const LandingPage: React.FC = () => {
                       max={100}
                       value={academicsWeight}
                       onChange={(e) => setAcademicsWeight(Number(e.target.value))}
-                      className="w-full accent-primary cursor-pointer"
+                      className="w-full accent-sticker-teal cursor-pointer"
                     />
                   </div>
 
@@ -1120,11 +1422,15 @@ export const LandingPage: React.FC = () => {
                     <div className="flex items-center justify-between text-[13px] mb-1.5">
                       <label
                         htmlFor="criteria-innovation"
-                        className="font-medium text-ink"
+                        className="inline-flex items-center gap-1.5 font-medium text-ink"
                       >
-                        Innovation (Projects + Hackathons)
+                        <span
+                          className="h-2 w-2 rounded-full bg-sticker-orange"
+                          aria-hidden="true"
+                        />
+                        <span>Innovation (Projects + Hackathons)</span>
                       </label>
-                      <span className="font-semibold text-ink tabular-nums">
+                      <span className="font-semibold text-sticker-orange tabular-nums">
                         {normalizedWeights.innovation}%
                       </span>
                     </div>
@@ -1135,7 +1441,7 @@ export const LandingPage: React.FC = () => {
                       max={100}
                       value={innovationWeight}
                       onChange={(e) => setInnovationWeight(Number(e.target.value))}
-                      className="w-full accent-primary cursor-pointer"
+                      className="w-full accent-sticker-orange cursor-pointer"
                     />
                   </div>
                 </div>
@@ -1143,7 +1449,7 @@ export const LandingPage: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   <Link
                     to="/leaderboard"
-                    className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-medium text-on-primary transition-colors duration-150 hover:bg-primary-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    className="btn-press inline-flex min-h-[40px] items-center justify-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-medium text-on-primary hover:bg-primary-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                   >
                     <span>Open live leaderboard</span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -1152,7 +1458,7 @@ export const LandingPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => applyPreset(40, 35, 25)}
-                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-md border border-hairline bg-surface px-3.5 py-2 text-sm font-medium text-ink transition-colors duration-150 hover:bg-canvas-soft cursor-pointer"
+                    className="btn-press inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-md border border-hairline bg-surface px-3.5 py-2 text-sm font-medium text-ink hover:bg-canvas-soft cursor-pointer"
                   >
                     <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Reset weights</span>
@@ -1161,13 +1467,13 @@ export const LandingPage: React.FC = () => {
               </div>
 
               {/* Live Re-ranked Candidate Table */}
-              <div className="lg:col-span-7 rounded-md border border-hairline overflow-hidden">
+              <div className="xl:col-span-7 rounded-lg border border-hairline overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-canvas-soft/60 px-4 py-2.5">
                   <span className="text-[13px] font-semibold text-ink">
                     Drive shortlist ranking
                   </span>
                   <span className="text-xs text-ink-muted">
-                    Illustrative preview data
+                    Updates as you adjust weights
                   </span>
                 </div>
 
@@ -1200,15 +1506,28 @@ export const LandingPage: React.FC = () => {
                     </thead>
                     <tbody className="divide-y divide-hairline">
                       {rankedCriteriaCandidates.map((student, idx) => (
-                        <tr key={student.id} className="hover:bg-canvas-soft/40">
-                          <td className="py-2.5 pl-4 pr-2 font-medium text-ink-muted">
-                            #{idx + 1}
+                        <tr
+                          key={student.id}
+                          className="transition-colors duration-150 hover:bg-canvas-soft/50"
+                        >
+                          <td className="py-2.5 pl-4 pr-2">
+                            <span
+                              className={`inline-flex h-6 min-w-[28px] items-center justify-center rounded-md border px-1.5 text-xs font-semibold ${getRankBadgeClass(
+                                idx
+                              )}`}
+                            >
+                              #{idx + 1}
+                            </span>
                           </td>
                           <td className="py-2.5 px-2">
                             <div className="font-medium text-ink">{student.name}</div>
-                            <div className="text-xs text-ink-muted">
+                            <span
+                              className={`mt-0.5 inline-block rounded-full border px-1.5 py-0.2 text-[10px] font-medium ${
+                                BRANCH_META[student.branch as PreviewBranch].badgeClass
+                              }`}
+                            >
                               {student.branch}
-                            </div>
+                            </span>
                           </td>
                           <td className="py-2.5 px-2 text-right text-ink-secondary">
                             {student.coding.toFixed(1)}
@@ -1219,8 +1538,21 @@ export const LandingPage: React.FC = () => {
                           <td className="py-2.5 px-2 text-right text-ink-secondary">
                             {student.innovation.toFixed(1)}
                           </td>
-                          <td className="py-2.5 pl-2 pr-4 text-right font-semibold text-primary-active">
-                            {student.driveScore.toFixed(1)}
+                          <td className="py-2.5 pl-2 pr-4 text-right">
+                            <div className="inline-flex flex-col items-end gap-1">
+                              <span className="font-semibold text-primary-active">
+                                {student.driveScore.toFixed(1)}
+                              </span>
+                              <span className="block h-1 w-16 overflow-hidden rounded-full bg-canvas-soft">
+                                <span
+                                  className="block h-full w-full origin-left rounded-full bg-primary transition-transform duration-300"
+                                  style={{
+                                    transform: `scaleX(${Math.min(1, student.driveScore / 100)})`,
+                                    transitionTimingFunction: 'var(--ease-out)',
+                                  }}
+                                />
+                              </span>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -1238,53 +1570,8 @@ export const LandingPage: React.FC = () => {
         <div className="wrap">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
             <div>
-              <div className="inline-flex items-center gap-2.5">
-                <svg
-                  width="24"
-                  height="24"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  aria-hidden="true"
-                  className="shrink-0"
-                >
-                  <rect
-                    x="1.25"
-                    y="1.25"
-                    width="21.5"
-                    height="21.5"
-                    rx="5"
-                    fill="#ffffff"
-                    stroke="#e6e6e6"
-                    strokeWidth="1.5"
-                  />
-                  <rect
-                    x="5.5"
-                    y="6.75"
-                    width="13"
-                    height="2.25"
-                    rx="1.125"
-                    fill="#0075de"
-                  />
-                  <rect
-                    x="5.5"
-                    y="10.875"
-                    width="9.5"
-                    height="2.25"
-                    rx="1.125"
-                    fill="#000000"
-                  />
-                  <rect
-                    x="5.5"
-                    y="15"
-                    width="6.25"
-                    height="2.25"
-                    rx="1.125"
-                    fill="#615d59"
-                  />
-                </svg>
-                <span className="text-[15px] font-semibold tracking-tight text-ink">
-                  StudentRank
-                </span>
+              <div className="inline-flex">
+                <BrandLogo />
               </div>
               <h2 className="mt-3 text-[1.5rem] sm:text-[1.75rem] font-bold leading-[1.2] tracking-[-0.02em] text-ink">
                 Open verified branch shortlists or update a student profile
@@ -1298,14 +1585,14 @@ export const LandingPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-3 shrink-0">
               <Link
                 to="/leaderboard"
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-primary px-6 py-2.5 text-[15px] font-medium text-on-primary transition-colors duration-150 hover:bg-primary-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className="btn-press inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-primary px-6 py-2.5 text-[15px] font-medium text-on-primary hover:bg-primary-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <span>View leaderboard</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
               <Link
                 to={secondaryHeroTarget}
-                className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-hairline bg-surface px-6 py-2.5 text-[15px] font-medium text-ink transition-colors duration-150 hover:bg-canvas-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className="btn-press inline-flex min-h-[44px] items-center justify-center rounded-full border border-hairline bg-surface px-6 py-2.5 text-[15px] font-medium text-ink hover:bg-canvas-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 {user ? secondaryHeroLabel : 'Create student profile'}
               </Link>
@@ -1336,15 +1623,30 @@ export const LandingPage: React.FC = () => {
             <Link to="/admin" className="hover:text-ink transition-colors duration-150">
               Admin Console
             </Link>
-            <Link to="/login" className="hover:text-ink transition-colors duration-150">
-              Sign In
-            </Link>
-            <Link
-              to="/register"
-              className="hover:text-ink transition-colors duration-150"
-            >
-              Register
-            </Link>
+            {user?.role === 'admin' && (
+              <Link
+                to="/admin/export"
+                className="hover:text-ink transition-colors duration-150"
+              >
+                Export CSV
+              </Link>
+            )}
+            {!user && (
+              <>
+                <Link
+                  to="/login"
+                  className="hover:text-ink transition-colors duration-150"
+                >
+                  Sign In
+                </Link>
+                <Link
+                  to="/register"
+                  className="hover:text-ink transition-colors duration-150"
+                >
+                  Register
+                </Link>
+              </>
+            )}
           </nav>
         </div>
       </footer>

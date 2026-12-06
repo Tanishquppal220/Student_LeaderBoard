@@ -57,7 +57,7 @@ export const GitHubCallbackPage: React.FC = () => {
         success('GitHub account connected and verified!');
         await refreshProfile();
         setTimeout(() => {
-          navigate('/student');
+          navigate('/student/platforms');
         }, 1500);
       } catch (err: unknown) {
         setStatus('error');
@@ -74,7 +74,7 @@ export const GitHubCallbackPage: React.FC = () => {
   }, [searchParams, navigate, refreshProfile, success, error]);
 
   return (
-    <div className="flex min-h-[calc(100vh-3.5rem)] items-center justify-center bg-canvas-soft px-4 py-12">
+    <div className="flex min-h-full items-center justify-center bg-canvas-soft px-4 py-12">
       <div className="w-full max-w-md rounded-xl border border-hairline bg-surface p-8 shadow-level-2 text-center">
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-canvas-soft border border-hairline mb-6">
           <GithubIcon className="h-8 w-8 text-ink" />
@@ -122,10 +122,10 @@ export const GitHubCallbackPage: React.FC = () => {
               <Button
                 variant="utility"
                 className="w-full"
-                onClick={() => navigate('/student')}
+                onClick={() => navigate('/student/platforms')}
               >
                 <ArrowLeft className="h-4 w-4 mr-2" />
-                Return to Student Hub
+                Return to Connected Platforms
               </Button>
             </div>
           </div>

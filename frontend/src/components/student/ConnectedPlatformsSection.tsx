@@ -31,10 +31,12 @@ const GithubIcon: React.FC<{ className?: string }> = ({ className = 'h-5 w-5' })
 
 interface ConnectedPlatformsSectionProps {
   onScoreUpdated: () => void;
+  compact?: boolean;
 }
 
 export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps> = ({
   onScoreUpdated,
+  compact = false,
 }) => {
   const { studentProfile } = useAuth();
   const { success, error, info } = useToast();
@@ -163,23 +165,51 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
   const profileGithubUsername = studentProfile?.github_username?.trim() || null;
 
   return (
-    <div className="rounded-xl border border-hairline bg-surface p-6 sm:p-8 shadow-level-1">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-hairline gap-2">
+    <div
+      className={
+        compact
+          ? 'rounded-lg border border-hairline bg-surface p-5 sm:p-6'
+          : 'rounded-xl border border-hairline bg-surface p-6 sm:p-8 shadow-level-1'
+      }
+    >
+      <div
+        className={`flex flex-col sm:flex-row sm:items-center justify-between border-b border-hairline gap-2 ${
+          compact ? 'pb-3.5' : 'pb-4'
+        }`}
+      >
         <div>
-          <h2 className="text-xl font-bold tracking-heading-2 text-ink flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-sticker-green" />
-            Connected Coding Platforms
+          <h2
+            className={`font-semibold text-ink flex items-center gap-2 ${
+              compact ? 'text-base' : 'text-xl font-bold tracking-heading-2'
+            }`}
+          >
+            <Sparkles
+              className={`${compact ? 'h-4 w-4' : 'h-5 w-5'} text-sticker-green`}
+            />
+            {compact ? 'Connected platforms' : 'Connected Coding Platforms'}
           </h2>
-          <p className="text-xs text-ink-muted mt-0.5">
-            Link third-party engineering platforms to autonomously compute verified
-            portfolio metrics.
-          </p>
+          {!compact && (
+            <p className="text-xs text-ink-muted mt-0.5">
+              Link third-party engineering platforms to autonomously compute verified
+              portfolio metrics.
+            </p>
+          )}
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6">
+      <div
+        className={
+          compact
+            ? 'grid grid-cols-1 md:grid-cols-2 gap-3.5 mt-4'
+            : 'grid grid-cols-1 md:grid-cols-2 gap-4 mt-6'
+        }
+      >
         {/* --- 1. GitHub Card --- */}
-        <div className="rounded-lg border border-hairline bg-canvas-soft p-5 flex flex-col justify-between">
+        <div
+          className={`rounded-lg border border-hairline bg-canvas-soft flex flex-col justify-between ${
+            compact ? 'p-4' : 'p-5'
+          }`}
+        >
           <div>
             <div className="flex items-center justify-between">
               <div className="flex items-center space-x-3">
@@ -333,7 +363,11 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
         </div>
 
         {/* --- 2. LeetCode Card --- */}
-        <div className="rounded-lg border border-hairline bg-canvas-soft p-5 flex flex-col justify-between">
+        <div
+          className={`rounded-lg border border-hairline bg-canvas-soft flex flex-col justify-between ${
+            compact ? 'p-4' : 'p-5'
+          }`}
+        >
           <div>
             <div className="flex items-center justify-between">
               <div className="flex items-center space-x-3">
@@ -478,9 +512,11 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
       </div>
 
       {/* --- Upcoming Platforms Note --- */}
-      <p className="mt-5 pt-4 border-t border-hairline text-xs text-ink-muted">
-        Upcoming platform integrations: Codeforces and CodeChef support coming soon.
-      </p>
+      {!compact && (
+        <p className="mt-5 pt-4 border-t border-hairline text-xs text-ink-muted">
+          Upcoming platform integrations: Codeforces and CodeChef support coming soon.
+        </p>
+      )}
 
       {/* LeetCode Connect Modal Overlay */}
       {isLeetCodeModalOpen && (

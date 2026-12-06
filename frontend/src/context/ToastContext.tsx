@@ -58,7 +58,7 @@ export const ToastProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`pointer-events-auto flex items-center justify-between p-3.5 rounded-lg border border-hairline bg-surface shadow-level-2 transition-all transform duration-200 animate-in fade-in slide-in-from-bottom-2 ${
+            className={`toast-item pointer-events-auto flex items-center justify-between p-3.5 rounded-lg border border-hairline bg-surface shadow-level-2 ${
               t.type === 'success'
                 ? 'border-sticker-green/40'
                 : t.type === 'error'

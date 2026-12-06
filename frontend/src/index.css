@@ -59,6 +59,11 @@
     0 0.175px 1.041px rgba(0, 0, 0, 0.01), 0 0.8px 2.925px rgba(0, 0, 0, 0.02),
     0 2.025px 7.847px rgba(0, 0, 0, 0.027), 0 4px 18px rgba(0, 0, 0, 0.04);
   --shadow-level-2: 0 23px 52px rgba(0, 0, 0, 0.05), 0 4px 18px rgba(0, 0, 0, 0.04);
+
+  /* Motion Curves (Emil Kowalski / Animate tokens) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 @layer base {
@@ -181,6 +186,98 @@
   }
 }
 
+@keyframes sr-enter-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sr-fade-only {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Tactile button press feedback */
+.btn-press {
+  transition-property: transform, background-color, border-color, color;
+  transition-duration: 160ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.btn-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Subtle hover lift strictly gated to true hover pointers */
+.card-hover {
+  transition:
+    transform 200ms var(--ease-out),
+    box-shadow 200ms var(--ease-out),
+    border-color 200ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card-hover:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-level-1);
+    border-color: #d6d3ce;
+  }
+}
+
+/* Staggered mount reveal for hero & showcase items */
+.hero-enter {
+  animation: sr-enter-up 420ms var(--ease-out) both;
+}
+
+.hero-enter-delay-1 {
+  animation-delay: 50ms;
+}
+
+.hero-enter-delay-2 {
+  animation-delay: 100ms;
+}
+
+.hero-enter-delay-3 {
+  animation-delay: 145ms;
+}
+
+/* One-shot marketing section scroll reveal */
+.reveal-up {
+  opacity: 0;
+  transform: translateY(12px);
+  transition:
+    opacity 420ms var(--ease-out),
+    transform 420ms var(--ease-out);
+}
+
+.reveal-up[data-visible='true'] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Toast @starting-style entrance (no keyframes so rapid toasts stay smooth) */
+.toast-item {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 400ms ease,
+    transform 400ms ease;
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -193,5 +290,27 @@
 
   .statement-word.is-accent {
     color: var(--color-primary);
+  }
+
+  .btn-press:active:not(:disabled),
+  .card-hover:hover {
+    transform: none;
+  }
+
+  .hero-enter {
+    animation-name: sr-fade-only;
+    animation-duration: 200ms;
+  }
+
+  .reveal-up {
+    transform: none;
+    transition: opacity 220ms ease;
+  }
+
+  .toast-item {
+    @starting-style {
+      opacity: 0;
+      transform: none;
+    }
   }
 }

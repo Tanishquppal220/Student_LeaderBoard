@@ -6,6 +6,7 @@ import type { StudentScoreBreakdown } from '../../types';
 
 interface ScoreBreakdownCardProps {
   lastUpdated?: number;
+  compact?: boolean;
 }
 
 const CATEGORY_COLORS: Record<string, string> = {
@@ -22,6 +23,7 @@ const CATEGORY_COLORS: Record<string, string> = {
 
 export const ScoreBreakdownCard: React.FC<ScoreBreakdownCardProps> = ({
   lastUpdated,
+  compact = false,
 }) => {
   const [breakdown, setBreakdown] = useState<StudentScoreBreakdown | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -101,23 +103,43 @@ export const ScoreBreakdownCard: React.FC<ScoreBreakdownCardProps> = ({
   const tier = getTier(breakdown.composite_score);
 
   return (
-    <div className="rounded-lg border border-hairline bg-surface p-6 sm:p-7">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-hairline">
+    <div
+      className={
+        compact
+          ? 'rounded-lg border border-hairline bg-surface p-4 sm:p-5'
+          : 'rounded-lg border border-hairline bg-surface p-6 sm:p-7'
+      }
+    >
+      <div
+        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-hairline ${
+          compact ? 'pb-3.5' : 'pb-5 gap-3'
+        }`}
+      >
         <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="text-lg font-semibold tracking-title text-ink">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2
+              className={`font-semibold tracking-title text-ink ${
+                compact ? 'text-sm' : 'text-lg'
+              }`}
+            >
               Score composition
             </h2>
             <Badge variant={tier.variant}>{tier.label}</Badge>
           </div>
-          <p className="mt-1 text-[13px] text-ink-muted">
-            Weighted points across 9 evaluation parameters using diminishing-returns
-            saturation curves.
-          </p>
+          {!compact && (
+            <p className="mt-1 text-[13px] text-ink-muted">
+              Weighted points across 9 evaluation dimensions reflecting verified impact
+              and consistency.
+            </p>
+          )}
         </div>
         <div className="text-left sm:text-right shrink-0">
-          <p className="text-xs text-ink-muted">Total score</p>
-          <p className="text-xl font-bold text-ink tabular-nums">
+          {!compact && <p className="text-xs text-ink-muted">Total score</p>}
+          <p
+            className={`font-bold text-ink tabular-nums ${
+              compact ? 'text-base' : 'text-xl'
+            }`}
+          >
             {breakdown.composite_score.toFixed(1)}
             <span className="text-xs font-normal text-ink-muted ml-1">/ 100</span>
           </p>
@@ -125,47 +147,82 @@ export const ScoreBreakdownCard: React.FC<ScoreBreakdownCardProps> = ({
       </div>
 
       {/* Dimensional Breakdown Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 pt-5">
-        {Object.entries(breakdown.dimensions).map(([key, dim]) => {
-          const colorClass = CATEGORY_COLORS[key] || 'bg-primary';
-          const proficiency = Math.min(100, Math.max(0, dim.normalized));
-          return (
-            <div
-              key={key}
-              className="p-4 rounded-md bg-canvas-soft border border-hairline"
-            >
-              <div className="flex items-center justify-between gap-2 text-[13px] mb-2">
-                <span className="font-medium text-ink">{dim.name}</span>
-                <span className="font-semibold text-ink tabular-nums shrink-0">
-                  +{dim.points_earned.toFixed(2)} pts
-                </span>
+      {compact ? (
+        <div className="space-y-3 pt-3.5">
+          {Object.entries(breakdown.dimensions).map(([key, dim]) => {
+            const colorClass = CATEGORY_COLORS[key] || 'bg-primary';
+            const proficiency = Math.min(100, Math.max(0, dim.normalized));
+            return (
+              <div key={key} className="space-y-1">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-ink truncate">
+                    {dim.name}{' '}
+                    <span className="text-[11px] font-normal text-ink-muted tabular-nums">
+                      ({dim.weight}%)
+                    </span>
+                  </span>
+                  <span className="font-semibold text-ink tabular-nums shrink-0">
+                    +{dim.points_earned.toFixed(2)}
+                    <span className="text-[11px] font-normal text-ink-muted ml-1">
+                      pts
+                    </span>
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-canvas-soft overflow-hidden">
+                  <div
+                    className={`h-full transition-[width] duration-300 rounded-full ${colorClass}`}
+                    style={{ width: `${proficiency}%` }}
+                  />
+                </div>
               </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 pt-5">
+          {Object.entries(breakdown.dimensions).map(([key, dim]) => {
+            const colorClass = CATEGORY_COLORS[key] || 'bg-primary';
+            const proficiency = Math.min(100, Math.max(0, dim.normalized));
+            return (
+              <div
+                key={key}
+                className="p-4 rounded-md bg-canvas-soft border border-hairline"
+              >
+                <div className="flex items-center justify-between gap-2 text-[13px] mb-2">
+                  <span className="font-medium text-ink">{dim.name}</span>
+                  <span className="font-semibold text-ink tabular-nums shrink-0">
+                    +{dim.points_earned.toFixed(2)} pts
+                  </span>
+                </div>
 
-              <div className="h-1.5 w-full rounded-full bg-surface border border-hairline overflow-hidden">
-                <div
-                  className={`h-full transition-[width] duration-300 rounded-full ${colorClass}`}
-                  style={{ width: `${proficiency}%` }}
-                />
+                <div className="h-1.5 w-full rounded-full bg-surface border border-hairline overflow-hidden">
+                  <div
+                    className={`h-full transition-[width] duration-300 rounded-full ${colorClass}`}
+                    style={{ width: `${proficiency}%` }}
+                  />
+                </div>
+
+                <div className="flex justify-between items-center text-xs text-ink-muted mt-2 tabular-nums">
+                  <span>Proficiency {dim.normalized.toFixed(1)}%</span>
+                  <span>
+                    Weight {dim.weight}% (max {dim.weight.toFixed(1)} pts)
+                  </span>
+                </div>
               </div>
+            );
+          })}
+        </div>
+      )}
 
-              <div className="flex justify-between items-center text-xs text-ink-muted mt-2 tabular-nums">
-                <span>Proficiency {dim.normalized.toFixed(1)}%</span>
-                <span>
-                  Weight {dim.weight}% (max {dim.weight.toFixed(1)} pts)
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="mt-5 p-3.5 rounded-md bg-canvas-soft border border-hairline flex items-start gap-2.5 text-[13px] text-ink-secondary">
-        <Info className="h-4 w-4 shrink-0 text-primary mt-0.5" aria-hidden="true" />
-        <span>
-          Diminishing-returns saturation curves reward consistent quality across
-          categories rather than repetitive low-effort entries in a single track.
-        </span>
-      </div>
+      {!compact && (
+        <div className="mt-5 p-3.5 rounded-md bg-canvas-soft border border-hairline flex items-start gap-2.5 text-[13px] text-ink-secondary">
+          <Info className="h-4 w-4 shrink-0 text-primary mt-0.5" aria-hidden="true" />
+          <span>
+            Balanced multi-dimension scoring rewards consistent verified quality across
+            categories rather than repetitive low-effort entries in a single track.
+          </span>
+        </div>
+      )}
     </div>
   );
 };

@@ -11,7 +11,6 @@ import {
   Plus,
   Trash2,
   ExternalLink,
-  Calendar,
   CheckCircle2,
   Clock,
   HelpCircle,
@@ -44,16 +43,49 @@ interface AchievementSectionProps {
   onRefresh: () => void;
 }
 
-interface TabConfig {
+type FacetKey = 'all' | AchievementCategory;
+
+interface FacetConfig {
   key: AchievementCategory;
   label: string;
+  singularLabel: string;
   icon: React.ComponentType<{ className?: string }>;
   variant: StickerVariant;
   count: number;
+  isEvaluated: boolean;
 }
 
 type EvaluatedAchievement =
   Project | Certification | Hackathon | Internship | Publication;
+
+interface NormalizedEntry {
+  id: string;
+  category: AchievementCategory;
+  categoryLabel: string;
+  categoryVariant: StickerVariant;
+  title: string;
+  subtitle?: string | null;
+  detailBadge?: string | null;
+  techText?: string | null;
+  metaText?: string | null;
+  links: Array<{ label: string; href: string }>;
+  isEvaluated: boolean;
+  verificationStatus?: VerificationStatus;
+  scoreAwarded?: number | null;
+  hasCrawlError: boolean;
+  rawItem: EvaluatedAchievement | null;
+  createdAt: string;
+  priority: number;
+}
+
+const STATUS_PRIORITY: Record<string, number> = {
+  NEEDS_CLARIFICATION: 0,
+  PROCESSING: 1,
+  FLAGGED_FOR_REVIEW: 2,
+  PENDING: 3,
+  REJECTED: 4,
+  VERIFIED: 5,
+};
 
 const AchievementStatusChip: React.FC<{
   status?: VerificationStatus;
@@ -76,7 +108,7 @@ const AchievementStatusChip: React.FC<{
       badgeContent = (
         <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/10 text-amber-600 border border-amber-500/20 animate-pulse">
           <Clock className="h-3 w-3 mr-1 shrink-0" />
-          <span className="truncate max-w-[220px]">
+          <span className="truncate max-w-[200px]">
             {liveStage?.stageLabel || 'Analyzing...'}
             {typeof liveStage?.progressPct === 'number'
               ? ` (${liveStage.progressPct}%)`
@@ -118,7 +150,7 @@ const AchievementStatusChip: React.FC<{
       badgeContent = liveStage ? (
         <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/10 text-amber-600 border border-amber-500/20 animate-pulse">
           <Clock className="h-3 w-3 mr-1 shrink-0" />
-          <span className="truncate max-w-[220px]">{liveStage.stageLabel}</span>
+          <span className="truncate max-w-[200px]">{liveStage.stageLabel}</span>
         </span>
       ) : (
         <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-canvas-soft text-ink-muted border border-hairline">
@@ -151,18 +183,17 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
   onRefresh,
 }) => {
   const { success, error } = useToast();
-  const [activeTab, setActiveTab] = useState<AchievementCategory>('certifications');
+  const [activeFacet, setActiveFacet] = useState<FacetKey>('all');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  // Scorecard modal state (resolve live item from profile by id)
-  const [selectedAchievementId, setSelectedAchievementId] = useState<string | null>(
-    null
-  );
+  const [selectedTarget, setSelectedTarget] = useState<{
+    id: string;
+    category: AchievementCategory;
+  } | null>(null);
   const [isScorecardOpen, setIsScorecardOpen] = useState(false);
   const [liveStages, setLiveStages] = useState<Record<string, EvaluationStageInfo>>({});
 
-  // Real-time WebSocket connection to stream review stages & refresh achievements
   useLeaderboardSocket({
     enabled: true,
     onEvent: (event) => {
@@ -203,62 +234,78 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
     },
   });
 
-  const tabs: TabConfig[] = [
-    {
-      key: 'certifications',
-      label: 'Certifications',
-      icon: Award,
-      variant: 'sky',
-      count: profile.certifications?.length || 0,
-    },
-    {
-      key: 'mooc-courses',
-      label: 'MOOCs',
-      icon: BookOpen,
-      variant: 'purple',
-      count: profile.mooc_courses?.length || 0,
-    },
-    {
-      key: 'hackathons',
-      label: 'Hackathons',
-      icon: Trophy,
-      variant: 'orange',
-      count: profile.hackathons?.length || 0,
-    },
+  const facets: FacetConfig[] = [
     {
       key: 'projects',
       label: 'Projects',
+      singularLabel: 'Project',
       icon: Code2,
       variant: 'teal',
       count: profile.projects?.length || 0,
-    },
-    {
-      key: 'publications',
-      label: 'Publications',
-      icon: FileText,
-      variant: 'pink',
-      count: profile.publications?.length || 0,
+      isEvaluated: true,
     },
     {
       key: 'internships',
       label: 'Internships',
+      singularLabel: 'Internship',
       icon: Briefcase,
       variant: 'green',
       count: profile.internships?.length || 0,
+      isEvaluated: true,
+    },
+    {
+      key: 'certifications',
+      label: 'Certifications',
+      singularLabel: 'Certification',
+      icon: Award,
+      variant: 'sky',
+      count: profile.certifications?.length || 0,
+      isEvaluated: true,
+    },
+    {
+      key: 'hackathons',
+      label: 'Hackathons',
+      singularLabel: 'Hackathon',
+      icon: Trophy,
+      variant: 'orange',
+      count: profile.hackathons?.length || 0,
+      isEvaluated: true,
+    },
+    {
+      key: 'publications',
+      label: 'Publications',
+      singularLabel: 'Publication',
+      icon: FileText,
+      variant: 'pink',
+      count: profile.publications?.length || 0,
+      isEvaluated: true,
+    },
+    {
+      key: 'mooc-courses',
+      label: 'MOOCs',
+      singularLabel: 'MOOC',
+      icon: BookOpen,
+      variant: 'purple',
+      count: profile.mooc_courses?.length || 0,
+      isEvaluated: false,
     },
     {
       key: 'workshops',
       label: 'Workshops',
+      singularLabel: 'Workshop',
       icon: Wrench,
       variant: 'brown',
       count: profile.workshops?.length || 0,
+      isEvaluated: false,
     },
     {
       key: 'leadership',
       label: 'Leadership',
+      singularLabel: 'Leadership',
       icon: Users,
       variant: 'indigo',
       count: profile.leadership_roles?.length || 0,
+      isEvaluated: false,
     },
   ];
 
@@ -279,13 +326,13 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
     }
   };
 
-  const openScorecard = (item: EvaluatedAchievement) => {
-    setSelectedAchievementId(item.id);
+  const openScorecard = (id: string, category: AchievementCategory) => {
+    setSelectedTarget({ id, category });
     setIsScorecardOpen(true);
   };
 
   const resolveSelectedAchievement = (): EvaluatedAchievement | null => {
-    if (!selectedAchievementId) return null;
+    if (!selectedTarget) return null;
     const listMap: Partial<Record<AchievementCategory, EvaluatedAchievement[]>> = {
       certifications: profile.certifications,
       hackathons: profile.hackathons,
@@ -293,640 +340,455 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
       publications: profile.publications,
       internships: profile.internships,
     };
-    const items = listMap[activeTab] || [];
-    return items.find((it) => it.id === selectedAchievementId) || null;
+    const items = listMap[selectedTarget.category] || [];
+    return items.find((it) => it.id === selectedTarget.id) || null;
   };
 
+  const buildAllEntries = (): NormalizedEntry[] => {
+    const entries: NormalizedEntry[] = [];
+
+    for (const item of profile.projects || []) {
+      const repo = item.github_url || item.repo_url;
+      const live = item.live_url || item.demo_url;
+      const links: Array<{ label: string; href: string }> = [];
+      if (repo) links.push({ label: 'Source', href: repo });
+      if (live) links.push({ label: 'Live Demo', href: live });
+      const techDisplay = Array.isArray(item.tech_stack)
+        ? item.tech_stack.join(', ')
+        : item.tech_stack;
+
+      entries.push({
+        id: item.id,
+        category: 'projects',
+        categoryLabel: 'Project',
+        categoryVariant: 'teal',
+        title: item.title,
+        subtitle: item.description,
+        techText: techDisplay,
+        links,
+        isEvaluated: true,
+        verificationStatus: item.verification_status,
+        scoreAwarded: item.score_awarded,
+        hasCrawlError: Boolean(
+          (item.ai_evaluation as Record<string, unknown> | null)?.crawl_error
+        ),
+        rawItem: item,
+        createdAt: item.created_at,
+        priority: STATUS_PRIORITY[item.verification_status || 'PENDING'] ?? 3,
+      });
+    }
+
+    for (const item of profile.internships || []) {
+      const company = item.company || item.company_name || 'Internship';
+      entries.push({
+        id: item.id,
+        category: 'internships',
+        categoryLabel: 'Internship',
+        categoryVariant: 'green',
+        title: company,
+        subtitle: item.role,
+        metaText: item.duration_months ? `${item.duration_months} month tenure` : null,
+        links: [],
+        isEvaluated: true,
+        verificationStatus: item.verification_status,
+        scoreAwarded: item.score_awarded,
+        hasCrawlError: false,
+        rawItem: item,
+        createdAt: item.created_at,
+        priority: STATUS_PRIORITY[item.verification_status || 'PENDING'] ?? 3,
+      });
+    }
+
+    for (const item of profile.certifications || []) {
+      entries.push({
+        id: item.id,
+        category: 'certifications',
+        categoryLabel: 'Certification',
+        categoryVariant: 'sky',
+        title: item.title,
+        subtitle: item.issuer,
+        metaText: item.issue_date ? `Issued ${item.issue_date}` : null,
+        links: item.credential_url
+          ? [{ label: 'Verify', href: item.credential_url }]
+          : [],
+        isEvaluated: true,
+        verificationStatus: item.verification_status,
+        scoreAwarded: item.score_awarded,
+        hasCrawlError: false,
+        rawItem: item,
+        createdAt: item.created_at,
+        priority: STATUS_PRIORITY[item.verification_status || 'PENDING'] ?? 3,
+      });
+    }
+
+    for (const item of profile.hackathons || []) {
+      const name = item.name || item.event_name || 'Hackathon';
+      entries.push({
+        id: item.id,
+        category: 'hackathons',
+        categoryLabel: 'Hackathon',
+        categoryVariant: 'orange',
+        title: name,
+        subtitle: item.organizer
+          ? `Organized by ${item.organizer}`
+          : item.project_title || null,
+        detailBadge: item.position || null,
+        links: item.project_url
+          ? [{ label: 'View Project', href: item.project_url }]
+          : [],
+        isEvaluated: true,
+        verificationStatus: item.verification_status,
+        scoreAwarded: item.score_awarded,
+        hasCrawlError: false,
+        rawItem: item,
+        createdAt: item.created_at,
+        priority: STATUS_PRIORITY[item.verification_status || 'PENDING'] ?? 3,
+      });
+    }
+
+    for (const item of profile.publications || []) {
+      const doi = item.doi_url || item.doi_or_url;
+      entries.push({
+        id: item.id,
+        category: 'publications',
+        categoryLabel: 'Publication',
+        categoryVariant: 'pink',
+        title: item.title,
+        subtitle: item.journal_or_conference,
+        metaText:
+          item.year || item.publication_date
+            ? `Published ${item.year || item.publication_date}`
+            : null,
+        links: doi ? [{ label: 'DOI / Paper', href: doi }] : [],
+        isEvaluated: true,
+        verificationStatus: item.verification_status,
+        scoreAwarded: item.score_awarded,
+        hasCrawlError: false,
+        rawItem: item,
+        createdAt: item.created_at,
+        priority: STATUS_PRIORITY[item.verification_status || 'PENDING'] ?? 3,
+      });
+    }
+
+    for (const item of profile.mooc_courses || []) {
+      entries.push({
+        id: item.id,
+        category: 'mooc-courses',
+        categoryLabel: 'MOOC',
+        categoryVariant: 'purple',
+        title: item.course_name,
+        subtitle: item.platform,
+        metaText: item.completion_date ? `Completed ${item.completion_date}` : null,
+        links: item.certificate_url
+          ? [{ label: 'Certificate', href: item.certificate_url }]
+          : [],
+        isEvaluated: false,
+        hasCrawlError: false,
+        rawItem: null,
+        createdAt: item.created_at,
+        priority: 6,
+      });
+    }
+
+    for (const item of profile.workshops || []) {
+      const rawItem = item as unknown as {
+        name?: string;
+        title?: string;
+        role?: string;
+        organizer?: string;
+        date?: string;
+        attended_date?: string;
+        certificate_url?: string | null;
+      };
+      entries.push({
+        id: item.id,
+        category: 'workshops',
+        categoryLabel: 'Workshop',
+        categoryVariant: 'brown',
+        title: rawItem.name || rawItem.title || 'Workshop',
+        subtitle: rawItem.role || rawItem.organizer || null,
+        metaText:
+          rawItem.date || rawItem.attended_date
+            ? `Attended ${rawItem.date || rawItem.attended_date}`
+            : null,
+        links: rawItem.certificate_url
+          ? [{ label: 'Proof', href: rawItem.certificate_url }]
+          : [],
+        isEvaluated: false,
+        hasCrawlError: false,
+        rawItem: null,
+        createdAt: item.created_at,
+        priority: 6,
+      });
+    }
+
+    for (const item of profile.leadership_roles || []) {
+      const rawItem = item as unknown as {
+        club_or_org?: string;
+        organization?: string;
+        role?: string;
+        position?: string;
+        start_date?: string;
+        end_date?: string | null;
+      };
+      entries.push({
+        id: item.id,
+        category: 'leadership',
+        categoryLabel: 'Leadership',
+        categoryVariant: 'indigo',
+        title: rawItem.club_or_org || rawItem.organization || 'Organization',
+        subtitle: rawItem.role || rawItem.position || null,
+        metaText: rawItem.start_date
+          ? `${rawItem.start_date} – ${rawItem.end_date || 'Present'}`
+          : null,
+        links: [],
+        isEvaluated: false,
+        hasCrawlError: false,
+        rawItem: null,
+        createdAt: item.created_at,
+        priority: 6,
+      });
+    }
+
+    entries.sort((a, b) => {
+      if (a.priority !== b.priority) return a.priority - b.priority;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+
+    return entries;
+  };
+
+  const totalEntries = facets.reduce((sum, f) => sum + f.count, 0);
+  const allEntries = buildAllEntries();
+  const visibleEntries =
+    activeFacet === 'all'
+      ? allEntries
+      : allEntries.filter((entry) => entry.category === activeFacet);
+
+  const activeFacetInfo =
+    activeFacet === 'all' ? null : facets.find((f) => f.key === activeFacet) || null;
   const currentSelectedAchievement = resolveSelectedAchievement();
 
-  const renderActiveList = () => {
-    switch (activeTab) {
-      case 'certifications':
-        if (!profile.certifications?.length)
-          return renderEmptyState('No certifications added yet.');
-        return (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {profile.certifications.map((item) => (
-              <div
-                key={item.id}
-                onClick={() => openScorecard(item)}
-                className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 hover:border-hairline-strong transition-all cursor-pointer group"
+  return (
+    <section
+      aria-label="Portfolio records"
+      className="rounded-lg border border-hairline bg-surface p-5 sm:p-6"
+    >
+      {/* Unified Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-hairline">
+        <div>
+          <h2 className="text-base font-semibold text-ink">
+            Portfolio records{' '}
+            <span className="font-mono text-xs text-ink-muted font-normal ml-1">
+              ({visibleEntries.length}
+              {activeFacet !== 'all' ? ` of ${totalEntries}` : ''})
+            </span>
+          </h2>
+          <p className="text-xs text-ink-muted mt-0.5">
+            Action-needed and processing submissions appear first. Click any evaluated
+            card to inspect its scorecard.
+          </p>
+        </div>
+
+        <Button
+          variant="primary"
+          size="sm"
+          className="shrink-0 self-start sm:self-auto"
+          onClick={() => setIsAddModalOpen(true)}
+        >
+          <Plus className="h-4 w-4 mr-1.5" />
+          <span>Add entry</span>
+        </Button>
+      </div>
+
+      {/* Horizontal Category Facet Filter Strip */}
+      <div
+        role="group"
+        aria-label="Filter portfolio by category"
+        className="flex flex-wrap items-center gap-1.5 py-3.5 border-b border-hairline"
+      >
+        <button
+          type="button"
+          aria-pressed={activeFacet === 'all'}
+          onClick={() => setActiveFacet('all')}
+          className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors duration-150 cursor-pointer ${
+            activeFacet === 'all'
+              ? 'border-primary bg-primary text-on-primary'
+              : 'border-hairline bg-canvas-soft text-ink-secondary hover:text-ink hover:bg-[#eceae8]'
+          }`}
+        >
+          All ({totalEntries})
+        </button>
+
+        {facets.map((facet) => {
+          const Icon = facet.icon;
+          const isSelected = activeFacet === facet.key;
+          return (
+            <button
+              key={facet.key}
+              type="button"
+              aria-pressed={isSelected}
+              onClick={() => setActiveFacet(facet.key)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors duration-150 cursor-pointer ${
+                isSelected
+                  ? 'border-primary bg-primary text-on-primary'
+                  : 'border-hairline bg-canvas-soft text-ink-secondary hover:text-ink hover:bg-[#eceae8]'
+              }`}
+            >
+              <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>{facet.label}</span>
+              <span
+                className={`tabular-nums text-[11px] ${
+                  isSelected ? 'text-on-primary/80' : 'text-ink-muted'
+                }`}
               >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h4 className="font-semibold text-sm text-ink group-hover:text-primary transition-colors">
-                      {item.title}
-                    </h4>
-                    <p className="text-xs text-ink-muted mt-0.5">{item.issuer}</p>
-                    <div className="mt-2">
+                {facet.count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Polymorphic Portfolio Cards */}
+      {visibleEntries.length === 0 ? (
+        <div className="text-center py-10 px-4 mt-4 rounded-lg border border-dashed border-hairline bg-canvas-soft/60">
+          <p className="text-sm font-medium text-ink">
+            {activeFacetInfo
+              ? `No ${activeFacetInfo.label.toLowerCase()} added yet.`
+              : 'Your portfolio has no records yet.'}
+          </p>
+          <p className="mt-1 text-xs text-ink-muted">
+            Add verified projects, internships, certifications, or milestones to build
+            your StudentRank score.
+          </p>
+          <Button
+            variant="primary"
+            size="sm"
+            className="mt-4"
+            onClick={() => setIsAddModalOpen(true)}
+          >
+            <Plus className="h-4 w-4 mr-1.5" />
+            <span>
+              {activeFacetInfo ? `Add ${activeFacetInfo.singularLabel}` : 'Add record'}
+            </span>
+          </Button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 mt-4">
+          {visibleEntries.map((entry) => (
+            <div
+              key={`${entry.category}-${entry.id}`}
+              onClick={() => {
+                if (entry.isEvaluated) {
+                  openScorecard(entry.id, entry.category);
+                }
+              }}
+              className={`p-4 rounded-lg border border-hairline bg-surface flex flex-col justify-between transition-all ${
+                entry.isEvaluated
+                  ? 'hover:shadow-level-1 hover:border-hairline-strong cursor-pointer group'
+                  : ''
+              }`}
+            >
+              <div>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <Badge variant={entry.categoryVariant}>{entry.categoryLabel}</Badge>
+                    {entry.isEvaluated && (
                       <AchievementStatusChip
-                        status={item.verification_status}
-                        scoreAwarded={item.score_awarded}
-                        liveStage={liveStages[item.id]}
-                        onClick={() => openScorecard(item)}
+                        status={entry.verificationStatus}
+                        scoreAwarded={entry.scoreAwarded}
+                        liveStage={liveStages[entry.id]}
+                        hasCrawlError={entry.hasCrawlError}
+                        onClick={() => openScorecard(entry.id, entry.category)}
                       />
-                    </div>
+                    )}
+                    {entry.detailBadge && (
+                      <Badge variant="orange" className="text-[10px]">
+                        {entry.detailBadge}
+                      </Badge>
+                    )}
                   </div>
+
                   <Button
                     variant="ghost"
                     size="sm"
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleDelete('certifications', item.id);
+                      handleDelete(entry.category, entry.id);
                     }}
-                    isLoading={deletingId === item.id}
+                    isLoading={deletingId === entry.id}
                     title="Delete record"
                   >
                     <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
                   </Button>
                 </div>
-                <div className="mt-3 flex items-center justify-between text-xs text-ink-muted border-t border-hairline pt-2.5">
-                  <span className="flex items-center space-x-1">
-                    <Calendar className="h-3.5 w-3.5" />
-                    <span>Issued: {item.issue_date}</span>
-                  </span>
-                  <div className="flex items-center space-x-3">
-                    <span className="text-[11px] text-primary flex items-center font-medium group-hover:underline">
-                      <Sparkles className="h-3 w-3 mr-1" />
-                      Scorecard
-                    </span>
-                    {item.credential_url && (
-                      <a
-                        href={item.credential_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="flex items-center space-x-1 text-ink-muted hover:text-ink font-medium"
-                      >
-                        <span>Verify</span>
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    )}
-                  </div>
-                </div>
+
+                <h3
+                  className={`font-semibold text-sm text-ink mt-2 ${
+                    entry.isEvaluated
+                      ? 'group-hover:text-primary transition-colors'
+                      : ''
+                  }`}
+                >
+                  {entry.title}
+                </h3>
+
+                {entry.subtitle && (
+                  <p className="text-xs text-ink-muted mt-1 line-clamp-2">
+                    {entry.subtitle}
+                  </p>
+                )}
+
+                {entry.techText && (
+                  <p className="text-xs text-ink-secondary font-mono bg-canvas-soft px-2 py-1 rounded-xs mt-2.5 truncate">
+                    {entry.techText}
+                  </p>
+                )}
               </div>
-            ))}
-          </div>
-        );
 
-      case 'mooc-courses':
-        if (!profile.mooc_courses?.length)
-          return renderEmptyState('No MOOC courses added yet.');
-        return (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {profile.mooc_courses.map((item) => (
-              <div
-                key={item.id}
-                className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 transition-all"
-              >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h4 className="font-semibold text-sm text-ink">
-                      {item.course_name}
-                    </h4>
-                    <Badge variant="purple" className="mt-1">
-                      {item.platform}
-                    </Badge>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    type="button"
-                    onClick={() => handleDelete('mooc-courses', item.id)}
-                    isLoading={deletingId === item.id}
-                  >
-                    <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
-                  </Button>
-                </div>
-                <div className="mt-3 flex items-center justify-between text-xs text-ink-muted border-t border-hairline pt-2.5">
-                  <span>Completed: {item.completion_date}</span>
-                  {item.certificate_url && (
-                    <a
-                      href={item.certificate_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center space-x-1 text-primary hover:underline font-medium"
-                    >
-                      <span>Certificate</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        );
-
-      case 'hackathons':
-        if (!profile.hackathons?.length)
-          return renderEmptyState('No hackathons added yet.');
-        return (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {profile.hackathons.map((item) => {
-              const name = item.name || item.event_name;
-              return (
-                <div
-                  key={item.id}
-                  onClick={() => openScorecard(item)}
-                  className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 hover:border-hairline-strong transition-all cursor-pointer group"
-                >
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h4 className="font-semibold text-sm text-ink group-hover:text-primary transition-colors">
-                        {name}
-                      </h4>
-                      <p className="text-xs text-ink-secondary mt-0.5">
-                        {item.organizer
-                          ? `Organized by: ${item.organizer}`
-                          : `Project: ${item.project_title || ''}`}
-                      </p>
-                      <div className="flex items-center space-x-2 mt-2">
-                        <AchievementStatusChip
-                          status={item.verification_status}
-                          scoreAwarded={item.score_awarded}
-                          liveStage={liveStages[item.id]}
-                          onClick={() => openScorecard(item)}
-                        />
-                        {item.position && (
-                          <Badge variant="orange" className="text-[10px]">
-                            {item.position}
-                          </Badge>
-                        )}
-                      </div>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDelete('hackathons', item.id);
-                      }}
-                      isLoading={deletingId === item.id}
-                    >
-                      <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
-                    </Button>
-                  </div>
-                  <div className="mt-3 flex items-center justify-between text-xs text-ink-muted border-t border-hairline pt-2.5">
-                    <span className="text-[11px] text-primary flex items-center font-medium group-hover:underline">
-                      <Sparkles className="h-3 w-3 mr-1" />
-                      Scorecard
-                    </span>
-                    {item.project_url && (
-                      <a
-                        href={item.project_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="flex items-center space-x-1 text-primary hover:underline font-medium"
-                      >
-                        <span>View Project</span>
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        );
-
-      case 'projects':
-        if (!profile.projects?.length)
-          return renderEmptyState('No projects added yet.');
-        return (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {profile.projects.map((item) => {
-              const techDisplay = Array.isArray(item.tech_stack)
-                ? item.tech_stack.join(', ')
-                : item.tech_stack;
-              const repo = item.github_url || item.repo_url;
-              const live = item.live_url || item.demo_url;
-
-              return (
-                <div
-                  key={item.id}
-                  onClick={() => openScorecard(item)}
-                  className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 hover:border-hairline-strong transition-all cursor-pointer group"
-                >
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h4 className="font-semibold text-sm text-ink group-hover:text-primary transition-colors">
-                        {item.title}
-                      </h4>
-                      {item.description && (
-                        <p className="text-xs text-ink-muted mt-1 line-clamp-2">
-                          {item.description}
-                        </p>
-                      )}
-                      <div className="mt-2">
-                        <AchievementStatusChip
-                          status={item.verification_status}
-                          scoreAwarded={item.score_awarded}
-                          liveStage={liveStages[item.id]}
-                          hasCrawlError={Boolean(
-                            (item.ai_evaluation as Record<string, unknown> | null)
-                              ?.crawl_error
-                          )}
-                          onClick={() => openScorecard(item)}
-                        />
-                      </div>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDelete('projects', item.id);
-                      }}
-                      isLoading={deletingId === item.id}
-                    >
-                      <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
-                    </Button>
-                  </div>
-                  {techDisplay && (
-                    <p className="text-xs text-ink-secondary font-mono bg-canvas-soft p-1.5 rounded-xs mt-2.5 truncate">
-                      {techDisplay}
-                    </p>
-                  )}
-                  <div className="mt-3 flex items-center justify-between text-xs border-t border-hairline pt-2.5">
-                    <span className="text-[11px] text-primary flex items-center font-medium group-hover:underline">
-                      <Sparkles className="h-3 w-3 mr-1" />
-                      Scorecard
-                    </span>
-                    <div className="flex items-center space-x-3">
-                      {repo && (
-                        <a
-                          href={repo}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="text-primary hover:underline font-medium flex items-center space-x-1"
-                        >
-                          <span>Source</span>
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      )}
-                      {live && (
-                        <a
-                          href={live}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="text-primary hover:underline font-medium flex items-center space-x-1"
-                        >
-                          <span>Live Demo</span>
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        );
-
-      case 'publications':
-        if (!profile.publications?.length)
-          return renderEmptyState('No publications added yet.');
-        return (
-          <div className="grid grid-cols-1 gap-3">
-            {profile.publications.map((item) => {
-              const doi = item.doi_url || item.doi_or_url;
-              return (
-                <div
-                  key={item.id}
-                  onClick={() => openScorecard(item)}
-                  className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 hover:border-hairline-strong transition-all cursor-pointer flex items-start justify-between group"
-                >
-                  <div>
-                    <h4 className="font-semibold text-sm text-ink group-hover:text-primary transition-colors">
-                      {item.title}
-                    </h4>
-                    <p className="text-xs text-ink-muted mt-0.5">
-                      {item.journal_or_conference} • Published:{' '}
-                      {item.year || item.publication_date}
-                    </p>
-                    <div className="mt-2 flex items-center space-x-2">
-                      <AchievementStatusChip
-                        status={item.verification_status}
-                        scoreAwarded={item.score_awarded}
-                        liveStage={liveStages[item.id]}
-                        onClick={() => openScorecard(item)}
-                      />
-                      <span className="text-[11px] text-primary flex items-center font-medium group-hover:underline ml-2">
+              {(entry.isEvaluated || entry.metaText || entry.links.length > 0) && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted border-t border-hairline pt-2.5">
+                  <div className="flex items-center gap-3">
+                    {entry.isEvaluated && (
+                      <span className="text-[11px] text-primary flex items-center font-medium group-hover:underline">
                         <Sparkles className="h-3 w-3 mr-1" />
                         Scorecard
                       </span>
-                    </div>
-                    {doi && (
-                      <a
-                        href={doi}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="text-xs text-primary hover:underline font-medium flex items-center space-x-1 mt-2"
-                      >
-                        <span>DOI / Paper Link</span>
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
                     )}
+                    {entry.metaText && <span>{entry.metaText}</span>}
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDelete('publications', item.id);
-                    }}
-                    isLoading={deletingId === item.id}
-                  >
-                    <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
-                  </Button>
-                </div>
-              );
-            })}
-          </div>
-        );
 
-      case 'internships':
-        if (!profile.internships?.length)
-          return renderEmptyState('No internships added yet.');
-        return (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {profile.internships.map((item) => {
-              const company = item.company || item.company_name;
-              return (
-                <div
-                  key={item.id}
-                  onClick={() => openScorecard(item)}
-                  className="p-4 rounded-lg border border-hairline bg-surface hover:shadow-level-1 hover:border-hairline-strong transition-all cursor-pointer group"
-                >
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h4 className="font-semibold text-sm text-ink group-hover:text-primary transition-colors">
-                        {company}
-                      </h4>
-                      <p className="text-xs text-ink-secondary">{item.role}</p>
-                      <div className="mt-2">
-                        <AchievementStatusChip
-                          status={item.verification_status}
-                          scoreAwarded={item.score_awarded}
-                          liveStage={liveStages[item.id]}
-                          onClick={() => openScorecard(item)}
-                        />
-                      </div>
+                  {entry.links.length > 0 && (
+                    <div className="flex items-center gap-3">
+                      {entry.links.map((link) => (
+                        <a
+                          key={link.label}
+                          href={link.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-primary hover:underline font-medium inline-flex items-center gap-1"
+                        >
+                          <span>{link.label}</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      ))}
                     </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDelete('internships', item.id);
-                      }}
-                      isLoading={deletingId === item.id}
-                    >
-                      <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
-                    </Button>
-                  </div>
-                  <div className="mt-3 flex items-center justify-between text-xs text-ink-muted border-t border-hairline pt-2">
-                    <span className="text-[11px] text-primary flex items-center font-medium group-hover:underline">
-                      <Sparkles className="h-3 w-3 mr-1" />
-                      Scorecard
-                    </span>
-                    {item.duration_months && (
-                      <span>{item.duration_months} month tenure</span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        );
-
-      case 'workshops':
-        if (!profile.workshops?.length)
-          return renderEmptyState('No workshops added yet.');
-        return (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {profile.workshops.map((item) => (
-              <div
-                key={item.id}
-                className="p-4 rounded-lg border border-hairline bg-surface"
-              >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h4 className="font-semibold text-sm text-ink">{item.title}</h4>
-                    <p className="text-xs text-ink-muted">{item.organizer}</p>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    type="button"
-                    onClick={() => handleDelete('workshops', item.id)}
-                    isLoading={deletingId === item.id}
-                  >
-                    <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
-                  </Button>
-                </div>
-                <div className="mt-3 flex items-center justify-between text-xs text-ink-muted border-t border-hairline pt-2">
-                  <span>Attended: {item.attended_date}</span>
-                  {item.certificate_url && (
-                    <a
-                      href={item.certificate_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-primary hover:underline flex items-center space-x-1 font-medium"
-                    >
-                      <span>Proof</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
                   )}
                 </div>
-              </div>
-            ))}
-          </div>
-        );
-
-      case 'leadership':
-        if (!profile.leadership_roles?.length)
-          return renderEmptyState('No leadership roles recorded yet.');
-        return (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {profile.leadership_roles.map((item) => (
-              <div
-                key={item.id}
-                className="p-4 rounded-lg border border-hairline bg-surface"
-              >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h4 className="font-semibold text-sm text-ink">
-                      {item.organization}
-                    </h4>
-                    <Badge variant="indigo" className="mt-1">
-                      {item.position}
-                    </Badge>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    type="button"
-                    onClick={() => handleDelete('leadership', item.id)}
-                    isLoading={deletingId === item.id}
-                  >
-                    <Trash2 className="h-4 w-4 text-ink-muted hover:text-red-500" />
-                  </Button>
-                </div>
-                <div className="mt-3 text-xs text-ink-muted border-t border-hairline pt-2">
-                  <span>
-                    Tenure: {item.start_date} to {item.end_date || 'Present'}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        );
-    }
-  };
-
-  const renderEmptyState = (message: string) => (
-    <div className="text-center py-12 px-4 rounded-xl border border-dashed border-hairline bg-surface">
-      <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-canvas-soft text-ink-muted">
-        <Plus className="h-5 w-5" />
-      </div>
-      <p className="mt-3 text-sm font-medium text-ink-secondary">{message}</p>
-      <p className="mt-1 text-xs text-ink-muted">
-        Add verified records to build your comprehensive student rank.
-      </p>
-      <Button
-        variant="primary"
-        size="md"
-        className="mt-4"
-        onClick={() => setIsAddModalOpen(true)}
-      >
-        <Plus className="h-4 w-4 mr-1.5" />
-        Add Record
-      </Button>
-    </div>
-  );
-
-  const totalEntries = tabs.reduce((sum, t) => sum + t.count, 0);
-  const activeTabInfo = tabs.find((t) => t.key === activeTab);
-
-  const handleCategoryKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const keys = tabs.map((t) => t.key);
-    const currentIndex = keys.indexOf(activeTab);
-    let nextIndex = -1;
-
-    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
-      nextIndex = (currentIndex + 1) % keys.length;
-    } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-      nextIndex = (currentIndex - 1 + keys.length) % keys.length;
-    } else if (e.key === 'Home') {
-      nextIndex = 0;
-    } else if (e.key === 'End') {
-      nextIndex = keys.length - 1;
-    }
-
-    if (nextIndex !== -1) {
-      e.preventDefault();
-      const nextKey = keys[nextIndex];
-      setActiveTab(nextKey);
-      document.getElementById(`achievement-cat-${nextKey}`)?.focus();
-    }
-  };
-
-  return (
-    <div className="mt-0 flex flex-col md:flex-row gap-6 items-start">
-      {/* Left Category Sidebar */}
-      <aside className="w-full md:w-64 shrink-0 rounded-xl border border-hairline bg-surface p-3 shadow-level-1">
-        <div className="flex items-center justify-between px-2 pb-2.5 mb-2 border-b border-hairline">
-          <span className="text-[11px] font-semibold text-ink-muted uppercase tracking-eyebrow">
-            Categories
-          </span>
-          <span className="text-[11px] font-mono text-ink-muted">
-            {totalEntries} total
-          </span>
+              )}
+            </div>
+          ))}
         </div>
-
-        <div
-          role="tablist"
-          aria-label="Achievement categories"
-          onKeyDown={handleCategoryKeyDown}
-          className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-1 gap-1.5"
-        >
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.key;
-            return (
-              <button
-                key={tab.key}
-                id={`achievement-cat-${tab.key}`}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                tabIndex={isActive ? 0 : -1}
-                onClick={() => setActiveTab(tab.key)}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs sm:text-sm transition-all cursor-pointer text-left ${
-                  isActive
-                    ? 'bg-primary/10 text-primary border border-primary/25 font-semibold shadow-2xs'
-                    : 'text-ink-secondary hover:text-ink hover:bg-canvas-soft border border-transparent font-medium'
-                }`}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{tab.label}</span>
-                </span>
-                <Badge
-                  variant={tab.variant}
-                  className="px-1.5 py-0 text-[10px] shrink-0"
-                >
-                  {tab.count}
-                </Badge>
-              </button>
-            );
-          })}
-        </div>
-      </aside>
-
-      {/* Main Category Content Area */}
-      <div className="flex-1 min-w-0 w-full">
-        {/* Category Header with Prominent Add Entry Button */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 pb-4 border-b border-hairline">
-          <div>
-            <h3 className="text-lg font-bold tracking-heading-3 text-ink">
-              {activeTabInfo?.label} Portfolio
-            </h3>
-            <p className="text-xs text-ink-muted mt-0.5">
-              All submitted items are automatically evaluated and verified using AI
-              rubrics.
-            </p>
-          </div>
-          <Button
-            variant="primary"
-            size="lg"
-            className="shrink-0"
-            onClick={() => setIsAddModalOpen(true)}
-          >
-            <Plus className="h-5 w-5 mr-2" />
-            Add Entry
-          </Button>
-        </div>
-
-        {/* Category Entries */}
-        {renderActiveList()}
-      </div>
+      )}
 
       {/* Add Modal */}
       <AddAchievementModal
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
-        category={activeTab}
+        category={activeFacet === 'all' ? 'projects' : activeFacet}
+        allowCategorySelect={activeFacet === 'all'}
         existingProjectUrls={(profile.projects || [])
           .map((p) => p.github_url || p.repo_url || '')
           .filter(Boolean)}
@@ -938,17 +800,13 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
         isOpen={isScorecardOpen}
         onClose={() => {
           setIsScorecardOpen(false);
-          setSelectedAchievementId(null);
+          setSelectedTarget(null);
         }}
         achievement={currentSelectedAchievement}
-        category={activeTab}
-        liveStage={
-          currentSelectedAchievement
-            ? liveStages[currentSelectedAchievement.id]
-            : undefined
-        }
+        category={selectedTarget?.category || 'projects'}
+        liveStage={selectedTarget ? liveStages[selectedTarget.id] : undefined}
         onClarificationSent={onRefresh}
       />
-    </div>
+    </section>
   );
 };

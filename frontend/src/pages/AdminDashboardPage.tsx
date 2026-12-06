@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Search,
   CheckCircle,
@@ -8,11 +9,7 @@ import {
   RefreshCw,
   ChevronLeft,
   ChevronRight,
-  Users,
-  Sliders,
-  BarChart3,
   FileSpreadsheet,
-  ShieldAlert,
   RotateCcw,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
@@ -23,7 +20,6 @@ import { useToast } from '../context/ToastContext';
 import { StudentInspectionModal } from '../components/admin/StudentInspectionModal';
 import { ScoringFormulaTab } from '../components/admin/ScoringFormulaTab';
 import { AnalyticsDashboardTab } from '../components/admin/AnalyticsDashboardTab';
-import { PlacementExportModal } from '../components/admin/PlacementExportModal';
 import { AdminTriageQueueTab } from '../components/admin/AdminTriageQueueTab';
 import {
   PROGRAM_OPTIONS,
@@ -34,17 +30,43 @@ import {
 
 type AdminTab = 'directory' | 'scoring' | 'analytics' | 'triage';
 
-const ADMIN_TABS: Array<{ key: AdminTab; label: string }> = [
-  { key: 'directory', label: 'Student directory' },
-  { key: 'scoring', label: 'Scoring formula' },
-  { key: 'analytics', label: 'Analytics & insights' },
-  { key: 'triage', label: 'AI triage queue' },
-];
+const VALID_ADMIN_TABS = new Set<AdminTab>([
+  'directory',
+  'scoring',
+  'analytics',
+  'triage',
+]);
+
+const ADMIN_SECTION_TITLES: Record<AdminTab, { title: string; subtitle: string }> = {
+  directory: {
+    title: 'Student directory',
+    subtitle:
+      'Verify credentials, inspect portfolio proofs, and manage student records.',
+  },
+  scoring: {
+    title: 'Scoring formula',
+    subtitle: 'Tune composite evaluation weights across the 9 scoring parameters.',
+  },
+  analytics: {
+    title: 'Analytics & insights',
+    subtitle:
+      'Monitor cohort distributions, verification coverage, and category averages.',
+  },
+  triage: {
+    title: 'AI triage queue',
+    subtitle:
+      'Review automated evaluation scores and approve or override flagged items.',
+  },
+};
 
 export const AdminDashboardPage: React.FC = () => {
   const { success, error } = useToast();
-  const [activeTab, setActiveTab] = useState<AdminTab>('directory');
-  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [searchParams] = useSearchParams();
+  const rawTab = searchParams.get('tab');
+  const activeTab: AdminTab =
+    rawTab && VALID_ADMIN_TABS.has(rawTab as AdminTab)
+      ? (rawTab as AdminTab)
+      : 'directory';
   const [students, setStudents] = useState<StudentProfile[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -92,8 +114,10 @@ export const AdminDashboardPage: React.FC = () => {
   }, [page, pageSize, search, program, branch, batch, verificationStatus, error]);
 
   useEffect(() => {
-    fetchStudents();
-  }, [fetchStudents]);
+    if (activeTab === 'directory') {
+      fetchStudents();
+    }
+  }, [activeTab, fetchStudents]);
 
   const handleToggleVerify = async (student: StudentProfile) => {
     setTogglingId(student.id);
@@ -132,31 +156,6 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
-  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const keys = ADMIN_TABS.map((t) => t.key);
-    const currentIndex = keys.indexOf(activeTab);
-    let nextIndex = -1;
-
-    if (e.key === 'ArrowRight') {
-      nextIndex = (currentIndex + 1) % keys.length;
-    } else if (e.key === 'ArrowLeft') {
-      nextIndex = (currentIndex - 1 + keys.length) % keys.length;
-    } else if (e.key === 'Home') {
-      nextIndex = 0;
-    } else if (e.key === 'End') {
-      nextIndex = keys.length - 1;
-    }
-
-    if (nextIndex !== -1) {
-      e.preventDefault();
-      const nextKey = keys[nextIndex];
-      setActiveTab(nextKey);
-      const nextBtn = document.getElementById(`admin-tab-${nextKey}`);
-      nextBtn?.focus();
-      nextBtn?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }
-  };
-
   const hasActiveFilters =
     Boolean(search.trim()) ||
     program !== 'All Programs' ||
@@ -177,81 +176,38 @@ export const AdminDashboardPage: React.FC = () => {
     'w-full rounded-xs border border-hairline bg-surface px-2.5 py-1.5 text-[13px] text-ink transition-colors duration-150 hover:border-[#cfccc7] focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20';
 
   return (
-    <div className="min-h-[calc(100vh-3.5rem)] bg-canvas-soft py-8 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-full bg-canvas-soft py-8 px-4 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-7xl">
         {/* Header */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-hairline">
           <div>
             <h1 className="text-[26px] font-bold tracking-heading-2 leading-[1.23] text-ink">
-              Admin student governance
+              {ADMIN_SECTION_TITLES[activeTab].title}
             </h1>
             <p className="text-sm text-ink-muted mt-1">
-              Verify credentials, inspect portfolio proofs, manage scoring weights, and
-              export shortlists.
+              {ADMIN_SECTION_TITLES[activeTab].subtitle}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setIsExportModalOpen(true)}
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Export placement CSV</span>
-            </Button>
-            <Button
-              variant="utility"
-              size="sm"
-              onClick={fetchStudents}
-              isLoading={isLoading}
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Refresh</span>
-            </Button>
-          </div>
-        </div>
-
-        {/* Navigation Tabs */}
-        <div
-          role="tablist"
-          aria-label="Admin workspace sections"
-          onKeyDown={handleTabKeyDown}
-          className="flex items-center gap-1 overflow-x-auto border-b border-hairline mt-6"
-        >
-          {ADMIN_TABS.map((tab) => {
-            const isSelected = activeTab === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                id={`admin-tab-${tab.key}`}
-                aria-selected={isSelected}
-                tabIndex={isSelected ? 0 : -1}
-                onClick={() => setActiveTab(tab.key)}
-                className={`relative flex items-center gap-2 px-4 py-2.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer ${
-                  isSelected
-                    ? 'text-primary font-semibold after:absolute after:inset-x-0 after:bottom-0 after:border-b-2 after:border-primary'
-                    : 'text-ink-secondary hover:text-ink'
-                }`}
+            <Link to="/admin/export">
+              <Button variant="primary" size="sm">
+                <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Export placement CSV</span>
+              </Button>
+            </Link>
+            {activeTab === 'directory' && (
+              <Button
+                variant="utility"
+                size="sm"
+                onClick={fetchStudents}
+                isLoading={isLoading}
               >
-                {tab.key === 'directory' && (
-                  <Users className="h-4 w-4" aria-hidden="true" />
-                )}
-                {tab.key === 'scoring' && (
-                  <Sliders className="h-4 w-4" aria-hidden="true" />
-                )}
-                {tab.key === 'analytics' && (
-                  <BarChart3 className="h-4 w-4" aria-hidden="true" />
-                )}
-                {tab.key === 'triage' && (
-                  <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-                )}
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Refresh</span>
+              </Button>
+            )}
+          </div>
         </div>
 
         {activeTab === 'triage' ? (
@@ -659,12 +615,6 @@ export const AdminDashboardPage: React.FC = () => {
           studentId={selectedStudentId}
           onClose={() => setSelectedStudentId(null)}
           onStatusChanged={fetchStudents}
-        />
-
-        {/* Placement CSV Export Modal */}
-        <PlacementExportModal
-          isOpen={isExportModalOpen}
-          onClose={() => setIsExportModalOpen(false)}
         />
       </div>
     </div>
