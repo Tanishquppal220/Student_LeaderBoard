@@ -15,6 +15,7 @@ from app.models.user import StudentProfile
 from app.schemas.connected_account import (
     ConnectedAccountResponse,
     GitHubOAuthCallbackRequest,
+    GitHubReposResponse,
     LeetCodeConnectRequest,
     PlatformSyncResponse,
 )
@@ -46,6 +47,54 @@ async def list_my_connected_accounts(
     )
     result = await db.execute(stmt)
     return result.scalars().all()
+
+
+@router.get(
+    "/github/repos",
+    response_model=GitHubReposResponse,
+    summary="List repositories from student's connected GitHub account",
+)
+async def list_my_github_repositories(
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    """Fetch repositories from the student's connected GitHub OAuth account or handle."""
+    stmt = select(ConnectedAccount).where(
+        ConnectedAccount.student_id == current_profile.id,
+        ConnectedAccount.platform == PlatformType.GITHUB,
+    )
+    res = await db.execute(stmt)
+    account = res.scalar_one_or_none()
+
+    access_token = account.access_token if account else None
+    username = (
+        account.username if account else None
+    ) or current_profile.github_username
+
+    if not access_token and not username:
+        return GitHubReposResponse(connected=False, username=None, repos=[])
+
+    provider = get_platform_provider(PlatformType.GITHUB)
+    try:
+        repos = await provider.list_repositories(
+            username=username, access_token=access_token
+        )
+        return GitHubReposResponse(
+            connected=True,
+            username=username,
+            repos=repos,
+        )
+    except Exception as exc:
+        logger.warning(
+            "Failed to list GitHub repos for student_id=%s username=%s: %s",
+            current_profile.id,
+            username,
+            exc,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to fetch GitHub repositories: {exc}",
+        )
 
 
 @router.get(

@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -53,3 +53,30 @@ class PlatformSyncResponse(BaseModel):
     last_synced_at: datetime
     cooldown_remaining_seconds: int = 0
     metrics: Dict[str, Any] = Field(default_factory=dict)
+
+
+class GitHubRepoSummary(BaseModel):
+    """Summary of a GitHub repository available for one-click project import."""
+
+    id: int
+    name: str
+    full_name: str
+    html_url: str
+    description: Optional[str] = None
+    homepage: Optional[str] = None
+    language: Optional[str] = None
+    topics: List[str] = Field(default_factory=list)
+    stargazers_count: int = 0
+    forks_count: int = 0
+    private: bool = False
+    fork: bool = False
+    default_branch: str = "main"
+    updated_at: Optional[str] = None
+
+
+class GitHubReposResponse(BaseModel):
+    """List of repositories fetched from the student's connected GitHub account."""
+
+    connected: bool
+    username: Optional[str] = None
+    repos: List[GitHubRepoSummary] = Field(default_factory=list)

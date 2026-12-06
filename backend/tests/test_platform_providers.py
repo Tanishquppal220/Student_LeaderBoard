@@ -1,6 +1,8 @@
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
+from httpx import AsyncClient
 
 from app.models.connected_account import PlatformType
 from app.services.platforms import (
@@ -137,3 +139,118 @@ async def test_leetcode_fetch_metrics_mocked():
                 assert metrics.stats["hard_solved"] == 10
                 assert metrics.stats["contest_rating"] == 1720.5
                 assert metrics.normalized_score > 0.0
+
+
+@pytest.mark.asyncio
+async def test_github_list_repositories_unit():
+    provider = GitHubProvider()
+    mock_resp = MagicMock(spec=httpx.Response)
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = [
+        {
+            "id": 101,
+            "name": "ai-leaderboard",
+            "full_name": "octocat/ai-leaderboard",
+            "html_url": "https://github.com/octocat/ai-leaderboard",
+            "description": "Leaderboard platform",
+            "homepage": "https://demo.octocat.dev",
+            "language": "Python",
+            "topics": ["fastapi", "react"],
+            "stargazers_count": 14,
+            "forks_count": 2,
+            "private": False,
+            "fork": False,
+            "default_branch": "main",
+            "updated_at": "2026-12-01T10:00:00Z",
+        }
+    ]
+
+    with (
+        patch("httpx.AsyncClient.get", new=AsyncMock(return_value=mock_resp)),
+        patch(
+            "app.services.platforms.github.get_cached_json",
+            new=AsyncMock(return_value=None),
+        ),
+        patch(
+            "app.services.platforms.github.set_cached_json",
+            new=AsyncMock(return_value=True),
+        ),
+    ):
+        repos = await provider.list_repositories(username="octocat")
+
+    assert len(repos) == 1
+    assert repos[0]["name"] == "ai-leaderboard"
+    assert repos[0]["homepage"] == "https://demo.octocat.dev"
+
+
+@pytest.mark.asyncio
+async def test_list_github_repos_endpoint(client: AsyncClient):
+    import uuid
+
+    suffix = uuid.uuid4().hex[:6]
+    email = f"ghrepos.{suffix}@univ.edu"
+    password = "Password123!"
+    reg_num = f"2026{int(uuid.uuid4().int % 1000000):06d}"
+
+    await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": email,
+            "password": password,
+            "name": "GH Repos Student",
+            "registration_number": reg_num,
+            "program": "BTech",
+            "branch": "CSE",
+            "batch": 2026,
+        },
+    )
+    login_res = await client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": password},
+    )
+    headers = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
+
+    # Unconnected GitHub returns connected=False
+    empty_res = await client.get("/api/v1/platforms/github/repos", headers=headers)
+    assert empty_res.status_code == 200
+    assert empty_res.json() == {"connected": False, "username": None, "repos": []}
+
+    # Set github_username on profile and mock provider list_repositories
+    await client.put(
+        "/api/v1/students/me",
+        headers=headers,
+        json={"github_username": "octocat"},
+    )
+    mock_repos = [
+        {
+            "id": 101,
+            "name": "ai-leaderboard",
+            "full_name": "octocat/ai-leaderboard",
+            "html_url": "https://github.com/octocat/ai-leaderboard",
+            "description": "Leaderboard platform",
+            "homepage": "https://demo.octocat.dev",
+            "language": "Python",
+            "topics": ["fastapi", "react"],
+            "stargazers_count": 14,
+            "forks_count": 2,
+            "private": False,
+            "fork": False,
+            "default_branch": "main",
+            "updated_at": "2026-12-01T10:00:00Z",
+        }
+    ]
+
+    with patch.object(
+        GitHubProvider,
+        "list_repositories",
+        new=AsyncMock(return_value=mock_repos),
+    ):
+        repos_res = await client.get("/api/v1/platforms/github/repos", headers=headers)
+
+    assert repos_res.status_code == 200
+    data = repos_res.json()
+    assert data["connected"] is True
+    assert data["username"] == "octocat"
+    assert len(data["repos"]) == 1
+    assert data["repos"][0]["name"] == "ai-leaderboard"
+    assert data["repos"][0]["homepage"] == "https://demo.octocat.dev"

@@ -1,6 +1,6 @@
 import logging
 import math
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
 
 import httpx
@@ -211,3 +211,87 @@ class GitHubProvider(BasePlatformProvider):
                 ttl_seconds=86400,
             )
             return result
+
+    async def list_repositories(
+        self,
+        username: Optional[str] = None,
+        access_token: Optional[str] = None,
+        limit: int = 50,
+    ) -> List[Dict[str, Any]]:
+        """Fetch recent repositories for an authenticated or public GitHub user."""
+        if not username and not access_token:
+            raise ValueError("Either a GitHub username or access token is required.")
+
+        cache_key = (
+            f"platform:github:repos:{username.lower()}"
+            if (username and not access_token)
+            else None
+        )
+        if cache_key:
+            cached = await get_cached_json(cache_key)
+            if isinstance(cached, list):
+                return cached
+
+        headers = {
+            "Accept": "application/vnd.github.v3+json",
+            "User-Agent": "StudentLeaderboard/1.0",
+        }
+        if access_token:
+            headers["Authorization"] = f"Bearer {access_token}"
+            url = (
+                f"https://api.github.com/user/repos"
+                f"?per_page={limit}&sort=updated&affiliation=owner,collaborator"
+            )
+        else:
+            url = f"https://api.github.com/users/{username}/repos?per_page={limit}&sort=updated"
+
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(url, headers=headers)
+            if resp.status_code == 404:
+                raise ValueError(f"GitHub user '{username}' was not found.")
+            if resp.status_code == 401:
+                raise ValueError("GitHub access token expired or unauthorized.")
+            if resp.status_code == 403:
+                raise ValueError(
+                    "GitHub API rate limit exceeded while listing repositories."
+                )
+            if resp.status_code != 200:
+                raise ValueError(
+                    f"GitHub API returned HTTP {resp.status_code} while listing repositories."
+                )
+
+            raw_repos = resp.json()
+            repos: List[Dict[str, Any]] = []
+            for r in raw_repos:
+                repos.append(
+                    {
+                        "id": int(r.get("id", 0)),
+                        "name": r.get("name", ""),
+                        "full_name": r.get("full_name", ""),
+                        "html_url": r.get("html_url", ""),
+                        "description": r.get("description"),
+                        "homepage": r.get("homepage") or None,
+                        "language": r.get("language"),
+                        "topics": r.get("topics") or [],
+                        "stargazers_count": int(r.get("stargazers_count", 0)),
+                        "forks_count": int(r.get("forks_count", 0)),
+                        "private": bool(r.get("private", False)),
+                        "fork": bool(r.get("fork", False)),
+                        "default_branch": r.get("default_branch", "main"),
+                        "updated_at": r.get("updated_at"),
+                    }
+                )
+
+            # Put public non-fork repositories first
+            repos.sort(
+                key=lambda item: (
+                    item["private"],
+                    item["fork"],
+                    -item["stargazers_count"],
+                )
+            )
+
+            if cache_key:
+                await set_cached_json(cache_key, repos, ttl_seconds=300)
+
+            return repos
