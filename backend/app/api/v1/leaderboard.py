@@ -62,32 +62,6 @@ def _calculate_dimension_score(
     return round(float(profile.composite_score or 0.0), 2)
 
 
-def _compute_badges(profile: StudentProfile, rank: Optional[int] = None) -> List[str]:
-    """Compute highlight badges for a student."""
-    badges: List[str] = []
-    if rank == 1:
-        badges.append("Rank #1")
-    elif rank == 2:
-        badges.append("Rank #2")
-    elif rank == 3:
-        badges.append("Rank #3")
-
-    if float(profile.cgpa or 0.0) >= 9.0:
-        badges.append("Dean's List")
-    if float(profile.github_score or 0.0) >= 60.0:
-        badges.append("Open Source Star")
-    if float(profile.leetcode_score or 0.0) >= 60.0:
-        badges.append("Algorithm Ace")
-    if hasattr(profile, "hackathons") and profile.hackathons:
-        badges.append("Hackathon Winner")
-    if hasattr(profile, "certifications") and profile.certifications:
-        badges.append("Certified Engineer")
-    if hasattr(profile, "publications") and profile.publications:
-        badges.append("Published Researcher")
-
-    return badges[:3]
-
-
 def _compute_custom_weighted_score(
     profile: StudentProfile,
     w_coding: float,
@@ -141,25 +115,10 @@ def _build_item(
         composite_score=float(profile.composite_score or 0.0),
         dimension_score=dim_score,
         is_verified=profile.is_verified,
-        top_badges=_compute_badges(profile, rank),
     )
 
 
 def _serialize_profile_for_cache(profile: StudentProfile) -> dict:
-    static_badges: List[str] = []
-    if float(profile.cgpa or 0.0) >= 9.0:
-        static_badges.append("Dean's List")
-    if float(profile.github_score or 0.0) >= 60.0:
-        static_badges.append("Open Source Star")
-    if float(profile.leetcode_score or 0.0) >= 60.0:
-        static_badges.append("Algorithm Ace")
-    if hasattr(profile, "hackathons") and profile.hackathons:
-        static_badges.append("Hackathon Winner")
-    if hasattr(profile, "certifications") and profile.certifications:
-        static_badges.append("Certified Engineer")
-    if hasattr(profile, "publications") and profile.publications:
-        static_badges.append("Published Researcher")
-
     overall_score = float(profile.composite_score or 0.0)
     coding_score = round(
         (float(profile.github_score or 0.0) + float(profile.leetcode_score or 0.0))
@@ -191,7 +150,6 @@ def _serialize_profile_for_cache(profile: StudentProfile) -> dict:
             "innovation": innovation_score,
         },
         "is_verified": profile.is_verified,
-        "static_badges": static_badges,
     }
 
 
@@ -201,16 +159,6 @@ def _build_item_from_cache(
     dimension: LeaderboardDimension,
     score: Optional[float] = None,
 ) -> LeaderboardStudentItem:
-    badges: List[str] = []
-    if rank == 1:
-        badges.append("Rank #1")
-    elif rank == 2:
-        badges.append("Rank #2")
-    elif rank == 3:
-        badges.append("Rank #3")
-    badges.extend(cached.get("static_badges", []))
-    top_badges = badges[:3]
-
     dim_score = (
         float(score)
         if score is not None
@@ -237,7 +185,6 @@ def _build_item_from_cache(
         composite_score=float(cached.get("composite_score", 0.0)),
         dimension_score=dim_score,
         is_verified=cached.get("is_verified", True),
-        top_badges=top_badges,
     )
 
 
@@ -813,7 +760,6 @@ async def get_public_student_showcase(
         composite_score=float(student.composite_score or 0.0),
         overall_rank=overall_rank,
         cohort_rank=cohort_rank,
-        top_badges=_compute_badges(student, overall_rank),
         breakdown=breakdown,
         certifications=student.certifications,
         hackathons=student.hackathons,

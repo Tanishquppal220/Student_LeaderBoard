@@ -7,11 +7,9 @@ import {
   Plus,
   BarChart3,
   Link2,
-  Trophy,
   Layers,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { apiClient } from '../api/client';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { ProfileEditModal } from '../components/student/ProfileEditModal';
@@ -19,16 +17,13 @@ import { AddAchievementModal } from '../components/student/AddAchievementModal';
 import { AchievementSection } from '../components/student/AchievementSection';
 import { ConnectedPlatformsSection } from '../components/student/ConnectedPlatformsSection';
 import { ScoreBreakdownCard } from '../components/student/ScoreBreakdownCard';
-import { BadgeGallery } from '../components/badges/BadgeGallery';
-import type { BadgeDefinition, StudentBadgesResponse } from '../types';
 
-type DashboardTab = 'achievements' | 'breakdown' | 'platforms' | 'badges';
+type DashboardTab = 'achievements' | 'breakdown' | 'platforms';
 
 const DASHBOARD_TABS: Array<{ key: DashboardTab; label: string }> = [
   { key: 'achievements', label: 'Achievements' },
   { key: 'breakdown', label: 'Score breakdown' },
   { key: 'platforms', label: 'Connected platforms' },
-  { key: 'badges', label: 'Badges & honors' },
 ];
 
 export const StudentProfilePage: React.FC = () => {
@@ -37,28 +32,13 @@ export const StudentProfilePage: React.FC = () => {
   const [isAddAchievementOpen, setIsAddAchievementOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<DashboardTab>('achievements');
   const [scoreRefreshKey, setScoreRefreshKey] = useState(0);
-  const [badges, setBadges] = useState<BadgeDefinition[]>([]);
-  const [isLoadingBadges, setIsLoadingBadges] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
-
-  const fetchBadges = async () => {
-    try {
-      setIsLoadingBadges(true);
-      const res = await apiClient.get<StudentBadgesResponse>('/badges/me');
-      setBadges(res.data.all_badges);
-    } catch {
-      // Fallback
-    } finally {
-      setIsLoadingBadges(false);
-    }
-  };
 
   useEffect(() => {
     if (studentProfile) {
-      fetchBadges();
       setAvatarFailed(false);
     }
-  }, [studentProfile, scoreRefreshKey]);
+  }, [studentProfile]);
 
   const handleScoreUpdated = async () => {
     await refreshProfile();
@@ -125,8 +105,6 @@ export const StudentProfilePage: React.FC = () => {
       </div>
     );
   }
-
-  const earnedBadgesCount = badges.filter((b) => b.is_unlocked).length;
 
   return (
     <div className="min-h-[calc(100vh-3.5rem)] bg-canvas-soft py-6 sm:py-8 px-4 sm:px-6 lg:px-8">
@@ -320,21 +298,7 @@ export const StudentProfilePage: React.FC = () => {
                   {tab.key === 'platforms' && (
                     <Link2 className="h-4 w-4" aria-hidden="true" />
                   )}
-                  {tab.key === 'badges' && (
-                    <Trophy className="h-4 w-4" aria-hidden="true" />
-                  )}
                   <span>{tab.label}</span>
-                  {tab.key === 'badges' && (
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-medium tabular-nums border ${
-                        isSelected
-                          ? 'bg-primary/10 text-primary border-primary/25'
-                          : 'bg-surface text-ink-muted border-hairline'
-                      }`}
-                    >
-                      {earnedBadgesCount}/{badges.length}
-                    </span>
-                  )}
                 </button>
               );
             })}
@@ -371,24 +335,6 @@ export const StudentProfilePage: React.FC = () => {
             className="pt-5"
           >
             <ConnectedPlatformsSection onScoreUpdated={handleScoreUpdated} />
-          </div>
-
-          <div
-            role="tabpanel"
-            id="student-panel-badges"
-            aria-labelledby="student-tab-badges"
-            hidden={activeTab !== 'badges'}
-            className="pt-5"
-          >
-            <div className="rounded-lg border border-hairline bg-surface p-6">
-              <div className="mb-5 pb-4 border-b border-hairline">
-                <h2 className="text-lg font-semibold text-ink">Badges & honors</h2>
-                <p className="mt-1 text-[13px] text-ink-muted">
-                  Milestones computed from verified academic and technical records.
-                </p>
-              </div>
-              <BadgeGallery badges={badges} isLoading={isLoadingBadges} />
-            </div>
           </div>
         </div>
 

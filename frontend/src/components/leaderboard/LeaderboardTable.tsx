@@ -86,9 +86,6 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
               <th scope="col" className="py-3 px-4 text-right">
                 {scoreColumnLabel}
               </th>
-              <th scope="col" className="py-3 px-4">
-                Highlights
-              </th>
               <th scope="col" className="py-3 px-4 text-right">
                 Portfolio
               </th>
@@ -123,16 +120,13 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
                     <div className="h-4 w-14 rounded-xs bg-canvas-soft ml-auto" />
                   </td>
                   <td className="py-3.5 px-4">
-                    <div className="h-5 w-24 rounded-xs bg-canvas-soft" />
-                  </td>
-                  <td className="py-3.5 px-4">
                     <div className="h-7 w-16 rounded-md bg-canvas-soft ml-auto" />
                   </td>
                 </tr>
               ))
             ) : students.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-14 px-6 text-center">
+                <td colSpan={7} className="py-14 px-6 text-center">
                   <div className="max-w-md mx-auto">
                     <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-md border border-hairline bg-canvas-soft text-ink-muted">
                       <UserCheck className="h-5 w-5" aria-hidden="true" />
@@ -273,24 +267,6 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
                         {getDisplayScore(student).toFixed(1)}
                       </span>
                       <span className="text-xs text-ink-muted ml-1">pts</span>
-                    </td>
-
-                    {/* Highlights */}
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-1 flex-wrap">
-                        {student.top_badges.length > 0 ? (
-                          student.top_badges.map((badge) => (
-                            <span
-                              key={badge}
-                              className="inline-flex items-center rounded-xs border border-hairline bg-canvas-soft px-2 py-0.5 text-xs font-medium text-ink-secondary whitespace-nowrap"
-                            >
-                              {badge}
-                            </span>
-                          ))
-                        ) : (
-                          <span className="text-xs text-ink-faint">—</span>
-                        )}
-                      </div>
                     </td>
 
                     {/* Action */}

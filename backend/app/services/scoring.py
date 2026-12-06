@@ -440,20 +440,6 @@ async def sync_student_to_leaderboard(
     await zadd_student_score("academics", sid, academics_score)
     await zadd_student_score("innovation", sid, innovation_score)
 
-    static_badges: List[str] = []
-    if float(profile.cgpa or 0.0) >= 9.0:
-        static_badges.append("Dean's List")
-    if float(profile.github_score or 0.0) >= 60.0:
-        static_badges.append("Open Source Star")
-    if float(profile.leetcode_score or 0.0) >= 60.0:
-        static_badges.append("Algorithm Ace")
-    if hasattr(profile, "hackathons") and profile.hackathons:
-        static_badges.append("Hackathon Winner")
-    if hasattr(profile, "certifications") and profile.certifications:
-        static_badges.append("Certified Engineer")
-    if hasattr(profile, "publications") and profile.publications:
-        static_badges.append("Published Researcher")
-
     profile_cache = {
         "id": sid,
         "name": profile.name or "",
@@ -474,7 +460,6 @@ async def sync_student_to_leaderboard(
             "innovation": innovation_score,
         },
         "is_verified": profile.is_verified,
-        "static_badges": static_badges,
     }
     await set_student_leaderboard_cache(sid, profile_cache)
 

@@ -132,10 +132,7 @@ export const PodiumSection: React.FC<PodiumSectionProps> = ({
 
               {/* Footer affordance */}
               <div className="mt-3.5 pt-2.5 border-t border-hairline flex items-center justify-between gap-2 text-xs">
-                <span className="text-ink-muted truncate">
-                  {student.top_badges.find((b) => !b.startsWith('Rank #')) ||
-                    `${dimensionName} leader`}
-                </span>
+                <span className="text-ink-muted truncate">{dimensionName} leader</span>
                 <span className="inline-flex items-center gap-1 font-medium text-primary-active shrink-0">
                   View portfolio
                   <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />

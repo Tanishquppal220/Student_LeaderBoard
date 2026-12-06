@@ -16,11 +16,7 @@ import { apiClient } from '../../api/client';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { getBranchShortLabel } from '../../constants/academics';
-import type {
-  BadgeDefinition,
-  PublicStudentShowcase,
-  StudentBadgesResponse,
-} from '../../types';
+import type { PublicStudentShowcase } from '../../types';
 
 interface StudentShowcaseModalProps {
   studentId: string | null;
@@ -34,7 +30,6 @@ export const StudentShowcaseModal: React.FC<StudentShowcaseModalProps> = ({
   onClose,
 }) => {
   const [showcase, setShowcase] = useState<PublicStudentShowcase | null>(null);
-  const [studentBadges, setStudentBadges] = useState<BadgeDefinition[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -52,7 +47,6 @@ export const StudentShowcaseModal: React.FC<StudentShowcaseModalProps> = ({
   useEffect(() => {
     if (!isOpen || !studentId) {
       setShowcase(null);
-      setStudentBadges([]);
       setErrorMsg(null);
       return;
     }
@@ -61,18 +55,10 @@ export const StudentShowcaseModal: React.FC<StudentShowcaseModalProps> = ({
       try {
         setIsLoading(true);
         setErrorMsg(null);
-        const [res, badgesRes] = await Promise.all([
-          apiClient.get<PublicStudentShowcase>(
-            `/leaderboard/students/${studentId}/public`
-          ),
-          apiClient
-            .get<StudentBadgesResponse>(`/badges/students/${studentId}`)
-            .catch(() => null),
-        ]);
+        const res = await apiClient.get<PublicStudentShowcase>(
+          `/leaderboard/students/${studentId}/public`
+        );
         setShowcase(res.data);
-        if (badgesRes) {
-          setStudentBadges(badgesRes.data.earned_badges);
-        }
       } catch (err: unknown) {
         if (axios.isAxiosError(err)) {
           if (err.response?.status === 401) {
@@ -207,36 +193,6 @@ export const StudentShowcaseModal: React.FC<StudentShowcaseModalProps> = ({
                 )}
               </div>
             </div>
-
-            {/* Badges Highlights */}
-            {studentBadges.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {studentBadges.map((b) => (
-                  <span
-                    key={b.id}
-                    title={b.description}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-sm bg-canvas-soft border border-hairline text-ink-secondary"
-                  >
-                    <Award className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                    <span className="text-ink font-semibold">{b.name}</span>
-                    <span className="text-xs text-ink-muted capitalize">
-                      ({b.tier})
-                    </span>
-                  </span>
-                ))}
-              </div>
-            ) : showcase.top_badges.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
-                {showcase.top_badges.map((b) => (
-                  <span
-                    key={b}
-                    className="text-xs font-medium px-2.5 py-1 rounded-sm bg-canvas-soft border border-hairline text-ink-secondary"
-                  >
-                    {b}
-                  </span>
-                ))}
-              </div>
-            ) : null}
 
             {/* Connected Platforms Strip */}
             {(showcase.github_username || showcase.leetcode_username) && (

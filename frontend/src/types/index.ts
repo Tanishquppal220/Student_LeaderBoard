@@ -354,7 +354,6 @@ export interface LeaderboardStudentItem {
   composite_score: number;
   dimension_score: number;
   is_verified: boolean;
-  top_badges: string[];
 }
 
 export interface PodiumResponse {
@@ -401,7 +400,6 @@ export interface PublicStudentShowcase {
   composite_score: number;
   overall_rank: number | null;
   cohort_rank: number | null;
-  top_badges: string[];
   breakdown?: Record<string, unknown>;
   certifications: Certification[];
   hackathons: Hackathon[];
@@ -468,31 +466,6 @@ export interface LeaderboardEvent {
   error?: EvaluationCrawlError;
   total_students?: number;
   message?: string;
-}
-
-export type BadgeTier = 'bronze' | 'silver' | 'gold' | 'platinum';
-export type BadgeCategory =
-  'academics' | 'coding' | 'innovation' | 'leadership' | 'honors';
-
-export interface BadgeDefinition {
-  id: string;
-  name: string;
-  category: BadgeCategory;
-  tier: BadgeTier;
-  description: string;
-  icon: string;
-  criteria: string;
-  is_unlocked: boolean;
-  progress_percentage: number;
-}
-
-export interface StudentBadgesResponse {
-  student_id: string;
-  student_name: string;
-  earned_badges: BadgeDefinition[];
-  all_badges: BadgeDefinition[];
-  total_unlocked: number;
-  total_available: number;
 }
 
 export interface AnalyticsOverview {

@@ -43,7 +43,6 @@ class LeaderboardStudentItem(BaseModel):
         description="Score specific to the active dimension (0.0 - 100.0)"
     )
     is_verified: bool = True
-    top_badges: List[str] = Field(default_factory=list)
 
 
 class PodiumResponse(BaseModel):
@@ -100,7 +99,6 @@ class PublicStudentShowcase(BaseModel):
     composite_score: float = 0.0
     overall_rank: Optional[int] = None
     cohort_rank: Optional[int] = None
-    top_badges: List[str] = Field(default_factory=list)
     breakdown: Optional[Dict[str, Any]] = None
 
     certifications: List[CertificationResponse] = Field(default_factory=list)
