@@ -1,0 +1,58 @@
+name: Deploy to AWS EC2
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-ec2-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify Frontend & Backend Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Lint, format-check, and build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run format:check
+          ENVIRONMENT=production npm run build
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Lint backend with Ruff
+        working-directory: backend
+        run: uv run --no-project --with "ruff>=0.17.5" ruff check .
+
+  deploy:
+    name: Sync EC2 & Restart App Service
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy over SSH to EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/ec2_key
+          chmod 600 ~/.ssh/ec2_key
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+          ssh -i ~/.ssh/ec2_key -o StrictHostKeyChecking=yes "${EC2_USER}@${EC2_HOST}" \
+            'bash /home/ubuntu/Student_LeaderBoard/deploy/remote_deploy.sh'
