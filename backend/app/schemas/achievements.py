@@ -190,7 +190,7 @@ class HackathonResponse(BaseAchievementSchema):
 
 # --- Projects ---
 class ProjectCreate(BaseAchievementSchema):
-    title: str = Field(min_length=1, max_length=200)
+    title: Optional[str] = Field(default=None, max_length=200)
     description: Optional[str] = None
     tech_stack: List[str] = Field(default_factory=list, description="Technologies used")
     github_url: Optional[HttpUrl] = Field(
@@ -204,12 +204,13 @@ class ProjectCreate(BaseAchievementSchema):
 
     @field_validator("title", mode="before")
     @classmethod
-    def clean_title(cls, v: str) -> str:
+    def clean_title(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
         if isinstance(v, str):
             v = v.strip()
-        if not v:
-            raise ValueError("Title cannot be empty")
-        return v
+            return v if v else None
+        return str(v).strip() or None
 
     @field_validator("description", mode="before")
     @classmethod
@@ -231,6 +232,18 @@ class ProjectCreate(BaseAchievementSchema):
     @classmethod
     def clean_urls(cls, v):
         return cls.empty_str_to_none(v)
+
+    @model_validator(mode="after")
+    def ensure_title_or_github_url(self) -> "ProjectCreate":
+        if not self.title:
+            if self.github_url:
+                slug = str(self.github_url).rstrip("/").split("/")[-1]
+                if slug.endswith(".git"):
+                    slug = slug[:-4]
+                self.title = slug[:200] or "GitHub Project"
+            else:
+                raise ValueError("Either title or github_url is required")
+        return self
 
 
 class ProjectResponse(BaseAchievementSchema):

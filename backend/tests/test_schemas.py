@@ -250,3 +250,14 @@ def test_achievement_schemas_numerical_boundaries():
     assert proj_str.tech_stack == ["Python", "FastAPI", "Redis", "Docker"]
     assert str(proj_str.github_url) == "https://github.com/test/cloud-stream"
     assert "https://stream.demo.app" in str(proj_str.live_url)
+
+    # ProjectCreate derives title from github_url when title is omitted
+    proj_repo_only = ProjectCreate.model_validate(
+        {"github_url": "https://github.com/test/distributed-kv-store"}
+    )
+    assert proj_repo_only.title == "distributed-kv-store"
+    assert proj_repo_only.live_url is None
+
+    # ProjectCreate rejects when both title and github_url are missing
+    with pytest.raises(ValidationError):
+        ProjectCreate(description="Missing both title and URL")

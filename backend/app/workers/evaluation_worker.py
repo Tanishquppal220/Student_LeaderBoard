@@ -2,7 +2,7 @@ import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional, Set, Type
+from typing import Any, Dict, List, Optional, Set, Type
 
 from sqlalchemy import select
 
@@ -28,6 +28,7 @@ from app.models.user import StudentProfile
 from app.services.evaluators import (
     CertificateEvaluator,
     EvaluationResult,
+    GitHubCrawlError,
     HackathonEvaluator,
     InternshipEvaluator,
     ProjectEvaluator,
@@ -36,6 +37,18 @@ from app.services.evaluators import (
 from app.services.scoring import recalculate_student_score
 
 logger = logging.getLogger(__name__)
+
+STAGE_PROGRESS_MAP: Dict[str, int] = {
+    "PROCESSING": 15,
+    "CRAWLING_REPO": 30,
+    "CRAWLING_RETRY": 35,
+    "SAMPLING_FILES": 50,
+    "CALLING_LLM": 70,
+    "LLM_COMPLETE": 85,
+    "TRIAGE_AND_SCORING": 95,
+    "COMPLETED": 100,
+    "ERROR": 100,
+}
 
 ACHIEVEMENT_MODEL_MAP: Dict[str, Type[Any]] = {
     "project": Project,
@@ -153,20 +166,62 @@ class EvaluationWorker:
         student_id_raw = payload.get("student_id")
 
         if not achievement_id_raw or not student_id_raw:
-            logger.warning("Skipping malformed job %s: missing IDs", msg_id)
+            logger.warning("⚠️ [JOB SKIPPED] Malformed job %s: missing IDs", msg_id)
             return
 
         achievement_id = uuid.UUID(str(achievement_id_raw))
         student_id = uuid.UUID(str(student_id_raw))
 
+        logger.info(
+            "📥 [STAGE 0/5: DEQUEUED] msg=%s type=%s achievement=%s student=%s",
+            msg_id,
+            achievement_type,
+            achievement_id,
+            student_id,
+        )
+
         model_cls = ACHIEVEMENT_MODEL_MAP.get(achievement_type)
         if not model_cls:
             logger.warning(
-                "Skipping job %s: unsupported achievement type '%s'",
+                "⚠️ [JOB SKIPPED] Job %s has unsupported achievement type '%s'",
                 msg_id,
                 achievement_type,
             )
             return
+
+        stage_history: List[Dict[str, Any]] = []
+
+        async def emit_stage(
+            stage: str,
+            stage_label: str,
+            detail: Optional[Dict[str, Any]] = None,
+            error: Optional[Dict[str, Any]] = None,
+        ) -> None:
+            entry: Dict[str, Any] = {
+                "stage": stage,
+                "label": stage_label,
+                "progress_pct": STAGE_PROGRESS_MAP.get(stage, 50),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+            if detail:
+                entry["detail"] = detail
+            if error:
+                entry["error"] = error
+            stage_history.append(entry)
+
+            await publish_leaderboard_event(
+                "EVALUATION_STAGE",
+                {
+                    "student_id": str(student_id),
+                    "achievement_type": achievement_type,
+                    "achievement_id": str(achievement_id),
+                    "stage": stage,
+                    "stage_label": stage_label,
+                    "progress_pct": entry["progress_pct"],
+                    "detail": detail,
+                    "error": error,
+                },
+            )
 
         async with AsyncSessionLocal() as session:
             stmt = select(model_cls).where(
@@ -178,7 +233,7 @@ class EvaluationWorker:
 
             if not achievement:
                 logger.warning(
-                    "Achievement %s (%s) not found for student %s in job %s",
+                    "⚠️ [JOB MISSING] Achievement %s (%s) not found for student %s (msg=%s)",
                     achievement_id,
                     achievement_type,
                     student_id,
@@ -192,26 +247,119 @@ class EvaluationWorker:
 
             previous_status = achievement.verification_status
 
-            # Mark as processing
+            # Stage 1: Mark as processing
             achievement.verification_status = VerificationStatus.PROCESSING.value
             await session.commit()
+            logger.info(
+                "🔄 [STAGE 1/5: PROCESSING] Marked %s %s as PROCESSING",
+                achievement_type,
+                achievement_id,
+            )
+            await emit_stage("PROCESSING", "Starting AI evaluation pipeline...")
 
-            # 1. Dispatch to Domain Evaluator
+            # Stage 2 & 3: Dispatch to Domain Evaluator
             evaluator = EVALUATOR_REGISTRY.get(achievement_type)
-            if evaluator:
-                eval_result: EvaluationResult = await evaluator.evaluate(
-                    achievement, student_profile
+            try:
+                if isinstance(evaluator, ProjectEvaluator):
+                    logger.info(
+                        "🔍 [STAGE 2/5: EVIDENCE] Inspecting project repository & evidence for %s",
+                        achievement_id,
+                    )
+                    eval_result: EvaluationResult = await evaluator.evaluate(
+                        achievement, student_profile, stage_callback=emit_stage
+                    )
+                elif evaluator:
+                    logger.info(
+                        "🤖 [STAGE 2-3/5: EVALUATING] Running %s for %s %s",
+                        type(evaluator).__name__,
+                        achievement_type,
+                        achievement_id,
+                    )
+                    await emit_stage(
+                        "CALLING_LLM",
+                        f"Evaluating {achievement_type} evidence with AI...",
+                    )
+                    eval_result = await evaluator.evaluate(achievement, student_profile)
+                else:
+                    eval_result = EvaluationResult(
+                        tier=2,
+                        tier_label="Standard Verified Submission",
+                        score_awarded=15.0,
+                        confidence_score=0.90,
+                        justification=f"Automated evaluation for {achievement_type}.",
+                    )
+            except GitHubCrawlError as exc:
+                logger.error(
+                    "❌ [STAGE ERROR: GITHUB] Crawl failed for %s %s (%s, status=%s): %s",
+                    achievement_type,
+                    achievement_id,
+                    exc.error_type,
+                    exc.status_code,
+                    exc.message,
                 )
-            else:
-                eval_result = EvaluationResult(
-                    tier=2,
-                    tier_label="Standard Verified Submission",
-                    score_awarded=15.0,
-                    confidence_score=0.90,
-                    justification=f"Automated evaluation for {achievement_type}.",
+                error_payload = exc.to_dict()
+                await emit_stage(
+                    "ERROR",
+                    "GitHub repository inspection failed",
+                    error=error_payload,
                 )
 
-            # 2. Confidence & Two-Way Dialogue Triage
+                achievement.verification_status = (
+                    VerificationStatus.NEEDS_CLARIFICATION.value
+                )
+                achievement.score_awarded = None
+                achievement.confidence_score = 0.0
+                achievement.verified_at = datetime.now(timezone.utc)
+                achievement.verified_by = f"AI_ENGINE_{settings.LLM_PROVIDER.upper()}"
+                achievement.ai_evaluation = {
+                    "status": "CRAWL_ERROR",
+                    "stage": "ERROR",
+                    "crawl_error": error_payload,
+                    "stage_history": stage_history,
+                    "justification": exc.message,
+                    "actionable_tips": [
+                        "Verify the GitHub repository URL is spelled correctly and points to a public repository.",
+                        "If GitHub rate-limited the request, wait a few minutes and submit a clarification reply to retry inspection.",
+                    ],
+                }
+
+                clarification = AchievementClarification(
+                    achievement_type=achievement_type,
+                    achievement_id=achievement_id,
+                    student_id=student_id,
+                    sender="AI_AGENT",
+                    message=(
+                        f"GitHub repository inspection failed ({exc.error_type}"
+                        f"{f' · HTTP {exc.status_code}' if exc.status_code else ''}): {exc.message} "
+                        "Please update or confirm a public GitHub URL and reply here to retry automated grading."
+                    ),
+                )
+                session.add(clarification)
+                await session.commit()
+
+                if previous_status == VerificationStatus.VERIFIED.value:
+                    await recalculate_student_score(student_id, session)
+
+                await publish_leaderboard_event(
+                    "ACHIEVEMENT_EVALUATED",
+                    {
+                        "student_id": str(student_id),
+                        "achievement_type": achievement_type,
+                        "achievement_id": str(achievement_id),
+                        "status": VerificationStatus.NEEDS_CLARIFICATION.value,
+                        "score_awarded": None,
+                        "confidence": 0.0,
+                        "justification": exc.message,
+                        "crawl_error": error_payload,
+                    },
+                )
+                return
+
+            # Stage 4: Confidence & Two-Way Dialogue Triage
+            await emit_stage(
+                "TRIAGE_AND_SCORING",
+                "Applying verification triage & updating leaderboard...",
+            )
             auto_approve_thresh = settings.AI_AUTO_APPROVE_THRESHOLD
             score_to_award: Optional[float] = None
 
@@ -219,16 +367,16 @@ class EvaluationWorker:
                 eval_result.confidence_score >= auto_approve_thresh
                 and not eval_result.fraud_flag
             ):
-                # AUTO-APPROVE
                 verification_status = VerificationStatus.VERIFIED.value
                 score_to_award = eval_result.score_awarded
+                triage_emoji = "✅"
             elif (
                 0.60 <= eval_result.confidence_score < auto_approve_thresh
                 or eval_result.clarification_prompt
             ):
-                # TWO-WAY CLARIFICATION: Post inquiry to student
                 verification_status = VerificationStatus.NEEDS_CLARIFICATION.value
                 score_to_award = None
+                triage_emoji = "💬"
 
                 clarification = AchievementClarification(
                     achievement_type=achievement_type,
@@ -242,30 +390,72 @@ class EvaluationWorker:
                 )
                 session.add(clarification)
             else:
-                # FLAGGED FOR HUMAN / ADMIN REVIEW
                 verification_status = VerificationStatus.FLAGGED_FOR_REVIEW.value
                 score_to_award = (
                     0.0 if eval_result.fraud_flag else eval_result.score_awarded
                 )
+                triage_emoji = "🚩"
 
-            # 3. Update Database Record
+            logger.info(
+                "%s [STAGE 4/5: TRIAGE] %s %s -> %s (score=%s, confidence=%.2f, tier=%d, fraud=%s)",
+                triage_emoji,
+                achievement_type,
+                achievement_id,
+                verification_status,
+                score_to_award,
+                eval_result.confidence_score,
+                eval_result.tier,
+                eval_result.fraud_flag,
+            )
+
+            # 3. Update Database Record (and auto-fill missing Project metadata from AI)
+            if isinstance(achievement, Project):
+                auto_filled: List[str] = []
+                if not achievement.description and eval_result.extracted_description:
+                    achievement.description = eval_result.extracted_description
+                    auto_filled.append("description")
+                if not achievement.tech_stack and eval_result.detected_tech_stack:
+                    achievement.tech_stack = eval_result.detected_tech_stack[:12]
+                    auto_filled.append("tech_stack")
+                if eval_result.suggested_title and achievement.github_url:
+                    repo_slug = (
+                        achievement.github_url.rstrip("/")
+                        .split("/")[-1]
+                        .removesuffix(".git")
+                    )
+                    if (
+                        achievement.title
+                        and achievement.title.strip().lower() == repo_slug.lower()
+                    ):
+                        achievement.title = eval_result.suggested_title[:200]
+                        auto_filled.append("title")
+                if auto_filled:
+                    logger.info(
+                        "📝 [PROJECT AUTO-FILL] Populated %s for project %s from README & code",
+                        auto_filled,
+                        achievement_id,
+                    )
+
+            eval_dump = eval_result.model_dump()
+            eval_dump["stage_history"] = stage_history
+
             achievement.verification_status = verification_status
             achievement.score_awarded = score_to_award
             achievement.confidence_score = eval_result.confidence_score
-            achievement.ai_evaluation = eval_result.model_dump()
+            achievement.ai_evaluation = eval_dump
             achievement.verified_at = datetime.now(timezone.utc)
             achievement.verified_by = f"AI_ENGINE_{settings.LLM_PROVIDER.upper()}"
 
             await session.commit()
 
-            # 4. If newly verified OR previously verified (revocation/re-eval), recalculate student scores
+            # Stage 5: Recalculate student scores & broadcast
             if (
                 verification_status == VerificationStatus.VERIFIED.value
                 or previous_status == VerificationStatus.VERIFIED.value
             ):
                 await recalculate_student_score(student_id, session)
 
-            # 5. Broadcast live update over WebSockets
+            await emit_stage("COMPLETED", f"Evaluation complete ({verification_status})")
             await publish_leaderboard_event(
                 "ACHIEVEMENT_EVALUATED",
                 {
@@ -281,11 +471,13 @@ class EvaluationWorker:
                     "actionable_tips": eval_result.actionable_tips,
                     "fraud_flag": eval_result.fraud_flag,
                     "clarification_prompt": eval_result.clarification_prompt,
+                    "inspected_files": eval_result.inspected_files,
+                    "dimensions": eval_result.dimensions,
                 },
             )
 
             logger.info(
-                "Evaluated %s %s for student %s -> Status: %s (Score: %s)",
+                "📊 [STAGE 5/5: BROADCAST] Evaluated %s %s for student %s -> Status: %s (Score: %s)",
                 achievement_type,
                 achievement_id,
                 student_id,

@@ -122,7 +122,21 @@ async def test_end_to_end_submission_evaluation_scoring_pipeline(client: AsyncCl
         events_captured.append({"event": event_type, "data": data})
         return True
 
+    crawl_payload = {
+        "owner": "student",
+        "repo": "drone-fleet",
+        "branch": "main",
+        "file_count": 16,
+        "signals": {"has_docker": True, "has_tests": True, "has_database": True},
+        "sampled_files": ["docker-compose.yml", "app/main.py"],
+        "samples": {"app/main.py": "from fastapi import FastAPI\napp = FastAPI()"},
+    }
+
     with (
+        patch(
+            "app.services.evaluators.github_crawler.GitHubCrawler.crawl_repository",
+            new=AsyncMock(return_value=crawl_payload),
+        ),
         patch(
             "app.services.evaluators.project_evaluator.get_llm_client",
             return_value=MockLLMProvider(tier4_eval_mock),
