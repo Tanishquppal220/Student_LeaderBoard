@@ -28,6 +28,34 @@ class EvaluationResult(BaseModel):
     dimensions: Dict[str, float] = Field(
         default_factory=dict, description="Category-specific dimensional sub-scores"
     )
+    dimension_reasons: Dict[str, str] = Field(
+        default_factory=dict,
+        description="Per-dimension technical explanations grounded in evidence",
+    )
+    inspected_files: List[str] = Field(
+        default_factory=list,
+        description="Repository files or artifacts sampled during evaluation",
+    )
+    crawl_signals: Dict[str, bool] = Field(
+        default_factory=dict,
+        description="Automated architectural signals detected from repository tree",
+    )
+    crawl_error: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Structured upstream crawl/API error details when inspection failed",
+    )
+    suggested_title: Optional[str] = Field(
+        default=None,
+        description="Clean project title extracted by AI from README and repository",
+    )
+    extracted_description: Optional[str] = Field(
+        default=None,
+        description="Concise project summary extracted by AI from README and code",
+    )
+    detected_tech_stack: List[str] = Field(
+        default_factory=list,
+        description="Technologies detected by AI from repository manifests and code",
+    )
     clarification_prompt: Optional[str] = Field(
         default=None,
         description="Prompt generated when confidence is ambiguous (60-84%) requesting proof",

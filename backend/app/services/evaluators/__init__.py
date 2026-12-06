@@ -5,7 +5,7 @@ from app.services.evaluators.certificate_evaluator import (
     CertificateEvaluator,
     calculate_name_similarity,
 )
-from app.services.evaluators.github_crawler import GitHubCrawler
+from app.services.evaluators.github_crawler import GitHubCrawler, GitHubCrawlError
 from app.services.evaluators.hackathon_evaluator import HackathonEvaluator
 from app.services.evaluators.internship_evaluator import InternshipEvaluator
 from app.services.evaluators.project_evaluator import ProjectEvaluator
@@ -18,6 +18,7 @@ __all__ = [
     "BaseEvaluator",
     "CertificateEvaluator",
     "EvaluationResult",
+    "GitHubCrawlError",
     "GitHubCrawler",
     "HackathonEvaluator",
     "InternshipEvaluator",

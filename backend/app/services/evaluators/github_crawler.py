@@ -1,11 +1,45 @@
+import asyncio
 import logging
 import os
+import random
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 import httpx
 
 logger = logging.getLogger(__name__)
+
+StageCallback = Optional[Callable[[str, str, Dict[str, Any]], Awaitable[None]]]
+
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+
+
+class GitHubCrawlError(Exception):
+    """Structured error raised when a GitHub repository cannot be crawled."""
+
+    def __init__(
+        self,
+        message: str,
+        error_type: str = "api_error",
+        status_code: Optional[int] = None,
+        retryable: bool = False,
+        repo_url: Optional[str] = None,
+    ):
+        super().__init__(message)
+        self.message = message
+        self.error_type = error_type
+        self.status_code = status_code
+        self.retryable = retryable
+        self.repo_url = repo_url
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "message": self.message,
+            "error_type": self.error_type,
+            "status_code": self.status_code,
+            "retryable": self.retryable,
+            "repo_url": self.repo_url,
+        }
 
 EXCLUDED_PATH_SEGMENTS = {
     "node_modules",
@@ -71,10 +105,19 @@ class GitHubCrawler:
     in a single HTTP call to the Git Trees API (<300ms, 0 disk I/O).
     """
 
-    def __init__(self, github_pat: Optional[str] = None):
+    def __init__(
+        self,
+        github_pat: Optional[str] = None,
+        max_attempts: int = 3,
+        base_delay: float = 0.75,
+        max_jitter: float = 0.5,
+    ):
         self.github_pat = (
             github_pat or os.getenv("GITHUB_PAT_1") or os.getenv("GITHUB_TOKEN")
         )
+        self.max_attempts = max(1, max_attempts)
+        self.base_delay = max(0.0, base_delay)
+        self.max_jitter = max(0.0, max_jitter)
 
     @staticmethod
     def parse_repo_url(url: Optional[str]) -> Optional[Tuple[str, str]]:
@@ -249,77 +292,326 @@ class GitHubCrawler:
 
         return selected[:5]
 
-    async def crawl_repository(self, github_url: str) -> Dict[str, Any]:
+    @staticmethod
+    def find_readme_file(paths: List[str]) -> Optional[str]:
+        """Locate the mandatory repository README file, preferring root-level README.md."""
+        root_candidates = ("readme.md", "readme.mdx", "readme.rst", "readme.txt", "readme")
+        for candidate in root_candidates:
+            for p in paths:
+                if p.lower() == candidate:
+                    return p
+        for p in paths:
+            lower = p.lower()
+            if lower.endswith("/readme.md") or lower.endswith("/readme.mdx"):
+                return p
+        return None
+
+    @staticmethod
+    def _is_rate_limit_response(response: httpx.Response) -> bool:
+        if response.status_code == 429:
+            return True
+        if response.status_code == 403:
+            remaining = response.headers.get("X-RateLimit-Remaining", "")
+            body_lower = (response.text or "").lower()
+            return remaining == "0" or "rate limit" in body_lower
+        return False
+
+    @staticmethod
+    def _build_http_error(
+        response: httpx.Response, repo_url: str, target_label: str
+    ) -> GitHubCrawlError:
+        status = response.status_code
+        if status == 404:
+            return GitHubCrawlError(
+                message=(
+                    f"GitHub repository or resource not found (HTTP 404) while fetching {target_label}. "
+                    "Verify the URL is correct and the repository is public."
+                ),
+                error_type="not_found",
+                status_code=404,
+                retryable=False,
+                repo_url=repo_url,
+            )
+        if GitHubCrawler._is_rate_limit_response(response):
+            return GitHubCrawlError(
+                message=(
+                    f"GitHub API rate limit exceeded (HTTP {status}) while fetching {target_label}. "
+                    "Please retry shortly or configure a GITHUB_TOKEN."
+                ),
+                error_type="rate_limited",
+                status_code=status,
+                retryable=True,
+                repo_url=repo_url,
+            )
+        if status in (401, 403):
+            return GitHubCrawlError(
+                message=(
+                    f"GitHub denied access (HTTP {status}) while fetching {target_label}. "
+                    "Ensure the repository is public and accessible."
+                ),
+                error_type="forbidden",
+                status_code=status,
+                retryable=False,
+                repo_url=repo_url,
+            )
+        retryable = status in RETRYABLE_STATUS_CODES
+        return GitHubCrawlError(
+            message=f"GitHub API returned HTTP {status} while fetching {target_label}.",
+            error_type="api_error",
+            status_code=status,
+            retryable=retryable,
+            repo_url=repo_url,
+        )
+
+    async def _request_with_retry(
+        self,
+        client: httpx.AsyncClient,
+        url: str,
+        headers: Dict[str, str],
+        repo_url: str,
+        target_label: str,
+        stage_callback: StageCallback = None,
+    ) -> httpx.Response:
+        """Execute an HTTP GET with exponential backoff and random jitter on transient failures."""
+        last_error: Optional[GitHubCrawlError] = None
+
+        for attempt in range(1, self.max_attempts + 1):
+            try:
+                response = await client.get(url, headers=headers)
+                if response.status_code == 200:
+                    return response
+
+                err = self._build_http_error(response, repo_url, target_label)
+                if not err.retryable or attempt >= self.max_attempts:
+                    raise err
+                last_error = err
+
+            except GitHubCrawlError:
+                raise
+            except (httpx.TimeoutException, httpx.RequestError) as exc:
+                err = GitHubCrawlError(
+                    message=f"Network error while contacting GitHub ({target_label}): {exc}",
+                    error_type="network_error",
+                    status_code=None,
+                    retryable=True,
+                    repo_url=repo_url,
+                )
+                if attempt >= self.max_attempts:
+                    raise err from exc
+                last_error = err
+
+            delay = self.base_delay * (2 ** (attempt - 1)) + random.uniform(
+                0.0, self.max_jitter
+            )
+            logger.warning(
+                "⏳ [GITHUB RETRY] %s attempt %d/%d failed (%s). Retrying in %.2fs (with jitter)...",
+                target_label,
+                attempt,
+                self.max_attempts,
+                last_error.message if last_error else "unknown error",
+                delay,
+            )
+            if stage_callback:
+                await stage_callback(
+                    "CRAWLING_RETRY",
+                    f"Retrying GitHub ({attempt}/{self.max_attempts}) after transient error...",
+                    {
+                        "attempt": attempt,
+                        "max_attempts": self.max_attempts,
+                        "delay_seconds": round(delay, 2),
+                        "target": target_label,
+                    },
+                )
+            await asyncio.sleep(delay)
+
+        raise last_error or GitHubCrawlError(
+            message=f"GitHub request failed for {target_label} after {self.max_attempts} attempts.",
+            error_type="api_error",
+            retryable=False,
+            repo_url=repo_url,
+        )
+
+    async def crawl_repository(
+        self,
+        github_url: str,
+        stage_callback: StageCallback = None,
+    ) -> Dict[str, Any]:
         """
         Executes zero-disk crawling of a GitHub repository.
         Returns architectural signals, file count, and sampled code contents.
+        Raises GitHubCrawlError if the repository cannot be inspected (no synthetic fallback).
         """
         parsed = self.parse_repo_url(github_url)
         if not parsed:
-            return {
-                "error": "Invalid GitHub repository URL",
-                "signals": {},
-                "file_count": 0,
-                "samples": {},
-            }
+            msg = f"Invalid GitHub repository URL: '{github_url}'. Expected format https://github.com/owner/repo."
+            logger.error("❌ [GITHUB ERROR] %s", msg)
+            raise GitHubCrawlError(
+                message=msg,
+                error_type="invalid_url",
+                status_code=None,
+                retryable=False,
+                repo_url=github_url,
+            )
 
         owner, repo = parsed
         headers = {"Accept": "application/vnd.github.v3+json"}
         if self.github_pat:
             headers["Authorization"] = f"Bearer {self.github_pat}"
 
+        logger.info("🕷️ [GITHUB CRAWL] Starting zero-disk crawl for %s/%s", owner, repo)
+        if stage_callback:
+            await stage_callback(
+                "CRAWLING_REPO",
+                f"Connecting to GitHub API for {owner}/{repo}...",
+                {"owner": owner, "repo": repo},
+            )
+
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 # 1. Fetch repo metadata to get default branch
-                repo_res = await client.get(
-                    f"https://api.github.com/repos/{owner}/{repo}", headers=headers
+                repo_res = await self._request_with_retry(
+                    client=client,
+                    url=f"https://api.github.com/repos/{owner}/{repo}",
+                    headers=headers,
+                    repo_url=github_url,
+                    target_label=f"repository metadata ({owner}/{repo})",
+                    stage_callback=stage_callback,
                 )
-                if repo_res.status_code != 200:
-                    logger.warning(
-                        "GitHub API returned %d for %s/%s. Using fallback signals.",
-                        repo_res.status_code,
-                        owner,
-                        repo,
-                    )
-                    return self._fallback_result(owner, repo)
 
                 repo_info = repo_res.json()
                 default_branch = repo_info.get("default_branch", "main")
+                logger.info(
+                    "🌿 [GITHUB META] %s/%s default_branch=%s stars=%s",
+                    owner,
+                    repo,
+                    default_branch,
+                    repo_info.get("stargazers_count", 0),
+                )
 
                 # 2. Fetch entire git tree in 1 single call
-                tree_res = await client.get(
-                    f"https://api.github.com/repos/{owner}/{repo}/git/trees/{default_branch}?recursive=1",
+                tree_res = await self._request_with_retry(
+                    client=client,
+                    url=f"https://api.github.com/repos/{owner}/{repo}/git/trees/{default_branch}?recursive=1",
                     headers=headers,
+                    repo_url=github_url,
+                    target_label=f"git tree ({owner}/{repo}@{default_branch})",
+                    stage_callback=stage_callback,
                 )
-                if tree_res.status_code != 200:
-                    return self._fallback_result(owner, repo)
 
                 tree_data = tree_res.json()
                 raw_items = tree_data.get("tree", [])
 
                 # 3. Filter and prune
                 filtered_paths = self.filter_and_prune_tree(raw_items)
-                signals = self.detect_architectural_signals(filtered_paths)
-                selected_files = self.select_top_sample_files(filtered_paths)
+                if not filtered_paths:
+                    raise GitHubCrawlError(
+                        message=f"Repository {owner}/{repo} contains no inspectable source files.",
+                        error_type="empty_repo",
+                        status_code=None,
+                        retryable=False,
+                        repo_url=github_url,
+                    )
 
-                # 4. Fetch content for top 5 files capped at 80KB
+                signals = self.detect_architectural_signals(filtered_paths)
+                readme_path = self.find_readme_file(filtered_paths)
+                if not readme_path:
+                    raise GitHubCrawlError(
+                        message=(
+                            f"Repository {owner}/{repo} does not contain a README file (e.g. README.md). "
+                            "A README explaining what the project does and its architecture is mandatory for AI review."
+                        ),
+                        error_type="missing_readme",
+                        status_code=None,
+                        retryable=False,
+                        repo_url=github_url,
+                    )
+
+                code_files = [
+                    p
+                    for p in self.select_top_sample_files(filtered_paths)
+                    if p != readme_path
+                ]
+                selected_files = [readme_path] + code_files[:5]
+
+                logger.info(
+                    "📘 [GITHUB README] Mandatory README located for %s/%s: %s",
+                    owner,
+                    repo,
+                    readme_path,
+                )
+                logger.info(
+                    "🌳 [GITHUB TREE] %s/%s: %d raw entries -> %d source files | signals=%s",
+                    owner,
+                    repo,
+                    len(raw_items),
+                    len(filtered_paths),
+                    signals,
+                )
+                logger.info(
+                    "📂 [GITHUB SAMPLES] Selected %d files (README + code) for %s/%s: %s",
+                    len(selected_files),
+                    owner,
+                    repo,
+                    selected_files,
+                )
+                if stage_callback:
+                    await stage_callback(
+                        "SAMPLING_FILES",
+                        f"Inspecting mandatory README + {len(selected_files) - 1} key code files...",
+                        {
+                            "file_count": len(filtered_paths),
+                            "sampled_files": selected_files,
+                            "signals": signals,
+                            "readme_file": readme_path,
+                        },
+                    )
+
+                # 4. Fetch content for mandatory README + top code files capped at 80KB
                 samples: Dict[str, str] = {}
                 total_bytes = 0
                 max_bytes = 80000
+                readme_max_bytes = 15000
 
                 for path in selected_files:
                     if total_bytes >= max_bytes:
                         break
                     raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{default_branch}/{path}"
-                    f_res = await client.get(raw_url)
-                    if f_res.status_code == 200:
-                        content = f_res.text
-                        # Capped at remaining budget
-                        allowed = max_bytes - total_bytes
-                        if len(content) > allowed:
-                            content = content[:allowed] + "\n... [truncated]"
-                        samples[path] = content
-                        total_bytes += len(content)
+                    f_res = await self._request_with_retry(
+                        client=client,
+                        url=raw_url,
+                        headers={},
+                        repo_url=github_url,
+                        target_label=f"file '{path}'",
+                        stage_callback=stage_callback,
+                    )
+                    content = f_res.text
+                    if path == readme_path and not content.strip():
+                        raise GitHubCrawlError(
+                            message=(
+                                f"Repository {owner}/{repo} has an empty '{readme_path}'. "
+                                "Please add meaningful project documentation in your README before submitting."
+                            ),
+                            error_type="missing_readme",
+                            status_code=None,
+                            retryable=False,
+                            repo_url=github_url,
+                        )
+                    allowed = max_bytes - total_bytes
+                    if path == readme_path:
+                        allowed = min(allowed, readme_max_bytes)
+                    if len(content) > allowed:
+                        content = content[:allowed] + "\n... [truncated]"
+                    samples[path] = content
+                    total_bytes += len(content)
+
+                logger.info(
+                    "📥 [GITHUB FILES] Fetched %d/%d sampled files (%d bytes) for %s/%s",
+                    len(samples),
+                    len(selected_files),
+                    total_bytes,
+                    owner,
+                    repo,
+                )
 
                 return {
                     "owner": owner,
@@ -331,30 +623,28 @@ class GitHubCrawler:
                     "samples": samples,
                 }
 
-        except Exception as exc:
-            logger.warning(
-                "Crawl error for %s/%s: %s. Using fallback signals.", owner, repo, exc
+        except GitHubCrawlError as exc:
+            logger.error(
+                "❌ [GITHUB ERROR] %s/%s (%s, status=%s): %s",
+                owner,
+                repo,
+                exc.error_type,
+                exc.status_code,
+                exc.message,
             )
-            return self._fallback_result(owner, repo)
-
-    def _fallback_result(self, owner: str, repo: str) -> Dict[str, Any]:
-        """Safe fallback response when GitHub API is rate-limited, private, or offline in tests."""
-        return {
-            "owner": owner,
-            "repo": repo,
-            "branch": "main",
-            "file_count": 12,
-            "signals": {
-                "has_docker": False,
-                "has_tests": True,
-                "has_database": True,
-                "has_ci_cd": False,
-                "has_documentation": True,
-                "has_environment": True,
-            },
-            "sampled_files": ["main.py", "models.py"],
-            "samples": {
-                "main.py": "# Application entrypoint\nfrom fastapi import FastAPI\napp = FastAPI()",
-                "models.py": "# Database models\nfrom sqlalchemy.orm import DeclarativeBase",
-            },
-        }
+            raise
+        except Exception as exc:
+            logger.error(
+                "❌ [GITHUB ERROR] Unexpected crawl failure for %s/%s: %s",
+                owner,
+                repo,
+                exc,
+                exc_info=True,
+            )
+            raise GitHubCrawlError(
+                message=f"Unexpected error crawling GitHub repository {owner}/{repo}: {exc}",
+                error_type="api_error",
+                status_code=None,
+                retryable=False,
+                repo_url=github_url,
+            ) from exc
