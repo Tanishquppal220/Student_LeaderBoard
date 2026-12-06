@@ -257,6 +257,60 @@ class EvaluationWorker:
             )
             await emit_stage("PROCESSING", "Starting AI evaluation pipeline...")
 
+            async def record_failure(
+                *,
+                stage_label: str,
+                ai_status: str,
+                error_payload: Dict[str, Any],
+                justification: str,
+                actionable_tips: List[str],
+                clarification_message: str,
+            ) -> None:
+                await emit_stage("ERROR", stage_label, error=error_payload)
+
+                achievement.verification_status = (
+                    VerificationStatus.NEEDS_CLARIFICATION.value
+                )
+                achievement.score_awarded = None
+                achievement.confidence_score = 0.0
+                achievement.verified_at = datetime.now(timezone.utc)
+                achievement.verified_by = f"AI_ENGINE_{settings.LLM_PROVIDER.upper()}"
+                achievement.ai_evaluation = {
+                    "status": ai_status,
+                    "stage": "ERROR",
+                    "crawl_error": error_payload,
+                    "stage_history": stage_history,
+                    "justification": justification,
+                    "actionable_tips": actionable_tips,
+                }
+
+                clarification = AchievementClarification(
+                    achievement_type=achievement_type,
+                    achievement_id=achievement_id,
+                    student_id=student_id,
+                    sender="AI_AGENT",
+                    message=clarification_message,
+                )
+                session.add(clarification)
+                await session.commit()
+
+                if previous_status == VerificationStatus.VERIFIED.value:
+                    await recalculate_student_score(student_id, session)
+
+                await publish_leaderboard_event(
+                    "ACHIEVEMENT_EVALUATED",
+                    {
+                        "student_id": str(student_id),
+                        "achievement_type": achievement_type,
+                        "achievement_id": str(achievement_id),
+                        "status": VerificationStatus.NEEDS_CLARIFICATION.value,
+                        "score_awarded": None,
+                        "confidence": 0.0,
+                        "justification": justification,
+                        "crawl_error": error_payload,
+                    },
+                )
+
             # Stage 2 & 3: Dispatch to Domain Evaluator
             evaluator = EVALUATOR_REGISTRY.get(achievement_type)
             try:
@@ -297,61 +351,47 @@ class EvaluationWorker:
                     exc.status_code,
                     exc.message,
                 )
-                error_payload = exc.to_dict()
-                await emit_stage(
-                    "ERROR",
-                    "GitHub repository inspection failed",
-                    error=error_payload,
-                )
-
-                achievement.verification_status = (
-                    VerificationStatus.NEEDS_CLARIFICATION.value
-                )
-                achievement.score_awarded = None
-                achievement.confidence_score = 0.0
-                achievement.verified_at = datetime.now(timezone.utc)
-                achievement.verified_by = f"AI_ENGINE_{settings.LLM_PROVIDER.upper()}"
-                achievement.ai_evaluation = {
-                    "status": "CRAWL_ERROR",
-                    "stage": "ERROR",
-                    "crawl_error": error_payload,
-                    "stage_history": stage_history,
-                    "justification": exc.message,
-                    "actionable_tips": [
+                await record_failure(
+                    stage_label="GitHub repository inspection failed",
+                    ai_status="CRAWL_ERROR",
+                    error_payload=exc.to_dict(),
+                    justification=exc.message,
+                    actionable_tips=[
                         "Verify the GitHub repository URL is spelled correctly and points to a public repository.",
                         "If GitHub rate-limited the request, wait a few minutes and submit a clarification reply to retry inspection.",
                     ],
-                }
-
-                clarification = AchievementClarification(
-                    achievement_type=achievement_type,
-                    achievement_id=achievement_id,
-                    student_id=student_id,
-                    sender="AI_AGENT",
-                    message=(
+                    clarification_message=(
                         f"GitHub repository inspection failed ({exc.error_type}"
                         f"{f' · HTTP {exc.status_code}' if exc.status_code else ''}): {exc.message} "
                         "Please update or confirm a public GitHub URL and reply here to retry automated grading."
                     ),
                 )
-                session.add(clarification)
-                await session.commit()
-
-                if previous_status == VerificationStatus.VERIFIED.value:
-                    await recalculate_student_score(student_id, session)
-
-                await publish_leaderboard_event(
-                    "ACHIEVEMENT_EVALUATED",
-                    {
-                        "student_id": str(student_id),
-                        "achievement_type": achievement_type,
-                        "achievement_id": str(achievement_id),
-                        "status": VerificationStatus.NEEDS_CLARIFICATION.value,
-                        "score_awarded": None,
-                        "confidence": 0.0,
-                        "justification": exc.message,
-                        "crawl_error": error_payload,
+                return
+            except Exception as exc:
+                logger.error(
+                    "❌ [STAGE ERROR: EVALUATION] Evaluation failed for %s %s (%s): %s",
+                    achievement_type,
+                    achievement_id,
+                    type(exc).__name__,
+                    exc,
+                    exc_info=True,
+                )
+                await record_failure(
+                    stage_label="AI evaluation failed to complete",
+                    ai_status="EVALUATION_ERROR",
+                    error_payload={
+                        "error_type": type(exc).__name__,
+                        "message": str(exc),
                     },
+                    justification=f"Automated evaluation could not complete ({type(exc).__name__}): {exc}",
+                    actionable_tips=[
+                        "Submit a clarification reply to retry automated evaluation.",
+                        "Ensure your project URL and README/details are clear and accessible.",
+                    ],
+                    clarification_message=(
+                        f"Automated evaluation could not finish ({type(exc).__name__}): {exc} "
+                        "Reply here to retry evaluation, or ask an administrator to review your submission."
+                    ),
                 )
                 return
 

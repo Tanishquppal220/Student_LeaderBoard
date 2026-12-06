@@ -13,7 +13,10 @@ from app.services.evaluators.project_evaluator import (
 
 def test_load_project_rubric_prompt_from_markdown():
     prompt = load_project_rubric_prompt()
-    assert "5-TIER COMPLEXITY RUBRIC" in prompt
+    assert "CALIBRATION" in prompt
+    assert "TIER GATES" in prompt
+    assert "OUTPUT REQUIREMENTS" in prompt
+    assert "CRITICAL SECURITY DIRECTIVE" in prompt
     assert "dimension_reasons" in prompt
     assert "<untrusted_student_repository_code>" in prompt
 
@@ -143,3 +146,68 @@ async def test_project_evaluator_propagates_github_crawl_error_without_llm():
 
     assert exc_info.value.status_code == 404
     mock_llm_factory.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_project_evaluator_coerces_structured_dict_justification():
+    evaluator = ProjectEvaluator()
+    dummy_project = Project(
+        title="Devops-chatbot",
+        description="Automated chatbot service",
+        tech_stack=["FastAPI", "Docker"],
+        github_url="https://github.com/mock-student/devops-chatbot",
+    )
+
+    structured_llm_output = {
+        "tier": 3,
+        "tier_label": "Tier 3: Fullstack MVP",
+        "score_awarded": 15.0,
+        "confidence_score": 1.0,
+        "fraud_flag": False,
+        "justification": {
+            "why_not_higher": "Missing CI/CD workflow configuration and verified test assertions.",
+            "why_not_lower": "Includes modular backend routes/models and containerized deployment.",
+            "cited_files": ["README.md", "backend/pyproject.toml"],
+        },
+        "actionable_tips": "Add pytest integration tests and GitHub Actions workflow.",
+        "dimensions": {
+            "architectural_depth": 5.5,
+            "code_quality": 5.0,
+            "engineering_rigor": 3.0,
+            "originality": 5.0,
+        },
+    }
+
+    crawl_payload = {
+        "file_count": 12,
+        "signals": {"has_docker": True, "has_tests": True},
+        "samples": {"README.md": "# DevOps Chatbot", "backend/pyproject.toml": "[project]"},
+    }
+
+    stage_events = []
+
+    async def capture_stage(stage: str, label: str, detail=None):
+        stage_events.append((stage, label, detail))
+
+    with (
+        patch.object(
+            evaluator.crawler,
+            "crawl_repository",
+            new=AsyncMock(return_value=crawl_payload),
+        ),
+        patch(
+            "app.services.evaluators.project_evaluator.get_llm_client",
+            return_value=MockLLMProvider(structured_llm_output),
+        ),
+    ):
+        result = await evaluator.evaluate(
+            dummy_project, student_profile=None, stage_callback=capture_stage
+        )
+
+    assert isinstance(result.justification, str)
+    assert "Why not higher:" in result.justification
+    assert "Why not lower:" in result.justification
+    assert result.actionable_tips == [
+        "Add pytest integration tests and GitHub Actions workflow."
+    ]
+    assert [ev[0] for ev in stage_events][-1] == "LLM_COMPLETE"

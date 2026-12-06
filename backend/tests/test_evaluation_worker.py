@@ -326,3 +326,80 @@ async def test_evaluation_worker_needs_clarification_triage(client: AsyncClient)
         assert clarification is not None
         assert clarification.sender == "AI_AGENT"
         assert "working demo link" in clarification.message
+
+
+@pytest.mark.asyncio
+async def test_evaluation_worker_recovers_from_unexpected_evaluator_error(
+    client: AsyncClient,
+):
+    headers, student_id = await _register_student(client, "worker_eval_err")
+
+    proj_res = await client.post(
+        "/api/v1/students/me/projects",
+        headers=headers,
+        json={
+            "title": "Failing Eval Repo",
+            "description": "Triggers unexpected runtime failure inside evaluator",
+            "tech_stack": ["Python"],
+            "github_url": "https://github.com/student/eval-error-repo",
+        },
+    )
+    assert proj_res.status_code == 201
+    proj_id = proj_res.json()["id"]
+
+    worker = EvaluationWorker(consumer_name="test-worker-eval-err", concurrency=1)
+    captured_events = []
+
+    async def capture_pub(event_type: str, data: dict):
+        captured_events.append((event_type, data))
+        return True
+
+    with (
+        patch(
+            "app.services.evaluators.project_evaluator.ProjectEvaluator.evaluate",
+            new=AsyncMock(side_effect=RuntimeError("Unexpected LLM schema mismatch")),
+        ),
+        patch(
+            "app.workers.evaluation_worker.publish_leaderboard_event",
+            side_effect=capture_pub,
+        ),
+    ):
+        await worker.process_job(
+            "test-msg-eval-err",
+            {
+                "achievement_type": "project",
+                "achievement_id": str(proj_id),
+                "student_id": str(student_id),
+            },
+        )
+
+    async with AsyncSessionLocal() as session:
+        project = (
+            await session.execute(select(Project).where(Project.id == uuid.UUID(proj_id)))
+        ).scalar_one_or_none()
+        assert project is not None
+        assert (
+            project.verification_status == VerificationStatus.NEEDS_CLARIFICATION.value
+        )
+        assert project.score_awarded is None
+        assert project.ai_evaluation["status"] == "EVALUATION_ERROR"
+
+        clarification = (
+            await session.execute(
+                select(AchievementClarification).where(
+                    AchievementClarification.achievement_id == uuid.UUID(proj_id)
+                )
+            )
+        ).scalar_one_or_none()
+        assert clarification is not None
+        assert "RuntimeError" in clarification.message
+
+    event_types = [ev[0] for ev in captured_events]
+    assert "EVALUATION_STAGE" in event_types
+    assert "ACHIEVEMENT_EVALUATED" in event_types
+    err_stage = next(
+        ev[1]
+        for ev in captured_events
+        if ev[0] == "EVALUATION_STAGE" and ev[1]["stage"] == "ERROR"
+    )
+    assert err_stage["error"]["error_type"] == "RuntimeError"

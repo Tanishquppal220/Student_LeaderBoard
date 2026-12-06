@@ -4,7 +4,13 @@ from typing import Any, Dict
 
 from app.core.config import settings
 from app.core.llm.factory import get_llm_client
-from app.services.evaluators.base import BaseEvaluator, EvaluationResult
+from app.services.evaluators.base import (
+    BaseEvaluator,
+    EvaluationResult,
+    coerce_llm_text,
+    coerce_numeric,
+    coerce_string_list,
+)
 from app.services.evaluators.github_crawler import GitHubCrawler, StageCallback
 
 logger = logging.getLogger(__name__)
@@ -122,43 +128,52 @@ ARCHITECTURAL SIGNALS DETECTED FROM GIT TREE:
         )
 
         # 4. Normalize & Validate Result
-        tier = int(raw_result.get("tier", 2))
+        tier = int(round(coerce_numeric(raw_result.get("tier"), 2.0)))
         tier = max(1, min(5, tier))
 
-        score = float(raw_result.get("score_awarded", 15.0))
+        score = coerce_numeric(raw_result.get("score_awarded"), 15.0)
         score = max(1.0, min(50.0, score))
 
-        confidence = float(raw_result.get("confidence_score", 0.90))
+        confidence = coerce_numeric(raw_result.get("confidence_score"), 0.90)
         confidence = max(0.0, min(1.0, confidence))
 
         fraud_flag = bool(raw_result.get("fraud_flag", False))
-        justification = raw_result.get(
-            "justification", f"Automated Tier {tier} project evaluation."
+        tier_label = coerce_llm_text(raw_result.get("tier_label"), f"Tier {tier}")
+        justification = coerce_llm_text(
+            raw_result.get("justification"),
+            f"Automated Tier {tier} project evaluation.",
         )
-        actionable_tips = raw_result.get("actionable_tips", [])
-        raw_dims = raw_result.get("dimensions", {}) or {}
-        dimensions = {
-            str(k): float(v)
-            for k, v in raw_dims.items()
-            if isinstance(v, (int, float))
-        }
-        raw_dim_reasons = raw_result.get("dimension_reasons", {}) or {}
-        dimension_reasons = {
-            str(k): str(v) for k, v in raw_dim_reasons.items() if v is not None
-        }
-        suggested_title_raw = raw_result.get("suggested_title")
-        suggested_title = (
-            str(suggested_title_raw).strip() if suggested_title_raw else None
+        actionable_tips = coerce_string_list(raw_result.get("actionable_tips"))
+        raw_dims = raw_result.get("dimensions", {})
+        dimensions = (
+            {
+                str(k): float(v)
+                for k, v in raw_dims.items()
+                if isinstance(v, (int, float)) and not isinstance(v, bool)
+            }
+            if isinstance(raw_dims, dict)
+            else {}
         )
-        extracted_desc_raw = raw_result.get("extracted_description")
+        raw_dim_reasons = raw_result.get("dimension_reasons", {})
+        dimension_reasons = (
+            {
+                str(k): coerce_llm_text(v)
+                for k, v in raw_dim_reasons.items()
+                if coerce_llm_text(v)
+            }
+            if isinstance(raw_dim_reasons, dict)
+            else {}
+        )
+        suggested_title = coerce_llm_text(raw_result.get("suggested_title")) or None
         extracted_description = (
-            str(extracted_desc_raw).strip() if extracted_desc_raw else None
+            coerce_llm_text(raw_result.get("extracted_description")) or None
         )
-        raw_tech = raw_result.get("detected_tech_stack") or []
-        detected_tech_stack = [
-            str(t).strip() for t in raw_tech if str(t).strip()
-        ][:12]
-        clarification_prompt = raw_result.get("clarification_prompt")
+        detected_tech_stack = coerce_string_list(
+            raw_result.get("detected_tech_stack"), limit=12
+        )
+        clarification_prompt = (
+            coerce_llm_text(raw_result.get("clarification_prompt")) or None
+        )
 
         # Fallback clarification prompt if confidence is ambiguous
         if 0.60 <= confidence < 0.85 and not clarification_prompt:
@@ -166,6 +181,24 @@ ARCHITECTURAL SIGNALS DETECTED FROM GIT TREE:
                 "Could you provide a link to the live demo or explain your individual contribution "
                 "and architectural design decisions for this project?"
             )
+
+        evaluation_result = EvaluationResult(
+            tier=tier,
+            tier_label=tier_label,
+            score_awarded=score,
+            confidence_score=confidence,
+            fraud_flag=fraud_flag,
+            justification=justification,
+            actionable_tips=actionable_tips,
+            dimensions=dimensions,
+            dimension_reasons=dimension_reasons,
+            inspected_files=sampled_files,
+            crawl_signals={str(k): bool(v) for k, v in signals.items()},
+            suggested_title=suggested_title,
+            extracted_description=extracted_description,
+            detected_tech_stack=detected_tech_stack,
+            clarification_prompt=clarification_prompt,
+        )
 
         logger.info(
             "✅ [PROJECT LLM] Completed '%s' -> Tier %d, Score %.1f/50, Confidence %.2f",
@@ -185,20 +218,4 @@ ARCHITECTURAL SIGNALS DETECTED FROM GIT TREE:
                 },
             )
 
-        return EvaluationResult(
-            tier=tier,
-            tier_label=raw_result.get("tier_label", f"Tier {tier}"),
-            score_awarded=score,
-            confidence_score=confidence,
-            fraud_flag=fraud_flag,
-            justification=justification,
-            actionable_tips=actionable_tips,
-            dimensions=dimensions,
-            dimension_reasons=dimension_reasons,
-            inspected_files=sampled_files,
-            crawl_signals={str(k): bool(v) for k, v in signals.items()},
-            suggested_title=suggested_title,
-            extracted_description=extracted_description,
-            detected_tech_stack=detected_tech_stack,
-            clarification_prompt=clarification_prompt,
-        )
+        return evaluation_result

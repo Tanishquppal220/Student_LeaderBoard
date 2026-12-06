@@ -1,7 +1,63 @@
 from abc import ABC, abstractmethod
+import re
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
+
+
+def coerce_llm_text(value: Any, fallback: str = "") -> str:
+    """Coerce structured LLM text fields (str/dict/list) into plain prose."""
+    if value is None:
+        return fallback
+    if isinstance(value, str):
+        stripped = value.strip()
+        return stripped or fallback
+    if isinstance(value, dict):
+        parts: List[str] = []
+        for k, v in value.items():
+            formatted_v = coerce_llm_text(v, "")
+            if formatted_v:
+                label = str(k).replace("_", " ").strip().capitalize()
+                parts.append(f"{label}: {formatted_v}")
+        return "\n".join(parts) if parts else fallback
+    if isinstance(value, (list, tuple)):
+        parts = [coerce_llm_text(item, "") for item in value]
+        joined = " ".join(p for p in parts if p)
+        return joined or fallback
+    return str(value).strip() or fallback
+
+
+def coerce_string_list(value: Any, limit: Optional[int] = None) -> List[str]:
+    """Normalize LLM list fields (handling strings or nested dicts) into List[str]."""
+    if not value:
+        return []
+    if isinstance(value, str):
+        items = [
+            line.lstrip("-*• \t").strip()
+            for line in value.splitlines()
+            if line.lstrip("-*• \t").strip()
+        ]
+    elif isinstance(value, (list, tuple)):
+        items = [coerce_llm_text(item, "") for item in value]
+        items = [item for item in items if item]
+    else:
+        text = coerce_llm_text(value, "")
+        items = [text] if text else []
+    return items[:limit] if limit is not None else items
+
+
+def coerce_numeric(value: Any, default: float) -> float:
+    """Parse int/float or leading numeric token from LLM fields safely."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    if isinstance(value, str):
+        match = re.search(r"-?\d+(?:\.\d+)?", value)
+        if match:
+            try:
+                return float(match.group(0))
+            except ValueError:
+                pass
+    return default
 
 
 class EvaluationResult(BaseModel):
