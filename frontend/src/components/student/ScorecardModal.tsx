@@ -24,6 +24,8 @@ import type {
   Publication,
   AchievementClarification,
   VerificationStatus,
+  EvaluationCrawlError,
+  EvaluationStageInfo,
 } from '../../types';
 import type { AchievementCategory } from './AddAchievementModal';
 import { Button } from '../ui/Button';
@@ -41,14 +43,39 @@ interface ScorecardModalProps {
   onClose: () => void;
   achievement: EvaluatedAchievement | null;
   category: AchievementCategory;
+  liveStage?: EvaluationStageInfo;
   onClarificationSent?: () => void;
 }
+
+interface StageHistoryEntry {
+  stage: string;
+  label: string;
+  progress_pct?: number;
+  timestamp?: string;
+}
+
+const DIMENSION_LABELS: Record<string, string> = {
+  architectural_depth: 'Architectural Depth',
+  code_quality: 'Code Quality',
+  engineering_rigor: 'Engineering Rigor',
+  originality: 'Originality & Problem Solving',
+};
+
+const SIGNAL_LABELS: Record<string, string> = {
+  has_docker: 'Docker',
+  has_tests: 'Automated Tests',
+  has_database: 'Database / Migrations',
+  has_ci_cd: 'CI/CD Pipeline',
+  has_documentation: 'Documentation',
+  has_environment: 'Env Config',
+};
 
 export const ScorecardModal: React.FC<ScorecardModalProps> = ({
   isOpen,
   onClose,
   achievement,
   category,
+  liveStage,
   onClarificationSent,
 }) => {
   const { success, error } = useToast();
@@ -100,6 +127,19 @@ export const ScorecardModal: React.FC<ScorecardModalProps> = ({
   const tierLabel = (evalData.tier_label as string) || null;
   const fraudFlag = (evalData.fraud_flag as boolean) || false;
   const fraudReason = (evalData.fraud_reason as string) || null;
+  const crawlError =
+    (evalData.crawl_error as EvaluationCrawlError | undefined) ||
+    liveStage?.error ||
+    null;
+  const dimensions =
+    (evalData.dimensions as Record<string, number> | undefined) || null;
+  const dimensionReasons =
+    (evalData.dimension_reasons as Record<string, string> | undefined) || {};
+  const inspectedFiles = (evalData.inspected_files as string[] | undefined) || [];
+  const crawlSignals =
+    (evalData.crawl_signals as Record<string, boolean> | undefined) || null;
+  const stageHistory =
+    (evalData.stage_history as StageHistoryEntry[] | undefined) || [];
 
   const renderStatusBadge = () => {
     switch (status) {
@@ -254,6 +294,47 @@ export const ScorecardModal: React.FC<ScorecardModalProps> = ({
 
         {/* Content Body */}
         <div className="mt-5 space-y-6">
+          {/* Live Stage Progress Banner */}
+          {(status === 'PROCESSING' || (status === 'PENDING' && liveStage)) && (
+            <div className="p-3.5 rounded-lg border border-amber-500/30 bg-amber-500/10">
+              <div className="flex items-center justify-between text-xs font-semibold text-amber-800">
+                <span className="flex items-center gap-1.5">
+                  <Clock className="h-4 w-4 animate-spin text-amber-600" />
+                  <span>
+                    {liveStage?.stageLabel || 'Evaluating submission in background...'}
+                  </span>
+                </span>
+                {typeof liveStage?.progressPct === 'number' && (
+                  <span className="font-mono">{liveStage.progressPct}%</span>
+                )}
+              </div>
+              <div className="mt-2 h-1.5 w-full rounded-full bg-amber-500/20 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-amber-600 transition-all duration-300"
+                  style={{ width: `${liveStage?.progressPct ?? 20}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* GitHub API / Repository Crawl Error Alert */}
+          {crawlError && (
+            <div className="flex items-start space-x-3 p-3.5 rounded-lg border border-red-500/30 bg-red-500/10 text-red-700">
+              <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5 text-red-600" />
+              <div className="text-xs">
+                <p className="font-bold text-red-800">
+                  GitHub Repository Inspection Error
+                  {crawlError.status_code ? ` (HTTP ${crawlError.status_code})` : ''}
+                </p>
+                <p className="mt-0.5">{crawlError.message}</p>
+                <p className="mt-1 text-[11px] text-red-700/80">
+                  No synthetic fallback was used. Fix the repository visibility or URL,
+                  then submit a response below to re-run automated grading.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Fraud Warning Banner */}
           {fraudFlag && (
             <div className="flex items-start space-x-3 p-3.5 rounded-lg border border-red-500/30 bg-red-500/10 text-red-700">
@@ -324,6 +405,124 @@ export const ScorecardModal: React.FC<ScorecardModalProps> = ({
               <p className="text-xs text-ink leading-relaxed font-sans whitespace-pre-wrap">
                 {justification}
               </p>
+            </div>
+          )}
+
+          {/* Rubric Dimension Breakdown */}
+          {dimensions && Object.keys(dimensions).length > 0 && (
+            <div className="p-4 rounded-xl border border-hairline bg-surface">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-xs font-semibold text-ink uppercase tracking-eyebrow">
+                  Rubric Dimension Breakdown
+                </span>
+                <span className="text-[11px] text-ink-muted">0–10 per axis</span>
+              </div>
+              <div className="space-y-3">
+                {Object.entries(dimensions).map(([key, val]) => {
+                  const numVal = Number(val) || 0;
+                  const pct = Math.min(100, Math.max(0, (numVal / 10) * 100));
+                  const reason = dimensionReasons[key];
+                  return (
+                    <div key={key} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-ink">
+                          {DIMENSION_LABELS[key] || key.replace(/_/g, ' ')}
+                        </span>
+                        <span className="font-mono font-semibold text-ink">
+                          {numVal.toFixed(1)} / 10
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-canvas-soft overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-primary transition-all"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      {reason && (
+                        <p className="text-[11px] text-ink-muted leading-relaxed">
+                          {reason}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Inspected Repository Files & Signals */}
+          {(inspectedFiles.length > 0 ||
+            (crawlSignals && Object.keys(crawlSignals).length > 0)) && (
+            <div className="p-4 rounded-xl border border-hairline bg-canvas-soft space-y-3">
+              <span className="block text-xs font-semibold text-ink uppercase tracking-eyebrow">
+                Repository Evidence Inspected
+              </span>
+              {inspectedFiles.length > 0 && (
+                <div>
+                  <p className="text-[11px] text-ink-muted mb-1.5">
+                    Sampled files ({inspectedFiles.length}) sent for code review:
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {inspectedFiles.map((file) => (
+                      <span
+                        key={file}
+                        className="px-2 py-0.5 rounded bg-surface border border-hairline text-[11px] font-mono text-ink-secondary"
+                      >
+                        {file}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {crawlSignals && Object.keys(crawlSignals).length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {Object.entries(crawlSignals).map(([sigKey, detected]) => (
+                    <span
+                      key={sigKey}
+                      className={`px-2 py-0.5 rounded text-[11px] font-medium border ${
+                        detected
+                          ? 'bg-emerald-500/10 text-emerald-700 border-emerald-500/20'
+                          : 'bg-surface text-ink-faint border-hairline'
+                      }`}
+                    >
+                      {detected ? '✓' : '—'} {SIGNAL_LABELS[sigKey] || sigKey}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Stage Audit Trail */}
+          {stageHistory.length > 0 && (
+            <div className="p-3.5 rounded-xl border border-hairline bg-surface">
+              <span className="block text-[11px] font-semibold text-ink-muted uppercase tracking-eyebrow mb-2">
+                Review Pipeline Stages
+              </span>
+              <ol className="space-y-1 text-[11px] text-ink-secondary">
+                {stageHistory.map((st, idx) => (
+                  <li
+                    key={`${st.stage}-${idx}`}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <span className="truncate">
+                      <span className="font-mono text-ink-muted mr-1.5">
+                        {idx + 1}.
+                      </span>
+                      {st.label}
+                    </span>
+                    {st.timestamp && (
+                      <span className="font-mono text-[10px] text-ink-faint shrink-0">
+                        {new Date(st.timestamp).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          second: '2-digit',
+                        })}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ol>
             </div>
           )}
 

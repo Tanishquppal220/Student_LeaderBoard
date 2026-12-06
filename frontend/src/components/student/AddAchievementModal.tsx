@@ -1,11 +1,24 @@
 import React, { useEffect, useState } from 'react';
-import { X, Plus, Sparkles } from 'lucide-react';
+import {
+  X,
+  Plus,
+  Sparkles,
+  GitBranch,
+  Star,
+  Lock,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  FileText,
+  Search,
+} from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { apiClient } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { DocumentDropzone } from './DocumentDropzone';
 import type { UploadSuccessData } from './DocumentDropzone';
+import type { GitHubRepoSummary, GitHubReposResponse } from '../../types';
 
 export type AchievementCategory =
   | 'certifications'
@@ -35,6 +48,7 @@ interface AddAchievementModalProps {
   onClose: () => void;
   category: AchievementCategory;
   allowCategorySelect?: boolean;
+  existingProjectUrls?: string[];
   onAdded: () => void;
 }
 
@@ -43,6 +57,7 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
   onClose,
   category,
   allowCategorySelect = false,
+  existingProjectUrls = [],
   onAdded,
 }) => {
   const { success, error } = useToast();
@@ -52,13 +67,54 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
   const [formData, setFormData] = useState<Record<string, string>>({});
   const [documentUpload, setDocumentUpload] = useState<UploadSuccessData | null>(null);
 
+  // GitHub repository picker state (for projects)
+  const [reposLoading, setReposLoading] = useState(false);
+  const [githubConnected, setGithubConnected] = useState(false);
+  const [githubUsername, setGithubUsername] = useState<string | null>(null);
+  const [githubRepos, setGithubRepos] = useState<GitHubRepoSummary[]>([]);
+  const [repoSearch, setRepoSearch] = useState('');
+  const [useManualRepoUrl, setUseManualRepoUrl] = useState(false);
+  const [showProjectOverrides, setShowProjectOverrides] = useState(false);
+
   useEffect(() => {
     if (isOpen) {
       setSelectedCategory(category);
       setFormData({});
       setDocumentUpload(null);
+      setRepoSearch('');
+      setUseManualRepoUrl(false);
+      setShowProjectOverrides(false);
     }
   }, [isOpen, category]);
+
+  useEffect(() => {
+    if (!isOpen || selectedCategory !== 'projects') return;
+    let active = true;
+    const fetchRepos = async () => {
+      setReposLoading(true);
+      try {
+        const res = await apiClient.get<GitHubReposResponse>('/platforms/github/repos');
+        if (!active) return;
+        setGithubConnected(res.data.connected);
+        setGithubUsername(res.data.username);
+        setGithubRepos(res.data.repos || []);
+        if (!res.data.connected || !res.data.repos?.length) {
+          setUseManualRepoUrl(true);
+        }
+      } catch {
+        if (!active) return;
+        setGithubConnected(false);
+        setGithubRepos([]);
+        setUseManualRepoUrl(true);
+      } finally {
+        if (active) setReposLoading(false);
+      }
+    };
+    fetchRepos();
+    return () => {
+      active = false;
+    };
+  }, [isOpen, selectedCategory]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -109,7 +165,13 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
       const payload: Record<string, unknown> = {};
 
       if (selectedCategory === 'projects') {
-        payload.title = formData.title?.trim();
+        const ghUrl = formData.github_url?.trim() || formData.repo_url?.trim() || null;
+        if (!ghUrl) {
+          error('Please select a GitHub repository or enter a repository URL.');
+          setIsLoading(false);
+          return;
+        }
+        payload.title = formData.title?.trim() || null;
         payload.description = formData.description?.trim() || null;
         // Parse comma-separated tech stack into Array<string>
         if (formData.tech_stack) {
@@ -120,8 +182,7 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
         } else {
           payload.tech_stack = [];
         }
-        payload.github_url =
-          formData.github_url?.trim() || formData.repo_url?.trim() || null;
+        payload.github_url = ghUrl;
         payload.live_url =
           formData.live_url?.trim() || formData.demo_url?.trim() || null;
       } else if (selectedCategory === 'hackathons') {
@@ -447,51 +508,236 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
 
           {selectedCategory === 'projects' && (
             <>
-              <Input
-                label="Project Title"
-                name="title"
-                required
-                placeholder="e.g. Distributed Task Orchestrator"
-                value={formData.title || ''}
-                onChange={handleChange}
-              />
-              <div>
-                <label className="block text-xs font-semibold text-ink-secondary mb-1.5 uppercase tracking-eyebrow">
-                  Description
-                </label>
-                <textarea
-                  name="description"
-                  rows={3}
-                  className="w-full rounded-xs border border-hairline bg-surface px-3 py-1.5 text-sm text-ink placeholder:text-ink-faint focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                  placeholder="Summary of architectural features, performance, scale..."
-                  value={formData.description || ''}
-                  onChange={handleChange}
-                />
+              <div className="flex items-start gap-2.5 rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs text-ink-secondary">
+                <FileText className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold text-ink">
+                    README.md is mandatory for project review
+                  </p>
+                  <p className="text-[11px] text-ink-muted mt-0.5">
+                    Pick a connected GitHub repository or paste a public URL. AI will
+                    read your README and top source files to grade and auto-fill title,
+                    description, and tech stack.
+                  </p>
+                </div>
               </div>
+
+              {reposLoading ? (
+                <div className="py-4 text-center text-xs text-ink-muted border border-hairline rounded-lg bg-canvas-soft">
+                  Loading your GitHub repositories...
+                </div>
+              ) : githubConnected && githubRepos.length > 0 && !useManualRepoUrl ? (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-semibold text-ink-secondary uppercase tracking-eyebrow">
+                      Select GitHub Repository
+                      {githubUsername ? ` (@${githubUsername})` : ''}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setUseManualRepoUrl(true)}
+                      className="text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                    >
+                      Enter URL manually
+                    </button>
+                  </div>
+
+                  {githubRepos.length > 5 && (
+                    <div className="relative">
+                      <Search className="h-3.5 w-3.5 text-ink-muted absolute left-2.5 top-2.5" />
+                      <input
+                        type="text"
+                        placeholder="Filter repositories by name or language..."
+                        value={repoSearch}
+                        onChange={(e) => setRepoSearch(e.target.value)}
+                        className="w-full rounded-xs border border-hairline bg-surface pl-8 pr-3 py-1.5 text-xs text-ink placeholder:text-ink-faint focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                      />
+                    </div>
+                  )}
+
+                  <div className="max-h-52 overflow-y-auto overscroll-contain space-y-1.5 pr-1">
+                    {githubRepos
+                      .filter((r) => {
+                        const q = repoSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          r.name.toLowerCase().includes(q) ||
+                          (r.language || '').toLowerCase().includes(q) ||
+                          (r.description || '').toLowerCase().includes(q)
+                        );
+                      })
+                      .map((repo) => {
+                        const normalizedExisting = existingProjectUrls.map((u) =>
+                          u.trim().replace(/\/+$/, '').toLowerCase()
+                        );
+                        const alreadyAdded = normalizedExisting.includes(
+                          repo.html_url.trim().replace(/\/+$/, '').toLowerCase()
+                        );
+                        const isSelected =
+                          (formData.github_url || '').toLowerCase() ===
+                          repo.html_url.toLowerCase();
+                        const techTokens = [
+                          ...(repo.language ? [repo.language] : []),
+                          ...(repo.topics || []),
+                        ].slice(0, 8);
+
+                        return (
+                          <button
+                            key={repo.id}
+                            type="button"
+                            disabled={repo.private}
+                            onClick={() => {
+                              setFormData((prev) => ({
+                                ...prev,
+                                github_url: repo.html_url,
+                                title: repo.name,
+                                description: repo.description || '',
+                                tech_stack: techTokens.join(', '),
+                                live_url: repo.homepage || prev.live_url || '',
+                              }));
+                            }}
+                            className={`w-full text-left p-2.5 rounded-lg border transition-all ${
+                              repo.private
+                                ? 'border-hairline bg-canvas-soft opacity-60 cursor-not-allowed'
+                                : isSelected
+                                  ? 'border-primary bg-primary/5 ring-1 ring-primary cursor-pointer'
+                                  : 'border-hairline bg-surface hover:border-hairline-strong hover:bg-canvas-soft cursor-pointer'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="flex items-center gap-1.5 text-xs font-semibold text-ink truncate">
+                                <GitBranch className="h-3.5 w-3.5 text-primary shrink-0" />
+                                <span className="truncate">{repo.name}</span>
+                              </span>
+                              <div className="flex items-center gap-1.5 shrink-0 text-[10px]">
+                                {repo.private && (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-canvas-soft border border-hairline text-ink-muted">
+                                    <Lock className="h-2.5 w-2.5" />
+                                    Private
+                                  </span>
+                                )}
+                                {alreadyAdded && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 font-semibold">
+                                    Added
+                                  </span>
+                                )}
+                                {repo.language && (
+                                  <span className="px-1.5 py-0.5 rounded bg-canvas-soft text-ink-secondary font-medium">
+                                    {repo.language}
+                                  </span>
+                                )}
+                                {repo.stargazers_count > 0 && (
+                                  <span className="inline-flex items-center gap-0.5 text-ink-muted">
+                                    <Star className="h-2.5 w-2.5" />
+                                    {repo.stargazers_count}
+                                  </span>
+                                )}
+                                {isSelected && (
+                                  <Check className="h-3.5 w-3.5 text-primary" />
+                                )}
+                              </div>
+                            </div>
+                            {repo.description && (
+                              <p className="text-[11px] text-ink-muted mt-1 line-clamp-1">
+                                {repo.description}
+                              </p>
+                            )}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-ink-secondary uppercase tracking-eyebrow">
+                      GitHub Repository
+                    </span>
+                    {githubConnected && githubRepos.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setUseManualRepoUrl(false)}
+                        className="text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                      >
+                        Pick from connected GitHub
+                      </button>
+                    )}
+                  </div>
+                  <Input
+                    label="GitHub Repository URL"
+                    type="url"
+                    name="github_url"
+                    required
+                    placeholder="https://github.com/username/repository"
+                    value={formData.github_url || formData.repo_url || ''}
+                    onChange={handleChange}
+                  />
+                  {!githubConnected && (
+                    <p className="text-[11px] text-ink-muted">
+                      Tip: Connect your GitHub account in the Connected Platforms tab to
+                      pick repositories in one click.
+                    </p>
+                  )}
+                </div>
+              )}
+
               <Input
-                label="Tech Stack (comma-separated)"
-                name="tech_stack"
-                placeholder="e.g. Python, FastAPI, Redis, React, Docker"
-                value={formData.tech_stack || ''}
+                label="Live Demo URL (Optional)"
+                type="url"
+                name="live_url"
+                placeholder="https://demo.app.com (leave blank if none)"
+                value={formData.live_url || formData.demo_url || ''}
                 onChange={handleChange}
               />
-              <div className="grid grid-cols-2 gap-3">
-                <Input
-                  label="GitHub Repository URL"
-                  type="url"
-                  name="github_url"
-                  placeholder="https://github.com/..."
-                  value={formData.github_url || formData.repo_url || ''}
-                  onChange={handleChange}
-                />
-                <Input
-                  label="Live Demo URL"
-                  type="url"
-                  name="live_url"
-                  placeholder="https://demo.app.com"
-                  value={formData.live_url || formData.demo_url || ''}
-                  onChange={handleChange}
-                />
+
+              <div className="border-t border-hairline pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowProjectOverrides((prev) => !prev)}
+                  className="flex items-center justify-between w-full text-xs font-medium text-ink-secondary hover:text-ink py-1 cursor-pointer"
+                >
+                  <span>
+                    Optional: Override title, description, or tech stack (AI auto-fills
+                    from README)
+                  </span>
+                  {showProjectOverrides ? (
+                    <ChevronUp className="h-4 w-4" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" />
+                  )}
+                </button>
+
+                {showProjectOverrides && (
+                  <div className="mt-3 space-y-3">
+                    <Input
+                      label="Project Title (auto-derived if blank)"
+                      name="title"
+                      placeholder="Auto-extracted from repository"
+                      value={formData.title || ''}
+                      onChange={handleChange}
+                    />
+                    <div>
+                      <label className="block text-xs font-semibold text-ink-secondary mb-1.5 uppercase tracking-eyebrow">
+                        Description (AI extracts from README if blank)
+                      </label>
+                      <textarea
+                        name="description"
+                        rows={2}
+                        className="w-full rounded-xs border border-hairline bg-surface px-3 py-1.5 text-sm text-ink placeholder:text-ink-faint focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                        placeholder="Leave blank to let AI summarize from README and source files..."
+                        value={formData.description || ''}
+                        onChange={handleChange}
+                      />
+                    </div>
+                    <Input
+                      label="Tech Stack (comma-separated, AI detects if blank)"
+                      name="tech_stack"
+                      placeholder="e.g. Python, FastAPI, Redis, React"
+                      value={formData.tech_stack || ''}
+                      onChange={handleChange}
+                    />
+                  </div>
+                )}
               </div>
             </>
           )}

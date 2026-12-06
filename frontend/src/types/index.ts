@@ -46,6 +46,29 @@ export interface ConnectedAccount {
   updated_at: string;
 }
 
+export interface GitHubRepoSummary {
+  id: number;
+  name: string;
+  full_name: string;
+  html_url: string;
+  description: string | null;
+  homepage: string | null;
+  language: string | null;
+  topics: string[];
+  stargazers_count: number;
+  forks_count: number;
+  private: boolean;
+  fork: boolean;
+  default_branch: string;
+  updated_at: string | null;
+}
+
+export interface GitHubReposResponse {
+  connected: boolean;
+  username: string | null;
+  repos: GitHubRepoSummary[];
+}
+
 export interface StudentProfile {
   id: string;
   user_id: string;
@@ -398,7 +421,24 @@ export type LeaderboardEventType =
   | 'STUDENT_REMOVED'
   | 'FORMULA_UPDATED'
   | 'BATCH_RECALCULATION_COMPLETED'
-  | 'ACHIEVEMENT_EVALUATED';
+  | 'ACHIEVEMENT_EVALUATED'
+  | 'EVALUATION_STAGE';
+
+export interface EvaluationCrawlError {
+  message: string;
+  error_type: string;
+  status_code?: number | null;
+  retryable?: boolean;
+  repo_url?: string | null;
+}
+
+export interface EvaluationStageInfo {
+  stage: string;
+  stageLabel: string;
+  progressPct?: number;
+  detail?: Record<string, unknown>;
+  error?: EvaluationCrawlError;
+}
 
 export interface LeaderboardEvent {
   type: LeaderboardEventType;
@@ -407,8 +447,8 @@ export interface LeaderboardEvent {
   student_name?: string;
   registration_number?: string;
   program?: string;
-  branch?: string;
   batch?: number;
+  branch?: string;
   dimension?: LeaderboardDimension;
   old_score?: number;
   new_score?: number;
@@ -418,6 +458,14 @@ export interface LeaderboardEvent {
   podium_rank?: number;
   is_verified?: boolean;
   version?: number;
+  achievement_id?: string;
+  achievement_type?: string;
+  status?: VerificationStatus;
+  stage?: string;
+  stage_label?: string;
+  progress_pct?: number;
+  detail?: Record<string, unknown>;
+  error?: EvaluationCrawlError;
   total_students?: number;
   message?: string;
 }

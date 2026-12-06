@@ -27,6 +27,7 @@ import type {
   Hackathon,
   Internship,
   Publication,
+  EvaluationStageInfo,
 } from '../../types';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
@@ -57,8 +58,10 @@ type EvaluatedAchievement =
 const AchievementStatusChip: React.FC<{
   status?: VerificationStatus;
   scoreAwarded?: number | null;
+  liveStage?: EvaluationStageInfo;
+  hasCrawlError?: boolean;
   onClick?: () => void;
-}> = ({ status = 'PENDING', scoreAwarded, onClick }) => {
+}> = ({ status = 'PENDING', scoreAwarded, liveStage, hasCrawlError, onClick }) => {
   let badgeContent = null;
   switch (status) {
     case 'VERIFIED':
@@ -72,13 +75,23 @@ const AchievementStatusChip: React.FC<{
     case 'PROCESSING':
       badgeContent = (
         <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/10 text-amber-600 border border-amber-500/20 animate-pulse">
-          <Clock className="h-3 w-3 mr-1" />
-          Analyzing...
+          <Clock className="h-3 w-3 mr-1 shrink-0" />
+          <span className="truncate max-w-[220px]">
+            {liveStage?.stageLabel || 'Analyzing...'}
+            {typeof liveStage?.progressPct === 'number'
+              ? ` (${liveStage.progressPct}%)`
+              : ''}
+          </span>
         </span>
       );
       break;
     case 'NEEDS_CLARIFICATION':
-      badgeContent = (
+      badgeContent = hasCrawlError ? (
+        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-red-500/10 text-red-600 border border-red-500/25">
+          <AlertTriangle className="h-3 w-3 mr-1" />
+          GitHub Error · Action Needed
+        </span>
+      ) : (
         <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-sky-500/10 text-sky-600 border border-sky-500/20">
           <HelpCircle className="h-3 w-3 mr-1" />
           Action Needed
@@ -102,7 +115,12 @@ const AchievementStatusChip: React.FC<{
       );
       break;
     default:
-      badgeContent = (
+      badgeContent = liveStage ? (
+        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/10 text-amber-600 border border-amber-500/20 animate-pulse">
+          <Clock className="h-3 w-3 mr-1 shrink-0" />
+          <span className="truncate max-w-[220px]">{liveStage.stageLabel}</span>
+        </span>
+      ) : (
         <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-canvas-soft text-ink-muted border border-hairline">
           <Clock className="h-3 w-3 mr-1" />
           Queued
@@ -137,19 +155,49 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  // Scorecard modal state
-  const [selectedAchievement, setSelectedAchievement] =
-    useState<EvaluatedAchievement | null>(null);
+  // Scorecard modal state (resolve live item from profile by id)
+  const [selectedAchievementId, setSelectedAchievementId] = useState<string | null>(
+    null
+  );
   const [isScorecardOpen, setIsScorecardOpen] = useState(false);
+  const [liveStages, setLiveStages] = useState<Record<string, EvaluationStageInfo>>({});
 
-  // Real-time WebSocket connection to refresh achievements when evaluated
+  // Real-time WebSocket connection to stream review stages & refresh achievements
   useLeaderboardSocket({
     enabled: true,
     onEvent: (event) => {
-      if (
-        event.student_id === profile.id &&
-        (event.type === 'ACHIEVEMENT_EVALUATED' || event.type === 'SCORE_UPDATED')
-      ) {
+      if (event.student_id !== profile.id) return;
+
+      if (event.type === 'EVALUATION_STAGE' && event.achievement_id) {
+        const achId = event.achievement_id;
+        setLiveStages((prev) => ({
+          ...prev,
+          [achId]: {
+            stage: event.stage || 'PROCESSING',
+            stageLabel: event.stage_label || 'Processing...',
+            progressPct: event.progress_pct,
+            detail: event.detail,
+            error: event.error,
+          },
+        }));
+        if (event.stage === 'ERROR' && event.error?.message) {
+          error(event.error.message);
+        }
+        if (event.stage === 'PROCESSING' || event.stage === 'ERROR') {
+          onRefresh();
+        }
+        return;
+      }
+
+      if (event.type === 'ACHIEVEMENT_EVALUATED' || event.type === 'SCORE_UPDATED') {
+        if (event.achievement_id) {
+          setLiveStages((prev) => {
+            if (!prev[event.achievement_id!]) return prev;
+            const next = { ...prev };
+            delete next[event.achievement_id!];
+            return next;
+          });
+        }
         onRefresh();
       }
     },
@@ -232,9 +280,24 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
   };
 
   const openScorecard = (item: EvaluatedAchievement) => {
-    setSelectedAchievement(item);
+    setSelectedAchievementId(item.id);
     setIsScorecardOpen(true);
   };
+
+  const resolveSelectedAchievement = (): EvaluatedAchievement | null => {
+    if (!selectedAchievementId) return null;
+    const listMap: Partial<Record<AchievementCategory, EvaluatedAchievement[]>> = {
+      certifications: profile.certifications,
+      hackathons: profile.hackathons,
+      projects: profile.projects,
+      publications: profile.publications,
+      internships: profile.internships,
+    };
+    const items = listMap[activeTab] || [];
+    return items.find((it) => it.id === selectedAchievementId) || null;
+  };
+
+  const currentSelectedAchievement = resolveSelectedAchievement();
 
   const renderActiveList = () => {
     switch (activeTab) {
@@ -259,6 +322,7 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
                       <AchievementStatusChip
                         status={item.verification_status}
                         scoreAwarded={item.score_awarded}
+                        liveStage={liveStages[item.id]}
                         onClick={() => openScorecard(item)}
                       />
                     </div>
@@ -381,6 +445,7 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
                         <AchievementStatusChip
                           status={item.verification_status}
                           scoreAwarded={item.score_awarded}
+                          liveStage={liveStages[item.id]}
                           onClick={() => openScorecard(item)}
                         />
                         {item.position && (
@@ -459,6 +524,11 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
                         <AchievementStatusChip
                           status={item.verification_status}
                           scoreAwarded={item.score_awarded}
+                          liveStage={liveStages[item.id]}
+                          hasCrawlError={Boolean(
+                            (item.ai_evaluation as Record<string, unknown> | null)
+                              ?.crawl_error
+                          )}
                           onClick={() => openScorecard(item)}
                         />
                       </div>
@@ -544,6 +614,7 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
                       <AchievementStatusChip
                         status={item.verification_status}
                         scoreAwarded={item.score_awarded}
+                        liveStage={liveStages[item.id]}
                         onClick={() => openScorecard(item)}
                       />
                       <span className="text-[11px] text-primary flex items-center font-medium group-hover:underline ml-2">
@@ -605,6 +676,7 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
                         <AchievementStatusChip
                           status={item.verification_status}
                           scoreAwarded={item.score_awarded}
+                          liveStage={liveStages[item.id]}
                           onClick={() => openScorecard(item)}
                         />
                       </div>
@@ -855,6 +927,9 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
         category={activeTab}
+        existingProjectUrls={(profile.projects || [])
+          .map((p) => p.github_url || p.repo_url || '')
+          .filter(Boolean)}
         onAdded={onRefresh}
       />
 
@@ -863,10 +938,15 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
         isOpen={isScorecardOpen}
         onClose={() => {
           setIsScorecardOpen(false);
-          setSelectedAchievement(null);
+          setSelectedAchievementId(null);
         }}
-        achievement={selectedAchievement}
+        achievement={currentSelectedAchievement}
         category={activeTab}
+        liveStage={
+          currentSelectedAchievement
+            ? liveStages[currentSelectedAchievement.id]
+            : undefined
+        }
         onClarificationSent={onRefresh}
       />
     </div>
