@@ -400,41 +400,6 @@ function useRevealOnce<T extends HTMLElement>() {
   return [ref, visible] as const;
 }
 
-const STATEMENT_TOKENS: Array<{ text: string; accent?: boolean }> = [
-  { text: 'Raw' },
-  { text: 'counts' },
-  { text: 'reward' },
-  { text: 'volume' },
-  { text: 'over' },
-  { text: 'depth.' },
-  { text: 'Ten' },
-  { text: 'trivial' },
-  { text: 'repositories' },
-  { text: 'cannot' },
-  { text: 'outrank' },
-  { text: 'one' },
-  { text: 'shipped' },
-  { text: 'system,' },
-  { text: 'and' },
-  { text: 'unverified' },
-  { text: 'claims' },
-  { text: 'stay' },
-  { text: 'off' },
-  { text: 'recruiter' },
-  { text: 'shortlists.' },
-  { text: 'StudentRank' },
-  { text: 'scores' },
-  { text: 'quality before quantity,', accent: true },
-  { text: 'prioritizes' },
-  { text: 'flagship work,', accent: true },
-  { text: 'and' },
-  { text: 'holds' },
-  { text: 'new' },
-  { text: 'submissions' },
-  { text: 'under review' },
-  { text: 'until verified.', accent: true },
-];
-
 const CRITERIA_CANDIDATES = [
   {
     id: 'crit-1',
@@ -479,18 +444,6 @@ export const LandingPage: React.FC = () => {
   const [minCgpa8, setMinCgpa8] = useState<boolean>(true);
   const [sortKey, setSortKey] = useState<PreviewSortKey>('overall');
 
-  // Scroll-driven statement progress (0..1)
-  const statementRef = useRef<HTMLElement | null>(null);
-  const [statementProgress, setStatementProgress] = useState<number>(() => {
-    if (
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
-      return 1;
-    }
-    return 0.28;
-  });
-
   // One-shot marketing section reveals
   const [workflowsRef, workflowsVisible] = useRevealOnce<HTMLDivElement>();
   const [scoringRef, scoringVisible] = useRevealOnce<HTMLDivElement>();
@@ -500,46 +453,6 @@ export const LandingPage: React.FC = () => {
   const [codingWeight, setCodingWeight] = useState<number>(40);
   const [academicsWeight, setAcademicsWeight] = useState<number>(35);
   const [innovationWeight, setInnovationWeight] = useState<number>(25);
-
-  useEffect(() => {
-    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-    if (mediaQuery.matches) {
-      setStatementProgress(1);
-      return;
-    }
-
-    let rafId = 0;
-
-    const updateProgress = () => {
-      const el = statementRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const vh = window.innerHeight || 800;
-      const startY = vh * 0.88;
-      const endY = vh * 0.25;
-      const raw = (startY - rect.top) / Math.max(1, startY - endY);
-      const clamped = Math.min(1, Math.max(0.25, raw));
-      setStatementProgress(clamped);
-    };
-
-    const handleScroll = () => {
-      if (rafId) return;
-      rafId = window.requestAnimationFrame(() => {
-        rafId = 0;
-        updateProgress();
-      });
-    };
-
-    updateProgress();
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    window.addEventListener('resize', handleScroll, { passive: true });
-
-    return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-      window.removeEventListener('scroll', handleScroll);
-      window.removeEventListener('resize', handleScroll);
-    };
-  }, []);
 
   const branchRows = PREVIEW_STUDENTS[activeBranch];
 
@@ -1155,10 +1068,9 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* 3. Scroll-driven Statement & Visual Anti-Gaming Principles */}
+      {/* 3. Visual Anti-Gaming Principles */}
       <section
         id="scoring"
-        ref={statementRef}
         className="border-t border-hairline bg-surface py-16 sm:py-24"
       >
         <div ref={scoringRef} data-visible={scoringVisible} className="wrap reveal-up">
@@ -1170,28 +1082,7 @@ export const LandingPage: React.FC = () => {
             Built to stop score inflation
           </h2>
 
-          <p className="mt-7 max-w-[44ch] text-[1.375rem] sm:text-[1.75rem] font-semibold leading-[1.38] tracking-[-0.02em]">
-            {STATEMENT_TOKENS.map((token, index) => {
-              const threshold = (index + 1) / STATEMENT_TOKENS.length;
-              const isLit = statementProgress >= threshold;
-              return (
-                <React.Fragment key={`${token.text}-${index}`}>
-                  <span
-                    data-lit={isLit ? 'true' : 'false'}
-                    className={`statement-word ${isLit ? 'is-lit' : ''} ${
-                      token.accent ? 'is-accent' : ''
-                    }`}
-                    style={!isLit ? { color: '#615d59' } : undefined}
-                  >
-                    {token.text}
-                  </span>
-                  {index < STATEMENT_TOKENS.length - 1 ? ' ' : ''}
-                </React.Fragment>
-              );
-            })}
-          </p>
-
-          <div className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-5">
             <div className="card-hover rounded-xl border border-hairline border-t-2 border-t-sticker-orange bg-canvas-soft/50 p-5 flex flex-col justify-between gap-4">
               <div>
                 <div className="text-xs font-semibold text-sticker-orange">

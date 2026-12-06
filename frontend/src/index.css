@@ -153,39 +153,6 @@
   }
 }
 
-/* Scroll-driven word-highlight statement on the landing page */
-.statement-word {
-  color: var(--color-ink-faint);
-  transition: color 200ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.statement-word.is-lit,
-.statement-word[data-lit='true'] {
-  color: var(--color-ink);
-}
-
-.statement-word.is-accent.is-lit,
-.statement-word.is-accent[data-lit='true'] {
-  color: var(--color-primary);
-}
-
-@supports (animation-timeline: view()) {
-  .statement-scroll-reveal .statement-word--auto {
-    animation: statement-word-light linear both;
-    animation-timeline: view();
-    animation-range: entry 20% cover 45%;
-  }
-}
-
-@keyframes statement-word-light {
-  from {
-    color: var(--color-ink-faint);
-  }
-  to {
-    color: var(--color-ink);
-  }
-}
-
 @keyframes sr-enter-up {
   from {
     opacity: 0;
@@ -281,15 +248,6 @@
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
-  }
-
-  .statement-word {
-    color: var(--color-ink);
-    transition: none;
-  }
-
-  .statement-word.is-accent {
-    color: var(--color-primary);
   }
 
   .btn-press:active:not(:disabled),
