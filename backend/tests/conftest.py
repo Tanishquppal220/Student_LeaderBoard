@@ -21,6 +21,7 @@ os.environ.setdefault(
 )
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/1")
 os.environ.setdefault("LLM_PROVIDER", "mock")
+os.environ.setdefault("NLP_BACKEND", "mock")
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient

@@ -112,6 +112,24 @@ class Settings(BaseSettings):
     LLM_TEMPERATURE: float = 0.1
     LLM_MAX_TOKENS: int = 2000
 
+    # Local NLP & OCR Pipeline Settings
+    NLP_BACKEND: str = Field(
+        default="local",
+        description="Active NLP backend: 'local' (CPU ONNX/classical NLP) or 'mock' (hermetic tests)",
+    )
+    OCR_ENGINE: str = Field(
+        default="rapidocr",
+        description="Local OCR engine identifier (e.g. 'rapidocr')",
+    )
+    ENABLE_LOCAL_OCR: bool = Field(
+        default=True,
+        description="Whether to run local PDF text extraction and OCR preprocessing",
+    )
+    NLP_MIN_OCR_CHARS: int = Field(
+        default=40,
+        description="Minimum native PDF text length before falling back to page rasterization + OCR",
+    )
+
     # AWS Bedrock Specific Settings (used when LLM_PROVIDER="bedrock")
     AWS_ACCESS_KEY_ID: str = Field(default="", description="AWS Access Key ID")
     AWS_SECRET_ACCESS_KEY: str = Field(default="", description="AWS Secret Access Key")
