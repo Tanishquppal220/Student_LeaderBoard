@@ -96,7 +96,7 @@ async def test_internship_evaluator_extracts_pdf_ocr_into_prompt_and_metadata(tm
         "Official Internship Offer Letter: Google India - "
         "Mock Student - Software Engineering Intern - Stipend INR 60000/month."
     )
-    page.insert_text((72, 72), pdf_text, fontsize=12)
+    page.insert_textbox(pymupdf.Rect(72, 72, 540, 720), pdf_text, fontsize=12)
     pdf_path = tmp_path / "offer_letter.pdf"
     pdf_path.write_bytes(doc.tobytes())
     doc.close()

@@ -70,7 +70,7 @@ async def test_hackathon_evaluator_extracts_pdf_ocr_into_prompt_and_metadata(tmp
         "Certificate of Winning: Smart India Hackathon 2026 - "
         "Awarded to Mock Student for 1st Place National Finals."
     )
-    page.insert_text((72, 72), pdf_text, fontsize=12)
+    page.insert_textbox(pymupdf.Rect(72, 72, 540, 720), pdf_text, fontsize=12)
     pdf_path = tmp_path / "hackathon_proof.pdf"
     pdf_path.write_bytes(doc.tobytes())
     doc.close()
