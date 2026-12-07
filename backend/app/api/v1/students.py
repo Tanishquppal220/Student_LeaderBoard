@@ -11,7 +11,6 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import require_student
 from app.core.database import get_db
 from app.core.redis import enqueue_evaluation_job
-from app.services.evaluators.github_crawler import GitHubCrawler
 from app.models.achievements import (
     AchievementClarification,
     Certification,
@@ -50,6 +49,7 @@ from app.schemas.student import (
     StudentProfileDetailResponse,
     StudentProfileUpdate,
 )
+from app.services.evaluators.github_crawler import GitHubCrawler
 from app.services.scoring import recalculate_student_score
 
 logger = logging.getLogger(__name__)
