@@ -1,10 +1,167 @@
 import React, { useEffect, useState } from 'react';
-import { X, CheckCircle, Clock, ExternalLink, Shield } from 'lucide-react';
-import { apiClient } from '../../api/client';
-import type { StudentProfile, Workshop, LeadershipRole } from '../../types';
+import {
+  X,
+  CheckCircle,
+  Clock,
+  ExternalLink,
+  Shield,
+  ShieldCheck,
+  Link2,
+  QrCode,
+} from 'lucide-react';
+import { API_BASE_URL, apiClient } from '../../api/client';
+import type {
+  DocumentForensicsMetadata,
+  ExtractedMetadata,
+  StudentProfile,
+  Workshop,
+  LeadershipRole,
+} from '../../types';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 import { useToast } from '../../context/ToastContext';
+
+const ENTRY_TYPE_LABELS: Record<string, string> = {
+  internship: 'Internship',
+  job_offer: 'Job Offer / PPO',
+};
+
+const PROOF_STAGE_LABELS: Record<string, string> = {
+  offer_letter: 'Offer Letter',
+  joining_proof: 'Joining Proof',
+  completion_certificate: 'Completion Certificate',
+  experience_letter: 'Experience Letter',
+  payslip: 'Payslip',
+};
+
+function isSafeHttpUrl(value: string): boolean {
+  return /^https?:\/\//i.test(value.trim());
+}
+
+function formatForensicFlag(flag: string): string {
+  const [head, ...rest] = flag.split(':');
+  const cleanHead = head.replace(/_/g, ' ');
+  return rest.length > 0 ? `${cleanHead}: ${rest.join(':')}` : cleanHead;
+}
+
+function getTamperRiskMeta(score: number): {
+  label: string;
+  className: string;
+} {
+  if (score >= 0.75) {
+    return {
+      label: 'High Risk',
+      className: 'bg-red-500/10 text-red-700 border-red-500/20',
+    };
+  }
+  if (score >= 0.4) {
+    return {
+      label: 'Moderate Risk',
+      className: 'bg-amber-500/10 text-amber-700 border-amber-500/20',
+    };
+  }
+  return {
+    label: 'Low Risk',
+    className: 'bg-emerald-500/10 text-emerald-700 border-emerald-500/20',
+  };
+}
+
+function renderCompactForensics(
+  label: string,
+  forensics: DocumentForensicsMetadata
+): React.ReactNode {
+  const riskScore =
+    typeof forensics.tamper_risk_score === 'number'
+      ? forensics.tamper_risk_score
+      : null;
+  const flags = Array.isArray(forensics.forensic_flags) ? forensics.forensic_flags : [];
+  const urls = Array.isArray(forensics.extracted_urls) ? forensics.extracted_urls : [];
+  const qrPayloads = Array.isArray(forensics.qr_payloads) ? forensics.qr_payloads : [];
+  const riskMeta = riskScore !== null ? getTamperRiskMeta(riskScore) : null;
+
+  return (
+    <div className="mt-1.5 pt-1.5 border-t border-hairline/70 space-y-1 text-[11px]">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="inline-flex items-center gap-1 font-semibold text-ink-secondary">
+          <ShieldCheck className="h-3 w-3 text-primary" />
+          <span>{label}:</span>
+        </span>
+        {riskScore !== null && riskMeta && (
+          <span
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-semibold tabular-nums ${riskMeta.className}`}
+          >
+            Tamper {Math.round(riskScore * 100)}% ({riskScore.toFixed(2)}) ·{' '}
+            {riskMeta.label}
+          </span>
+        )}
+        {flags.length > 0 ? (
+          flags.map((flag, idx) => (
+            <span
+              key={`${flag}-${idx}`}
+              className="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-amber-800 font-medium"
+            >
+              {formatForensicFlag(flag)}
+            </span>
+          ))
+        ) : (
+          <span className="text-emerald-700">No tamper flags</span>
+        )}
+      </div>
+
+      {urls.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-ink-muted">
+          <span className="inline-flex items-center gap-0.5 font-semibold">
+            <Link2 className="h-3 w-3" />
+            URLs:
+          </span>
+          {urls.map((url, idx) =>
+            isSafeHttpUrl(url) ? (
+              <a
+                key={`${url}-${idx}`}
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary hover:underline font-mono truncate max-w-[240px]"
+              >
+                {url}
+              </a>
+            ) : (
+              <span key={`${url}-${idx}`} className="font-mono text-ink-secondary">
+                {url}
+              </span>
+            )
+          )}
+        </div>
+      )}
+
+      {qrPayloads.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-ink-muted">
+          <span className="inline-flex items-center gap-0.5 font-semibold">
+            <QrCode className="h-3 w-3" />
+            QR:
+          </span>
+          {qrPayloads.map((qr, idx) =>
+            isSafeHttpUrl(qr) ? (
+              <a
+                key={`${qr}-${idx}`}
+                href={qr}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary hover:underline font-mono truncate max-w-[240px]"
+              >
+                {qr}
+              </a>
+            ) : (
+              <span key={`${qr}-${idx}`} className="font-mono text-ink-secondary">
+                {qr}
+              </span>
+            )
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 type WorkshopRecord = Workshop & {
   name?: string;
@@ -166,27 +323,34 @@ export const StudentInspectionModal: React.FC<StudentInspectionModalProps> = ({
                 </span>
                 {student.certifications?.length ? (
                   <ul className="space-y-2 text-xs">
-                    {student.certifications.map((c) => (
-                      <li
-                        key={c.id}
-                        className="flex items-center justify-between p-2 rounded bg-canvas-soft"
-                      >
-                        <span>
-                          <strong>{c.title}</strong> — {c.issuer} ({c.issue_date})
-                        </span>
-                        {c.credential_url && (
-                          <a
-                            href={c.credential_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-primary hover:underline flex items-center space-x-1"
-                          >
-                            <span>Proof</span>
-                            <ExternalLink className="h-3 w-3" />
-                          </a>
-                        )}
-                      </li>
-                    ))}
+                    {student.certifications.map((c) => {
+                      const certMeta =
+                        (c.ai_evaluation?.extracted_metadata as
+                          ExtractedMetadata | undefined) || null;
+                      const certForensics = certMeta?.forensics || null;
+                      return (
+                        <li key={c.id} className="p-2 rounded bg-canvas-soft">
+                          <div className="flex items-center justify-between gap-2">
+                            <span>
+                              <strong>{c.title}</strong> — {c.issuer} ({c.issue_date})
+                            </span>
+                            {c.credential_url && (
+                              <a
+                                href={c.credential_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-primary hover:underline flex items-center space-x-1 shrink-0"
+                              >
+                                <span>Proof</span>
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            )}
+                          </div>
+                          {certForensics &&
+                            renderCompactForensics('Forensics', certForensics)}
+                        </li>
+                      );
+                    })}
                   </ul>
                 ) : (
                   <p className="text-xs text-ink-muted">No certifications submitted.</p>
@@ -399,31 +563,124 @@ export const StudentInspectionModal: React.FC<StudentInspectionModalProps> = ({
                 </span>
                 {student.internships?.length ? (
                   <ul className="space-y-2 text-xs">
-                    {student.internships.map((intern) => (
-                      <li
-                        key={intern.id}
-                        className="flex items-center justify-between gap-2 p-2 rounded bg-canvas-soft"
-                      >
-                        <span>
-                          <strong>{intern.company || intern.company_name}</strong> —{' '}
-                          {intern.role}
-                          {intern.duration_months
-                            ? ` (${intern.duration_months} mo)`
-                            : ''}
-                        </span>
-                        {intern.certificate_url && (
-                          <a
-                            href={intern.certificate_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-primary hover:underline flex items-center space-x-1 shrink-0"
-                          >
-                            <span>Certificate</span>
-                            <ExternalLink className="h-3 w-3" />
-                          </a>
-                        )}
-                      </li>
-                    ))}
+                    {student.internships.map((intern) => {
+                      const meta =
+                        (intern.ai_evaluation?.extracted_metadata as
+                          ExtractedMetadata | undefined) || null;
+                      const forensics = meta?.forensics || null;
+                      const lorForensics = meta?.lor_forensics || null;
+                      const unpaidCapApplied = Boolean(meta?.unpaid_cap_applied);
+                      const offerLetterOnlyHold = Boolean(meta?.offer_letter_only_hold);
+                      const lorVerified = Boolean(meta?.lor_verified);
+
+                      return (
+                        <li
+                          key={intern.id}
+                          className="p-2.5 rounded bg-canvas-soft space-y-1.5"
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="min-w-0 space-y-1">
+                              <div>
+                                <strong>{intern.company || intern.company_name}</strong>{' '}
+                                — {intern.role}
+                                {(intern.start_date || intern.end_date) &&
+                                  ` (${intern.start_date || 'N/A'} – ${intern.end_date || 'Present'})`}
+                                {intern.duration_months
+                                  ? ` • ${intern.duration_months} mo`
+                                  : ''}
+                                {typeof intern.stipend_monthly === 'number' &&
+                                  intern.stipend_monthly > 0 &&
+                                  ` • ${intern.stipend_monthly.toLocaleString()}/mo`}
+                                {typeof intern.ctc_annual === 'number' &&
+                                  intern.ctc_annual > 0 &&
+                                  ` • CTC ${intern.ctc_annual.toLocaleString()}/yr`}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                {intern.entry_type && (
+                                  <Badge
+                                    variant={
+                                      intern.entry_type === 'job_offer'
+                                        ? 'indigo'
+                                        : 'sky'
+                                    }
+                                  >
+                                    {ENTRY_TYPE_LABELS[intern.entry_type] ||
+                                      intern.entry_type}
+                                  </Badge>
+                                )}
+                                {intern.proof_stage && (
+                                  <Badge variant="default">
+                                    {PROOF_STAGE_LABELS[intern.proof_stage] ||
+                                      intern.proof_stage}
+                                  </Badge>
+                                )}
+                                {offerLetterOnlyHold && (
+                                  <Badge variant="orange">Offer-Letter Hold</Badge>
+                                )}
+                                {unpaidCapApplied && (
+                                  <Badge variant="brown">Unpaid Cap (5–6 pts)</Badge>
+                                )}
+                                {lorVerified && (
+                                  <Badge variant="green">LOR Verified</Badge>
+                                )}
+                                {typeof intern.score_awarded === 'number' && (
+                                  <span className="text-ink-muted tabular-nums">
+                                    {intern.score_awarded.toFixed(1)} pts
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              {intern.certificate_url && (
+                                <a
+                                  href={intern.certificate_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-primary hover:underline flex items-center space-x-1"
+                                >
+                                  <span>Certificate</span>
+                                  <ExternalLink className="h-3 w-3" />
+                                </a>
+                              )}
+                              {intern.document_path && (
+                                <a
+                                  href={`${API_BASE_URL}/api/v1/uploads/document/${student.id}/${intern.document_path.split('/').pop()}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-primary hover:underline flex items-center space-x-1"
+                                >
+                                  <span>Proof</span>
+                                  <ExternalLink className="h-3 w-3" />
+                                </a>
+                              )}
+                              {intern.lor_document_path && (
+                                <a
+                                  href={`${API_BASE_URL}/api/v1/uploads/document/${student.id}/${intern.lor_document_path.split('/').pop()}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-primary hover:underline flex items-center space-x-1"
+                                >
+                                  <span>LOR</span>
+                                  <ExternalLink className="h-3 w-3" />
+                                </a>
+                              )}
+                            </div>
+                          </div>
+
+                          {intern.work_summary && (
+                            <p className="text-[11px] text-ink-secondary line-clamp-2">
+                              <span className="font-semibold text-ink">Work: </span>
+                              {intern.work_summary}
+                            </p>
+                          )}
+
+                          {forensics && renderCompactForensics('Forensics', forensics)}
+                          {lorForensics &&
+                            renderCompactForensics('LOR Forensics', lorForensics)}
+                        </li>
+                      );
+                    })}
                   </ul>
                 ) : (
                   <p className="text-xs text-ink-muted">No internships submitted.</p>

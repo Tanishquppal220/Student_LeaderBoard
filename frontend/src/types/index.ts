@@ -117,6 +117,61 @@ export interface AchievementClarification {
   created_at: string;
 }
 
+export type InternshipEntryType = 'internship' | 'job_offer';
+
+export type InternshipProofStage =
+  | 'offer_letter'
+  | 'joining_proof'
+  | 'completion_certificate'
+  | 'experience_letter'
+  | 'payslip';
+
+export interface DocumentForensicsMetadata {
+  tamper_risk_score?: number | null;
+  forensic_flags?: string[];
+  extracted_urls?: string[];
+  qr_payloads?: string[];
+  metadata?: Record<string, unknown>;
+  prompt_summary?: string;
+  [key: string]: unknown;
+}
+
+export interface ExtractedMetadata {
+  forensics?: DocumentForensicsMetadata | null;
+  lor_forensics?: DocumentForensicsMetadata | null;
+  unpaid_cap_applied?: boolean;
+  offer_letter_only_hold?: boolean;
+  lor_verified?: boolean;
+  work_impact_score?: number | null;
+  [key: string]: unknown;
+}
+
+export interface AIEvaluation {
+  tier?: number;
+  tier_label?: string;
+  score_awarded?: number;
+  confidence_score?: number;
+  fraud_flag?: boolean;
+  fraud_reason?: string;
+  technical_justification?: string;
+  justification?: string;
+  actionable_tips?: string[];
+  dimensions?: Record<string, number>;
+  dimension_reasons?: Record<string, string>;
+  inspected_files?: string[];
+  crawl_signals?: Record<string, boolean>;
+  authorship_signals?: Record<string, unknown>;
+  crawl_error?: EvaluationCrawlError | null;
+  extracted_metadata?: ExtractedMetadata | null;
+  stage_history?: Array<{
+    stage: string;
+    label: string;
+    progress_pct?: number;
+    timestamp?: string;
+  }>;
+  [key: string]: unknown;
+}
+
 export interface TriageItem {
   id: string;
   achievement_type: string;
@@ -128,7 +183,7 @@ export interface TriageItem {
   verification_status: VerificationStatus;
   score_awarded?: number | null;
   confidence_score?: number | null;
-  ai_evaluation?: Record<string, unknown> | null;
+  ai_evaluation?: AIEvaluation | null;
   document_path?: string | null;
   clarifications: AchievementClarification[];
   created_at: string;
@@ -153,7 +208,7 @@ export interface Certification {
   verification_status?: VerificationStatus;
   score_awarded?: number | null;
   confidence_score?: number | null;
-  ai_evaluation?: Record<string, unknown> | null;
+  ai_evaluation?: AIEvaluation | null;
   document_path?: string | null;
   document_hash?: string | null;
   document_mime_type?: string | null;
@@ -188,7 +243,7 @@ export interface Hackathon {
   verification_status?: VerificationStatus;
   score_awarded?: number | null;
   confidence_score?: number | null;
-  ai_evaluation?: Record<string, unknown> | null;
+  ai_evaluation?: AIEvaluation | null;
   document_path?: string | null;
   document_hash?: string | null;
   document_mime_type?: string | null;
@@ -210,7 +265,7 @@ export interface Project {
   verification_status?: VerificationStatus;
   score_awarded?: number | null;
   confidence_score?: number | null;
-  ai_evaluation?: Record<string, unknown> | null;
+  ai_evaluation?: AIEvaluation | null;
   created_at: string;
   updated_at: string;
 }
@@ -229,7 +284,7 @@ export interface Publication {
   verification_status?: VerificationStatus;
   score_awarded?: number | null;
   confidence_score?: number | null;
-  ai_evaluation?: Record<string, unknown> | null;
+  ai_evaluation?: AIEvaluation | null;
   created_at: string;
   updated_at: string;
 }
@@ -240,19 +295,26 @@ export interface Internship {
   company?: string;
   company_name?: string;
   role: string;
+  entry_type?: InternshipEntryType;
+  proof_stage?: InternshipProofStage;
   duration_months?: number;
-  start_date?: string;
+  start_date?: string | null;
   end_date?: string | null;
   certificate_url?: string | null;
   stipend_monthly?: number | null;
+  ctc_annual?: number | null;
+  work_summary?: string | null;
   score: number | null;
   verification_status?: VerificationStatus;
   score_awarded?: number | null;
   confidence_score?: number | null;
-  ai_evaluation?: Record<string, unknown> | null;
+  ai_evaluation?: AIEvaluation | null;
   document_path?: string | null;
   document_hash?: string | null;
   document_mime_type?: string | null;
+  lor_document_path?: string | null;
+  lor_document_hash?: string | null;
+  lor_document_mime_type?: string | null;
   created_at: string;
   updated_at: string;
 }
