@@ -1,11 +1,14 @@
-import difflib
 import logging
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 
 from app.core.config import settings
 from app.core.llm.factory import get_llm_client
 from app.services.evaluators.base import BaseEvaluator, EvaluationResult
+from app.services.nlp.name_matching import (
+    compute_name_similarity,
+    compute_name_similarity_details,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,26 +56,7 @@ Respond with a single strictly valid JSON object adhering to this schema:
 
 def calculate_name_similarity(name1: Optional[str], name2: Optional[str]) -> float:
     """Computes normalized string similarity (0.0 - 1.0) between two names."""
-    if not name1 or not name2:
-        return 0.0
-    n1 = name1.lower().strip()
-    n2 = name2.lower().strip()
-    if n1 == n2:
-        return 1.0
-
-    # Token sort ratio check (handles "John Doe" vs "Doe John")
-    tokens1 = sorted(n1.split())
-    tokens2 = sorted(n2.split())
-    if tokens1 == tokens2:
-        return 0.98
-
-    # Standard sequence matcher ratio
-    seq_ratio = difflib.SequenceMatcher(None, n1, n2).ratio()
-    # Also check token sorted string
-    sorted_ratio = difflib.SequenceMatcher(
-        None, " ".join(tokens1), " ".join(tokens2)
-    ).ratio()
-    return round(max(seq_ratio, sorted_ratio), 3)
+    return compute_name_similarity(name1, name2)
 
 
 class CertificateEvaluator(BaseEvaluator):
@@ -141,9 +125,14 @@ Has Uploaded Proof Document: {bool(doc_bytes)}
         )
         clarification_prompt = raw_result.get("clarification_prompt")
 
+        extracted_metadata: Dict[str, Any] = {}
+
         # 3. Name Match & Fraud Verification
         if profile_name and extracted_name:
             similarity = calculate_name_similarity(profile_name, extracted_name)
+            extracted_metadata["name_match"] = compute_name_similarity_details(
+                profile_name, extracted_name
+            ).to_dict()
             if similarity < 0.60:
                 # Name does not match student profile! Blatant identity mismatch
                 fraud_flag = True
@@ -172,5 +161,6 @@ Has Uploaded Proof Document: {bool(doc_bytes)}
             fraud_flag=fraud_flag,
             justification=justification,
             actionable_tips=raw_result.get("actionable_tips", []),
+            extracted_metadata=extracted_metadata,
             clarification_prompt=clarification_prompt,
         )

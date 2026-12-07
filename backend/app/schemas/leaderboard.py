@@ -2,7 +2,7 @@ import uuid
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.achievements import (
     CertificationResponse,
@@ -107,3 +107,92 @@ class PublicStudentShowcase(BaseModel):
     publications: List[PublicationResponse] = Field(default_factory=list)
     internships: List[InternshipResponse] = Field(default_factory=list)
     connected_accounts: List[ConnectedAccountResponse] = Field(default_factory=list)
+
+
+class SemanticMatchRequest(BaseModel):
+    """Query payload for hybrid NLP + composite-score student candidate matching."""
+
+    query: str = Field(
+        min_length=1,
+        max_length=1000,
+        description="Natural language query, project description, or tech stack",
+    )
+    program: Optional[str] = Field(
+        default=None, description="Optional academic program filter (e.g. BTech)"
+    )
+    branch: Optional[str] = Field(
+        default=None, description="Optional department branch filter (e.g. CSE)"
+    )
+    batch: Optional[int] = Field(
+        default=None,
+        ge=2000,
+        le=2100,
+        description="Optional graduation year batch filter",
+    )
+    limit: int = Field(
+        default=10,
+        ge=1,
+        le=100,
+        description="Maximum number of ranked student matches to return",
+    )
+    alpha: float = Field(
+        default=0.6,
+        ge=0.0,
+        le=1.0,
+        description="Blend weight between NLP semantic relevance (alpha) and composite score (1 - alpha)",
+    )
+
+    @field_validator("query", mode="before")
+    @classmethod
+    def strip_non_empty_query(cls, v: Any) -> str:
+        if isinstance(v, str):
+            stripped = v.strip()
+            if not stripped:
+                raise ValueError("Query cannot be empty or whitespace only")
+            return stripped
+        raise ValueError("Query must be a non-empty string")
+
+    @field_validator("program", "branch", mode="before")
+    @classmethod
+    def strip_optional_filter(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        stripped = str(v).strip()
+        return stripped if stripped else None
+
+
+class SemanticMatchItem(BaseModel):
+    """Ranked candidate returned by semantic matching."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    rank: int = Field(description="1-indexed semantic match rank")
+    id: uuid.UUID
+    name: str
+    registration_number: str
+    program: str
+    branch: str
+    batch: int
+    cgpa: float
+    composite_score: float = 0.0
+    semantic_score: float = Field(
+        ge=0.0,
+        le=1.0,
+        description="Hybrid BM25 + TF-IDF cosine relevance score (0.0 - 1.0)",
+    )
+    final_score: float = Field(
+        ge=0.0,
+        le=1.0,
+        description="Blended score combining semantic relevance and composite score",
+    )
+    matched_terms: List[str] = Field(default_factory=list)
+    evidence_snippets: List[str] = Field(default_factory=list)
+
+
+class SemanticMatchResponse(BaseModel):
+    """Response envelope for semantic candidate search."""
+
+    query: str
+    alpha: float
+    total_evaluated: int
+    items: List[SemanticMatchItem]
