@@ -2,7 +2,9 @@ import re
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from app.services.nlp.skill_extractor import normalize_skill_list
 
 
 def coerce_llm_text(value: Any, fallback: str = "") -> str:
@@ -44,6 +46,22 @@ def coerce_string_list(value: Any, limit: Optional[int] = None) -> List[str]:
         text = coerce_llm_text(value, "")
         items = [text] if text else []
     return items[:limit] if limit is not None else items
+
+
+def canonical_skills(value: Any, limit: Optional[int] = None) -> List[str]:
+    """Coerce skill inputs and normalize aliases (e.g. nextjs -> Next.js) cleanly."""
+    if not value:
+        return []
+    if isinstance(value, str):
+        raw_items: List[str] = []
+        for line in value.splitlines():
+            for part in line.split(","):
+                cleaned = part.lstrip("-*• \t").strip()
+                if cleaned:
+                    raw_items.append(cleaned)
+    else:
+        raw_items = coerce_string_list(value)
+    return normalize_skill_list(raw_items, limit=limit)
 
 
 def coerce_numeric(value: Any, default: float) -> float:
@@ -116,10 +134,19 @@ class EvaluationResult(BaseModel):
         default_factory=list,
         description="Technologies detected by AI from repository manifests and code",
     )
+    extracted_metadata: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="Structured NLP, OCR, and AST metadata extracted during evaluation",
+    )
     clarification_prompt: Optional[str] = Field(
         default=None,
         description="Prompt generated when confidence is ambiguous (60-84%) requesting proof",
     )
+
+    @field_validator("detected_tech_stack", mode="before")
+    @classmethod
+    def _normalize_detected_tech_stack(cls, value: Any) -> List[str]:
+        return canonical_skills(value)
 
 
 class BaseEvaluator(ABC):
