@@ -16,6 +16,7 @@ from app.core.redis import (
     zget_top_students,
     zget_total_ranked,
 )
+from app.models.achievements import VerificationStatus
 from app.models.user import StudentProfile, User, UserRole
 from app.schemas.leaderboard import (
     LeaderboardDimension,
@@ -24,7 +25,11 @@ from app.schemas.leaderboard import (
     MyRankResponse,
     PodiumResponse,
     PublicStudentShowcase,
+    SemanticMatchItem,
+    SemanticMatchRequest,
+    SemanticMatchResponse,
 )
+from app.services.nlp.text_similarity import rank_candidates_hybrid
 from app.services.scoring import ScoringEngine, get_active_scoring_weights
 
 router = APIRouter(prefix="/leaderboard", tags=["Leaderboard"])
@@ -767,4 +772,132 @@ async def get_public_student_showcase(
         publications=student.publications,
         internships=student.internships,
         connected_accounts=student.connected_accounts,
+    )
+
+
+def _is_achievement_verified(record: object) -> bool:
+    """Return True when an achievement record carries VERIFIED status."""
+    status_val = getattr(record, "verification_status", None)
+    if isinstance(status_val, VerificationStatus):
+        return status_val == VerificationStatus.VERIFIED
+    return str(status_val or "").upper() == VerificationStatus.VERIFIED.value
+
+
+def _build_student_semantic_candidate(profile: StudentProfile) -> dict:
+    """Assemble searchable text and evidence snippets from verified achievements."""
+    evidence_texts: List[str] = []
+
+    for proj in getattr(profile, "projects", None) or []:
+        if not _is_achievement_verified(proj):
+            continue
+        parts = [f"Project: {proj.title}"]
+        if getattr(proj, "description", None):
+            parts.append(str(proj.description).strip())
+        tech_stack = getattr(proj, "tech_stack", None) or []
+        if tech_stack:
+            parts.append(f"Tech: {', '.join(str(t) for t in tech_stack if t)}")
+        evidence_texts.append(" | ".join(parts))
+
+    for cert in getattr(profile, "certifications", None) or []:
+        if not _is_achievement_verified(cert):
+            continue
+        evidence_texts.append(f"Certification: {cert.title} ({cert.issuer})")
+
+    for internship in getattr(profile, "internships", None) or []:
+        if not _is_achievement_verified(internship):
+            continue
+        evidence_texts.append(
+            f"Internship: {internship.role} at {internship.company}"
+        )
+
+    for pub in getattr(profile, "publications", None) or []:
+        if not _is_achievement_verified(pub):
+            continue
+        evidence_texts.append(
+            f"Publication: {pub.title} ({pub.journal_or_conference}, {pub.year})"
+        )
+
+    return {
+        "id": profile.id,
+        "profile": profile,
+        "text": " ".join(evidence_texts),
+        "evidence_texts": evidence_texts,
+        "composite_score": float(profile.composite_score or 0.0),
+    }
+
+
+@router.post(
+    "/semantic-match",
+    response_model=SemanticMatchResponse,
+    summary="Semantic search and hybrid ranking over verified student portfolios",
+)
+async def semantic_match_leaderboard(
+    payload: SemanticMatchRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Match a natural-language query or skill stack against verified students'
+    verified projects, certifications, internships, and publications using
+    hybrid BM25 + TF-IDF cosine similarity blended with composite score.
+    """
+    query = select(StudentProfile).where(StudentProfile.is_verified.is_(True))
+
+    if payload.program:
+        query = query.where(
+            func.lower(StudentProfile.program) == payload.program.lower().strip()
+        )
+    if payload.branch:
+        query = query.where(
+            func.lower(StudentProfile.branch) == payload.branch.lower().strip()
+        )
+    if payload.batch is not None:
+        query = query.where(StudentProfile.batch == payload.batch)
+
+    query = query.options(
+        selectinload(StudentProfile.projects),
+        selectinload(StudentProfile.certifications),
+        selectinload(StudentProfile.internships),
+        selectinload(StudentProfile.publications),
+    )
+
+    result = await db.execute(query)
+    students = result.scalars().all()
+
+    if not students:
+        return SemanticMatchResponse(
+            query=payload.query,
+            alpha=payload.alpha,
+            total_evaluated=0,
+            items=[],
+        )
+
+    candidates = [_build_student_semantic_candidate(student) for student in students]
+    ranked = rank_candidates_hybrid(payload.query, candidates, alpha=payload.alpha)
+
+    items: List[SemanticMatchItem] = []
+    for idx, entry in enumerate(ranked[: payload.limit]):
+        student: StudentProfile = entry["profile"]
+        items.append(
+            SemanticMatchItem(
+                rank=idx + 1,
+                id=student.id,
+                name=student.name,
+                registration_number=student.registration_number,
+                program=student.program,
+                branch=student.branch,
+                batch=student.batch,
+                cgpa=float(student.cgpa),
+                composite_score=float(student.composite_score or 0.0),
+                semantic_score=float(entry["semantic_score"]),
+                final_score=float(entry["final_score"]),
+                matched_terms=list(entry["matched_terms"]),
+                evidence_snippets=list(entry["evidence_snippets"]),
+            )
+        )
+
+    return SemanticMatchResponse(
+        query=payload.query,
+        alpha=payload.alpha,
+        total_evaluated=len(students),
+        items=items,
     )
