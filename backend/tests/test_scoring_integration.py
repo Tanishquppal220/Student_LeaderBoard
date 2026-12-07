@@ -1,6 +1,8 @@
+import io
 import uuid
 from unittest.mock import AsyncMock, patch
 
+import pymupdf
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -342,13 +344,55 @@ async def test_multi_domain_saturation_integration(client: AsyncClient):
         )
     cert_id = cert_res.json()["id"]
 
-    # 3. Submit Internship
+    # 3. Upload completion certificate PDF & submit paid completion Internship
+    pdf_doc = pymupdf.open()
+    page = pdf_doc.new_page()
+    page.insert_textbox(
+        pymupdf.Rect(72, 72, 540, 720),
+        (
+            "Microsoft Corporation\n"
+            "Internship Completion Certificate\n"
+            "This certifies that Student multi_domain has successfully completed a "
+            "3-month SWE Intern program.\n"
+            "Monthly Stipend: INR 50,000\n"
+            f"Reference: {student_id}\n"
+        ),
+        fontsize=12,
+    )
+    pdf_doc.set_metadata({"creator": "Microsoft HR", "producer": "Microsoft HR"})
+    pdf_bytes = pdf_doc.tobytes()
+    pdf_doc.close()
+
+    upload_res = await client.post(
+        "/api/v1/uploads/document",
+        headers=headers,
+        files={
+            "file": (
+                "microsoft_completion.pdf",
+                io.BytesIO(pdf_bytes),
+                "application/pdf",
+            )
+        },
+    )
+    assert upload_res.status_code == 201
+    upload_data = upload_res.json()
+
     with patch("app.api.v1.students.enqueue_evaluation_job", new_callable=AsyncMock):
         intern_res = await client.post(
             "/api/v1/students/me/internships",
             headers=headers,
-            json={"company": "Microsoft", "role": "SWE Intern", "duration_months": 3},
+            json={
+                "company": "Microsoft",
+                "role": "SWE Intern",
+                "duration_months": 3,
+                "proof_stage": "completion_certificate",
+                "stipend_monthly": 50000.0,
+                "document_path": upload_data["document_path"],
+                "document_hash": upload_data["document_hash"],
+                "document_mime_type": upload_data["mime_type"],
+            },
         )
+    assert intern_res.status_code == 201
     intern_id = intern_res.json()["id"]
 
     # Process all three jobs
@@ -376,6 +420,12 @@ async def test_multi_domain_saturation_integration(client: AsyncClient):
             "score_awarded": 45.0,
             "confidence_score": 0.94,
             "fraud_flag": False,
+            "student_name": "Student multi_domain",
+            "company_name": "Microsoft",
+            "duration_months": 3,
+            "stipend_monthly": 50000.0,
+            "detected_proof_stage": "completion_certificate",
+            "is_official_letterhead": True,
             "justification": "Tier 1 Enterprise internship.",
             "actionable_tips": [],
         },
