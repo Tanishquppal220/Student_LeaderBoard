@@ -1,3 +1,5 @@
+from datetime import date
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from app.models.connected_account import ConnectedAccount, PlatformType
@@ -299,3 +301,157 @@ def test_mixed_verified_and_unverified_achievements():
     assert score_only_verified == score_mixed
     # 100 * (1 - e^(-30/60)) = 100 * (1 - e^(-0.5)) = 39.35
     assert score_mixed == 39.35
+
+
+def test_internships_stipend_monthly_and_legacy_fallback():
+    """Verify calculate_internships_score reads stipend_monthly with fallback to stipend."""
+    paid_monthly = SimpleNamespace(
+        verification_status="VERIFIED",
+        score_awarded=None,
+        company="Acme",
+        role="SWE Intern",
+        duration_months=3,
+        stipend_monthly=30000.0,
+        start_date=date(2026, 5, 1),
+        end_date=date(2026, 7, 31),
+    )
+    unpaid_monthly = SimpleNamespace(
+        verification_status="VERIFIED",
+        score_awarded=None,
+        company="Acme",
+        role="SWE Intern",
+        duration_months=3,
+        stipend_monthly=0.0,
+        start_date=date(2026, 5, 1),
+        end_date=date(2026, 7, 31),
+    )
+    legacy_stipend = MagicMock(
+        verification_status="VERIFIED",
+        score_awarded=None,
+        company="Beta",
+        role="Intern",
+        duration_months=3,
+        stipend=25000.0,
+    )
+
+    # paid_monthly: 3*8 + 10 = 34 pts -> 100*(1 - exp(-34/60)) = 43.26
+    assert ScoringEngine.calculate_internships_score([paid_monthly]) == 43.26
+    # unpaid_monthly: 3*8 = 24 pts -> 100*(1 - exp(-24/60)) = 32.97
+    assert ScoringEngine.calculate_internships_score([unpaid_monthly]) == 32.97
+    # legacy fallback matches 34 pts -> 43.26
+    assert ScoringEngine.calculate_internships_score([legacy_stipend]) == 43.26
+
+
+def test_internships_dedup_overlapping_company_dates_and_missing_dates():
+    """Verify overlapping proof stages at the same company deduplicate to max score."""
+    offer_letter = SimpleNamespace(
+        verification_status="VERIFIED",
+        score_awarded=30.0,
+        company="  Google LLC ",
+        role="SWE Intern",
+        proof_stage="offer_letter",
+        start_date=date(2026, 5, 1),
+        end_date=date(2026, 7, 31),
+    )
+    completion_cert = SimpleNamespace(
+        verification_status="VERIFIED",
+        score_awarded=50.0,
+        company="google",
+        role="Software Engineering Intern",
+        proof_stage="completion_certificate",
+        start_date=date(2026, 5, 15),
+        end_date=date(2026, 8, 1),
+    )
+    # Overlapping window at same normalized company -> keeps only 50.0 pts (56.54)
+    assert (
+        ScoringEngine.calculate_internships_score([offer_letter, completion_cert])
+        == 56.54
+    )
+
+    # Non-overlapping term at the same company is NOT deduplicated
+    prior_summer = SimpleNamespace(
+        verification_status="VERIFIED",
+        score_awarded=40.0,
+        company="Google",
+        role="STEP Intern",
+        start_date=date(2025, 5, 1),
+        end_date=date(2025, 7, 31),
+    )
+    # Rank 0: 50.0 * 1.0, Rank 1: 40.0 * 0.70 -> 78.0 effective pts -> 72.75
+    assert (
+        ScoringEngine.calculate_internships_score(
+            [offer_letter, completion_cert, prior_summer]
+        )
+        == 72.75
+    )
+
+    # Missing dates: identical normalized company+role deduplicates; distinct role does not
+    undated_offer = SimpleNamespace(
+        verification_status="VERIFIED",
+        score_awarded=20.0,
+        company="Microsoft Corp.",
+        role="SWE Intern",
+        start_date=None,
+        end_date=None,
+    )
+    undated_completion = SimpleNamespace(
+        verification_status="VERIFIED",
+        score_awarded=45.0,
+        company="microsoft",
+        role="  swe   intern ",
+        start_date=None,
+        end_date=None,
+    )
+    undated_other_role = SimpleNamespace(
+        verification_status="VERIFIED",
+        score_awarded=25.0,
+        company="Microsoft",
+        role="PM Intern",
+        start_date=None,
+        end_date=None,
+    )
+    # Deduped undated groups: [45.0, 25.0] -> 45.0 + 25.0*0.70 = 62.5 -> 64.71
+    assert (
+        ScoringEngine.calculate_internships_score(
+            [undated_offer, undated_completion, undated_other_role]
+        )
+        == 64.71
+    )
+
+
+def test_internships_rank_ordered_decay_and_unverified_filtering():
+    """Verify geometric decay order-independence and that unverified entries never suppress verified ones."""
+    verified_lower = SimpleNamespace(
+        verification_status="VERIFIED",
+        score_awarded=30.0,
+        company="Amazon",
+        role="SDE Intern",
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 6, 1),
+    )
+    pending_higher = SimpleNamespace(
+        verification_status="PENDING",
+        score_awarded=60.0,
+        company="Amazon",
+        role="SDE Intern",
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 6, 1),
+    )
+    # Pending entry must be ignored so verified_lower still scores 100*(1-exp(-30/60)) = 39.35
+    assert (
+        ScoringEngine.calculate_internships_score([verified_lower, pending_higher])
+        == 39.35
+    )
+
+    other_company = SimpleNamespace(
+        verification_status="VERIFIED",
+        score_awarded=50.0,
+        company="NVIDIA",
+        role="ML Intern",
+        start_date=date(2025, 5, 1),
+        end_date=date(2025, 8, 1),
+    )
+    # Order independence under gamma=0.70: 50.0 + 30.0*0.70 = 71.0 -> 69.37
+    score_a = ScoringEngine.calculate_internships_score([verified_lower, other_company])
+    score_b = ScoringEngine.calculate_internships_score([other_company, verified_lower])
+    assert score_a == score_b == 69.37
