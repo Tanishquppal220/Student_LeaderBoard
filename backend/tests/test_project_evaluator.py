@@ -265,3 +265,131 @@ async def test_project_evaluator_blocks_third_party_repo_without_authorship():
     assert "does not appear as the repository owner" in (
         result.clarification_prompt or ""
     )
+
+
+@pytest.mark.asyncio
+async def test_project_evaluator_populates_ast_and_readme_alignment_in_prompt_and_metadata():
+    evaluator = ProjectEvaluator()
+    dummy_project = Project(
+        title="FastAPI Task Engine",
+        description="Asynchronous task runner using FastAPI and Redis.",
+        tech_stack=["FastAPI", "Redis"],
+        github_url="https://github.com/mock-student/task-engine",
+    )
+
+    crawl_payload = {
+        "owner": "mock-student",
+        "repo": "task-engine",
+        "file_count": 6,
+        "signals": {
+            "has_docker": False,
+            "has_tests": True,
+            "has_database": False,
+            "has_ci_cd": False,
+            "has_documentation": True,
+            "has_environment": False,
+        },
+        "samples": {
+            "README.md": (
+                "# FastAPI Task Engine\n"
+                "Uses FastAPI, Redis, and Kubernetes orchestration via `TaskRunner`."
+            ),
+            "app/runner.py": (
+                "from fastapi import FastAPI\n"
+                "import redis\n"
+                "class TaskRunner:\n"
+                '    """Runs background jobs."""\n'
+                "    async def dispatch(self, job_id: str) -> bool:\n"
+                '        """Dispatch job to Redis."""\n'
+                "        try:\n"
+                "            return bool(job_id)\n"
+                "        except RuntimeError:\n"
+                "            return False\n"
+            ),
+        },
+    }
+
+    captured_prompts = []
+
+    class CapturingMockLLM(MockLLMProvider):
+        async def generate_json(self, prompt: str, system_prompt: str = "", model_role: str = "default"):
+            captured_prompts.append(prompt)
+            return await super().generate_json(
+                prompt=prompt, system_prompt=system_prompt, model_role=model_role
+            )
+
+    with (
+        patch.object(
+            evaluator.crawler,
+            "crawl_repository",
+            new=AsyncMock(return_value=crawl_payload),
+        ),
+        patch(
+            "app.services.evaluators.project_evaluator.get_llm_client",
+            return_value=CapturingMockLLM(
+                {
+                    "tier": 3,
+                    "tier_label": "Tier 3: Fullstack MVP",
+                    "score_awarded": 18.0,
+                    "confidence_score": 0.91,
+                    "fraud_flag": False,
+                    "justification": "Why not a tier higher: missing CI/CD. Why not a tier lower: async FastAPI service.",
+                    "actionable_tips": ["Add CI workflow"],
+                }
+            ),
+        ),
+    ):
+        result = await evaluator.evaluate(dummy_project, student_profile=None)
+
+    assert len(captured_prompts) == 1
+    prompt_text = captured_prompts[0]
+    assert "PYTHON AST STRUCTURAL SIGNALS:" in prompt_text
+    assert "README-TO-CODE ALIGNMENT (BM25 + TF-IDF):" in prompt_text
+    assert "TaskRunner" in prompt_text
+    assert "kubernetes" in prompt_text.lower()
+
+    ast_meta = result.extracted_metadata["ast_signals"]
+    assert ast_meta["python_files_analyzed"] == 1
+    assert ast_meta["class_count"] == 1
+    assert ast_meta["function_count"] == 1
+    assert ast_meta["async_function_count"] == 1
+    assert ast_meta["try_except_count"] == 1
+    assert ast_meta["docstring_coverage"] == 1.0
+    assert ast_meta["type_annotation_coverage"] == 1.0
+    assert ast_meta["imported_libraries"] == ["fastapi", "redis"]
+
+    align_meta = result.extracted_metadata["readme_alignment"]
+    assert 0.0 < align_meta["alignment_score"] <= 1.0
+    assert "fastapi" in align_meta["matched_terms"]
+    assert "redis" in align_meta["matched_terms"]
+    assert "kubernetes" in align_meta["unbacked_readme_terms"]
+
+
+@pytest.mark.asyncio
+async def test_project_evaluator_handles_no_github_url_gracefully():
+    evaluator = ProjectEvaluator()
+    dummy_project = Project(
+        title="Metadata Only Project",
+        description="CLI tool without repo URL",
+        tech_stack=["Python"],
+        github_url=None,
+    )
+
+    with patch(
+        "app.services.evaluators.project_evaluator.get_llm_client",
+        return_value=MockLLMProvider(
+            {
+                "tier": 1,
+                "tier_label": "Tier 1: Toy",
+                "score_awarded": 4.0,
+                "confidence_score": 0.85,
+                "fraud_flag": False,
+                "justification": "Evaluated from metadata only.",
+                "actionable_tips": ["Attach a public GitHub URL"],
+            }
+        ),
+    ):
+        result = await evaluator.evaluate(dummy_project, student_profile=None)
+
+    assert result.extracted_metadata["ast_signals"]["python_files_analyzed"] == 0
+    assert result.extracted_metadata["readme_alignment"]["alignment_score"] == 0.0

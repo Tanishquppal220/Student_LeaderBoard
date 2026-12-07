@@ -1,10 +1,11 @@
+import ast
 import asyncio
-from datetime import datetime
 import logging
 import os
 import random
 import re
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+from datetime import datetime
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
 
 import httpx
 
@@ -302,6 +303,158 @@ class GitHubCrawler:
                 selected.append(p)
 
         return selected[:5]
+
+    @staticmethod
+    def extract_ast_signals(
+        sampled_files: Optional[Mapping[str, str]],
+    ) -> Dict[str, Any]:
+        """
+        Safely parse sampled Python source files using `ast` to extract structural
+        code-quality signals (counts, docstring/type coverage, error handling,
+        imported libraries, symbol names, and docstrings). Syntax errors are skipped.
+        """
+        python_files_analyzed = 0
+        python_files_skipped = 0
+        function_count = 0
+        async_function_count = 0
+        class_count = 0
+        try_except_count = 0
+
+        documentable_count = 0
+        documented_count = 0
+        module_docstrings_present = 0
+
+        annotatable_slots = 0
+        annotated_slots = 0
+
+        imported_libs_set = set()
+        symbol_names: List[str] = []
+        seen_symbols = set()
+        docstrings: List[str] = []
+
+        def _add_symbol(name: str) -> None:
+            if name and name not in seen_symbols and len(symbol_names) < 100:
+                seen_symbols.add(name)
+                symbol_names.append(name)
+
+        def _add_docstring(doc: Optional[str]) -> None:
+            if doc:
+                cleaned = " ".join(doc.strip().split())
+                if cleaned and len(docstrings) < 50:
+                    docstrings.append(cleaned[:400])
+
+        try_node_types: Tuple[type, ...] = (
+            (ast.Try, ast.TryStar) if hasattr(ast, "TryStar") else (ast.Try,)
+        )
+
+        for path, content in (sampled_files or {}).items():
+            if not isinstance(path, str) or not isinstance(content, str):
+                continue
+            if not path.lower().endswith(".py"):
+                continue
+
+            source = content
+            tree: Optional[ast.Module] = None
+            try:
+                tree = ast.parse(source)
+            except (SyntaxError, ValueError):
+                truncated_suffix = "\n... [truncated]"
+                if source.endswith(truncated_suffix):
+                    try:
+                        tree = ast.parse(source.removesuffix(truncated_suffix))
+                    except (SyntaxError, ValueError):
+                        tree = None
+            if tree is None:
+                python_files_skipped += 1
+                continue
+
+            python_files_analyzed += 1
+            module_doc = ast.get_docstring(tree)
+            if module_doc:
+                module_docstrings_present += 1
+                _add_docstring(module_doc)
+
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        top_pkg = (alias.name or "").split(".")[0].strip()
+                        if top_pkg:
+                            imported_libs_set.add(top_pkg)
+                elif isinstance(node, ast.ImportFrom):
+                    if node.level == 0 and node.module:
+                        top_pkg = node.module.split(".")[0].strip()
+                        if top_pkg:
+                            imported_libs_set.add(top_pkg)
+                elif isinstance(node, ast.ClassDef):
+                    class_count += 1
+                    _add_symbol(node.name)
+                    documentable_count += 1
+                    cls_doc = ast.get_docstring(node)
+                    if cls_doc:
+                        documented_count += 1
+                        _add_docstring(cls_doc)
+                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    function_count += 1
+                    if isinstance(node, ast.AsyncFunctionDef):
+                        async_function_count += 1
+                    _add_symbol(node.name)
+
+                    documentable_count += 1
+                    fn_doc = ast.get_docstring(node)
+                    if fn_doc:
+                        documented_count += 1
+                        _add_docstring(fn_doc)
+
+                    args = list(node.args.posonlyargs) + list(node.args.args) + list(
+                        node.args.kwonlyargs
+                    )
+                    if node.args.vararg is not None:
+                        args.append(node.args.vararg)
+                    if node.args.kwarg is not None:
+                        args.append(node.args.kwarg)
+
+                    for arg in args:
+                        if arg.arg in ("self", "cls"):
+                            continue
+                        annotatable_slots += 1
+                        if arg.annotation is not None:
+                            annotated_slots += 1
+
+                    # Count return annotation slot for every function
+                    annotatable_slots += 1
+                    if node.returns is not None:
+                        annotated_slots += 1
+                elif isinstance(node, try_node_types):
+                    try_except_count += 1
+
+        if documentable_count > 0:
+            docstring_coverage = round(documented_count / documentable_count, 3)
+        elif python_files_analyzed > 0 and module_docstrings_present > 0:
+            docstring_coverage = round(
+                min(1.0, module_docstrings_present / python_files_analyzed), 3
+            )
+        else:
+            docstring_coverage = 0.0
+
+        type_annotation_coverage = (
+            round(annotated_slots / annotatable_slots, 3)
+            if annotatable_slots > 0
+            else 0.0
+        )
+
+        return {
+            "python_files_analyzed": python_files_analyzed,
+            "python_files_skipped": python_files_skipped,
+            "function_count": function_count,
+            "async_function_count": async_function_count,
+            "class_count": class_count,
+            "docstring_coverage": docstring_coverage,
+            "type_annotation_coverage": type_annotation_coverage,
+            "try_except_count": try_except_count,
+            "imported_libraries": sorted(imported_libs_set),
+            "symbol_names": symbol_names,
+            "docstrings": docstrings,
+        }
 
     @staticmethod
     def find_readme_file(paths: List[str]) -> Optional[str]:
@@ -772,6 +925,7 @@ class GitHubCrawler:
                     repo_info=repo_info,
                     expected_username=expected_username,
                 )
+                ast_signals = self.extract_ast_signals(samples)
 
                 return {
                     "owner": owner,
@@ -782,6 +936,7 @@ class GitHubCrawler:
                     "sampled_files": list(samples.keys()),
                     "samples": samples,
                     "authorship": authorship,
+                    "ast_signals": ast_signals,
                 }
 
         except GitHubCrawlError as exc:

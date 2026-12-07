@@ -12,6 +12,7 @@ from app.services.evaluators.base import (
     coerce_string_list,
 )
 from app.services.evaluators.github_crawler import GitHubCrawler, StageCallback
+from app.services.nlp.readme_alignment import compute_readme_code_alignment
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +97,21 @@ class ProjectEvaluator(BaseEvaluator):
         sampled_files = list(samples.keys())
         authorship = crawl_data.get("authorship") or {}
 
+        ast_signals = crawl_data.get("ast_signals")
+        if not isinstance(ast_signals, dict) or not ast_signals:
+            ast_signals = GitHubCrawler.extract_ast_signals(samples)
+        readme_key = GitHubCrawler.find_readme_file(sampled_files)
+        readme_text = samples.get(readme_key, "") if readme_key else ""
+        readme_alignment = compute_readme_code_alignment(
+            readme_text=readme_text,
+            sampled_files=samples,
+            ast_signals=ast_signals,
+        ).to_dict()
+        extracted_metadata: Dict[str, Any] = {
+            "ast_signals": ast_signals,
+            "readme_alignment": readme_alignment,
+        }
+
         # Hard authorship gate: if contributor/commit data was checked for a linked
         # GitHub user and they neither own the repo nor contributed commits, hold in review.
         if (
@@ -126,6 +142,7 @@ class ProjectEvaluator(BaseEvaluator):
                 inspected_files=sampled_files,
                 crawl_signals={str(k): bool(v) for k, v in signals.items()},
                 authorship_signals=authorship,
+                extracted_metadata=extracted_metadata,
                 clarification_prompt=clarification_msg,
             )
             if stage_callback:
@@ -160,6 +177,20 @@ GIT AUTHORSHIP & INTEGRITY SIGNALS:
 - Student Commit Share: {authorship.get("student_commit_share", 1.0):.0%} ({authorship.get("student_commit_count", 0)} commits across {authorship.get("total_contributors", 1)} contributors)
 - Distinct Commit Days: {authorship.get("distinct_commit_days", 0)} (span={authorship.get("commit_span_days", 0)} days)
 - Suspected Backdated Commits: {authorship.get("suspected_backdated_commits", 0)}
+
+PYTHON AST STRUCTURAL SIGNALS:
+- Python Files Analyzed: {ast_signals.get("python_files_analyzed", 0)} (skipped syntax errors: {ast_signals.get("python_files_skipped", 0)})
+- Functions / Async / Classes: {ast_signals.get("function_count", 0)} / {ast_signals.get("async_function_count", 0)} / {ast_signals.get("class_count", 0)}
+- Docstring Coverage: {ast_signals.get("docstring_coverage", 0.0):.0%}
+- Type Annotation Coverage: {ast_signals.get("type_annotation_coverage", 0.0):.0%}
+- Error Handling Blocks (try/except): {ast_signals.get("try_except_count", 0)}
+- Imported Libraries: {", ".join(ast_signals.get("imported_libraries", [])[:15]) or "None"}
+- AST Symbols: {", ".join(ast_signals.get("symbol_names", [])[:20]) or "None"}
+
+README-TO-CODE ALIGNMENT (BM25 + TF-IDF):
+- Alignment Score: {readme_alignment.get("alignment_score", 0.0):.2f} (bm25={readme_alignment.get("bm25_score", 0.0):.2f}, tfidf_cosine={readme_alignment.get("tfidf_cosine", 0.0):.2f})
+- Matched Terms: {", ".join(readme_alignment.get("matched_terms", [])[:15]) or "None"}
+- Unbacked README Terms: {", ".join(readme_alignment.get("unbacked_readme_terms", [])[:15]) or "None"}
 
 <untrusted_student_repository_code>
 """
@@ -286,6 +317,7 @@ GIT AUTHORSHIP & INTEGRITY SIGNALS:
             suggested_title=suggested_title,
             extracted_description=extracted_description,
             detected_tech_stack=detected_tech_stack,
+            extracted_metadata=extracted_metadata,
             clarification_prompt=clarification_prompt,
         )
 

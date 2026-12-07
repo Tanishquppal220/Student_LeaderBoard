@@ -290,3 +290,122 @@ async def test_crawl_repository_extracts_authorship_and_backdated_commits():
     assert auth["distinct_commit_days"] == 3
     assert auth["commit_span_days"] == 2
     assert auth["suspected_backdated_commits"] == 2
+
+
+def test_extract_ast_signals_parses_python_structure():
+    sampled_files = {
+        "README.md": "# Demo",
+        "package.json": '{"name": "demo"}',
+        "app/service.py": (
+            '"""Service module."""\n'
+            "import os\n"
+            "from fastapi import APIRouter\n"
+            "from .helpers import util\n"
+            "\n"
+            "class ScoringService:\n"
+            '    """Computes normalized scores."""\n'
+            "\n"
+            "    async def compute(self, score: float, weight: float) -> float:\n"
+            '        """Compute weighted score."""\n'
+            "        try:\n"
+            "            return score * weight\n"
+            "        except ZeroDivisionError:\n"
+            "            return 0.0\n"
+            "\n"
+            "def helper(x):\n"
+            "    return x\n"
+        ),
+    }
+
+    signals = GitHubCrawler.extract_ast_signals(sampled_files)
+
+    assert signals["python_files_analyzed"] == 1
+    assert signals["python_files_skipped"] == 0
+    assert signals["class_count"] == 1
+    assert signals["function_count"] == 2
+    assert signals["async_function_count"] == 1
+    assert signals["try_except_count"] == 1
+    # 2 of 3 defs/classes (ScoringService + compute) have docstrings; helper does not
+    assert signals["docstring_coverage"] == pytest.approx(0.667, abs=0.001)
+    # compute(score, weight)->float has 3/3 annotated; helper(x)->None has 0/2; total 3/5 = 0.6
+    assert signals["type_annotation_coverage"] == pytest.approx(0.6, abs=0.001)
+    assert signals["imported_libraries"] == ["fastapi", "os"]
+    assert "ScoringService" in signals["symbol_names"]
+    assert "compute" in signals["symbol_names"]
+    assert "helper" in signals["symbol_names"]
+    assert any("Computes normalized scores." in d for d in signals["docstrings"])
+
+
+def test_extract_ast_signals_skips_syntax_errors_gracefully():
+    sampled_files = {
+        "broken.py": "def broken(:\n    pass\n",
+        "valid.py": (
+            "import json\n"
+            "def load_items(raw: str) -> list:\n"
+            '    """Load JSON items."""\n'
+            "    try:\n"
+            "        return json.loads(raw)\n"
+            "    except ValueError:\n"
+            "        return []\n"
+        ),
+        "truncated.py": "def clean_fn() -> int:\n    return 1\n\n... [truncated]",
+    }
+
+    signals = GitHubCrawler.extract_ast_signals(sampled_files)
+
+    assert signals["python_files_analyzed"] == 2
+    assert signals["python_files_skipped"] == 1
+    assert signals["function_count"] == 2
+    assert signals["try_except_count"] == 1
+    assert signals["imported_libraries"] == ["json"]
+    assert "load_items" in signals["symbol_names"]
+    assert "clean_fn" in signals["symbol_names"]
+
+
+def test_extract_ast_signals_empty_input():
+    signals = GitHubCrawler.extract_ast_signals({})
+    assert signals["python_files_analyzed"] == 0
+    assert signals["python_files_skipped"] == 0
+    assert signals["function_count"] == 0
+    assert signals["async_function_count"] == 0
+    assert signals["class_count"] == 0
+    assert signals["docstring_coverage"] == 0.0
+    assert signals["type_annotation_coverage"] == 0.0
+    assert signals["try_except_count"] == 0
+    assert signals["imported_libraries"] == []
+    assert signals["symbol_names"] == []
+
+
+@pytest.mark.asyncio
+async def test_crawl_repository_includes_ast_signals():
+    crawler = GitHubCrawler(max_attempts=1, base_delay=0.0, max_jitter=0.0)
+    responses = [
+        _make_response(200, json_data={"default_branch": "main"}),
+        _make_response(
+            200,
+            json_data={
+                "tree": [
+                    {"type": "blob", "path": "README.md"},
+                    {"type": "blob", "path": "app/main.py"},
+                ]
+            },
+        ),
+        _make_response(200, text="# Demo Repo\nFastAPI backend."),
+        _make_response(
+            200,
+            text=(
+                "from fastapi import FastAPI\n"
+                "async def health() -> dict:\n"
+                '    """Health check."""\n'
+                "    return {'ok': True}\n"
+            ),
+        ),
+    ]
+
+    with patch("httpx.AsyncClient.get", side_effect=responses):
+        res = await crawler.crawl_repository("https://github.com/student/ast-demo")
+
+    assert "ast_signals" in res
+    assert res["ast_signals"]["python_files_analyzed"] == 1
+    assert res["ast_signals"]["async_function_count"] == 1
+    assert res["ast_signals"]["imported_libraries"] == ["fastapi"]
