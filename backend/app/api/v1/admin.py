@@ -294,11 +294,20 @@ def _extract_achievement_title_and_details(
         }
     elif category_key == "internships":
         title = f"{item.role} @ {item.company}"
+        start_date = getattr(item, "start_date", None)
+        end_date = getattr(item, "end_date", None)
         details = {
             "company": item.company,
             "role": item.role,
+            "entry_type": getattr(item, "entry_type", "internship"),
+            "proof_stage": getattr(item, "proof_stage", "offer_letter"),
+            "start_date": str(start_date) if start_date else None,
+            "end_date": str(end_date) if end_date else None,
             "duration_months": item.duration_months,
             "stipend_monthly": item.stipend_monthly,
+            "ctc_annual": getattr(item, "ctc_annual", None),
+            "work_summary": getattr(item, "work_summary", None),
+            "lor_document_path": getattr(item, "lor_document_path", None),
         }
     else:
         title = "Achievement"

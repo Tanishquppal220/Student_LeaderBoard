@@ -2,6 +2,7 @@ import hashlib
 import logging
 import uuid
 from pathlib import Path
+from typing import Any
 
 from fastapi import (
     APIRouter,
@@ -12,7 +13,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import FileResponse
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_student
@@ -21,9 +22,68 @@ from app.core.database import get_db
 from app.models.achievements import Certification, Hackathon, Internship
 from app.models.user import StudentProfile, User, UserRole
 from app.schemas.achievements import DocumentUploadResponse
+from app.services.nlp.document_extractor import extract_document_content_async
+from app.services.nlp.document_forensics import analyze_document_forensics_async
+from app.services.nlp.text_similarity import find_near_duplicates
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/uploads", tags=["Document Uploads"])
+
+MIN_SUBSTANTIAL_TEXT_CHARS = 60
+NEAR_DUPLICATE_THRESHOLD = 0.88
+
+
+def _extract_record_texts(model_name: str, record: Any) -> list[tuple[str, str]]:
+    """Collect candidate text snippets from an achievement record for near-duplicate checks."""
+    candidates: list[tuple[str, str]] = []
+    seen_texts: set[str] = set()
+    record_id = getattr(record, "id", "unknown")
+
+    def _add(field_name: str, raw_val: Any) -> None:
+        if not isinstance(raw_val, str):
+            return
+        cleaned = raw_val.strip()
+        if cleaned and cleaned not in seen_texts:
+            seen_texts.add(cleaned)
+            candidates.append((f"{model_name}:{record_id}:{field_name}", cleaned))
+
+    ai_eval = getattr(record, "ai_evaluation", None)
+    if isinstance(ai_eval, dict):
+        _add("ai_ocr_text_preview", ai_eval.get("ocr_text_preview"))
+        _add("ai_extracted_text", ai_eval.get("extracted_text"))
+        extracted_meta = ai_eval.get("extracted_metadata")
+        if isinstance(extracted_meta, dict):
+            _add("meta_ocr_text_preview", extracted_meta.get("ocr_text_preview"))
+            _add("meta_extracted_text", extracted_meta.get("extracted_text"))
+
+    for field_name in ("work_summary", "title", "name"):
+        _add(field_name, getattr(record, field_name, None))
+
+    return candidates
+
+
+async def _find_cross_student_near_duplicate(
+    extracted_text: str,
+    student_id: uuid.UUID,
+    db: AsyncSession,
+) -> dict[str, Any] | None:
+    """Check extracted document text against other students' stored proof text."""
+    corpus_items: list[tuple[str, str]] = []
+    for model_cls in (Certification, Hackathon, Internship):
+        stmt = select(model_cls).where(model_cls.student_id != student_id)
+        res = await db.execute(stmt)
+        for record in res.scalars().all():
+            corpus_items.extend(_extract_record_texts(model_cls.__name__, record))
+
+    if not corpus_items:
+        return None
+
+    matches = find_near_duplicates(
+        extracted_text,
+        corpus_items,
+        threshold=NEAR_DUPLICATE_THRESHOLD,
+    )
+    return matches[0] if matches else None
 
 
 @router.post(
@@ -81,12 +141,20 @@ async def upload_document(
 
     file_hash = hashlib.sha256(content).hexdigest()
 
-    # Plagiarism / duplicate detection across other students
+    # Plagiarism / duplicate detection across other students (exact SHA-256)
     for model_cls in (Certification, Hackathon, Internship):
+        hash_filter = (
+            or_(
+                model_cls.document_hash == file_hash,
+                model_cls.lor_document_hash == file_hash,
+            )
+            if model_cls is Internship
+            else model_cls.document_hash == file_hash
+        )
         stmt = (
             select(model_cls.id)
             .where(
-                model_cls.document_hash == file_hash,
+                hash_filter,
                 model_cls.student_id != current_profile.id,
             )
             .limit(1)
@@ -102,6 +170,41 @@ async def upload_document(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Duplicate document detected. This proof has already been submitted by another student.",
             )
+
+    # Local OCR/text extraction and cross-student near-duplicate detection
+    extracted_doc = await extract_document_content_async(
+        content,
+        content_type,
+        settings,
+    )
+    extracted_text = (extracted_doc.text or "").strip()
+    if len(extracted_text) >= MIN_SUBSTANTIAL_TEXT_CHARS:
+        near_match = await _find_cross_student_near_duplicate(
+            extracted_text,
+            current_profile.id,
+            db,
+        )
+        if near_match is not None:
+            logger.warning(
+                "Near-duplicate document detected across students: student_id=%s match_id=%s score=%.4f",
+                current_profile.id,
+                near_match["id"],
+                near_match["combined_score"],
+            )
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Duplicate document detected. Similar proof content has already "
+                    "been submitted by another student."
+                ),
+            )
+
+    # Local document tampering & forensic inspection
+    forensic_report = await analyze_document_forensics_async(
+        content,
+        content_type,
+        settings,
+    )
 
     # Determine safe file extension
     ext = Path(file.filename or "").suffix.lower()
@@ -123,11 +226,12 @@ async def upload_document(
 
     rel_path = f"{current_profile.id}/{saved_filename}"
     logger.info(
-        "Document uploaded: student_id=%s path=%s mime=%s size_bytes=%d",
+        "Document uploaded: student_id=%s path=%s mime=%s size_bytes=%d tamper_risk=%.4f",
         current_profile.id,
         rel_path,
         content_type,
         len(content),
+        forensic_report.tamper_risk_score,
     )
 
     return DocumentUploadResponse(
@@ -136,6 +240,9 @@ async def upload_document(
         mime_type=content_type,
         file_name=file.filename or saved_filename,
         size_bytes=len(content),
+        tamper_risk_score=forensic_report.tamper_risk_score,
+        forensic_flags=list(forensic_report.forensic_flags),
+        extracted_urls=list(forensic_report.extracted_urls),
     )
 
 

@@ -370,6 +370,45 @@ class InternshipCreate(BaseAchievementSchema):
         return self
 
 
+class InternshipProofUpdate(BaseAchievementSchema):
+    proof_stage: Optional[InternshipProofStage] = None
+    work_summary: Optional[str] = Field(default=None, max_length=4000)
+    document_path: Optional[str] = None
+    document_hash: Optional[str] = None
+    document_mime_type: Optional[str] = None
+    lor_document_path: Optional[str] = None
+    lor_document_hash: Optional[str] = None
+    lor_document_mime_type: Optional[str] = None
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    stipend_monthly: Optional[NonNegativeFloat] = None
+    ctc_annual: Optional[NonNegativeFloat] = None
+
+    @field_validator("work_summary", mode="before")
+    @classmethod
+    def clean_work_summary(cls, v: Optional[str]) -> Optional[str]:
+        return cls.sanitize_string(v)
+
+    @field_validator(
+        "document_path",
+        "document_hash",
+        "document_mime_type",
+        "lor_document_path",
+        "lor_document_hash",
+        "lor_document_mime_type",
+        mode="before",
+    )
+    @classmethod
+    def clean_doc_fields(cls, v: Optional[str]) -> Optional[str]:
+        return cls.sanitize_string(v)
+
+    @model_validator(mode="after")
+    def validate_dates(self) -> "InternshipProofUpdate":
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            raise ValueError("End date cannot be earlier than start date")
+        return self
+
+
 class InternshipResponse(BaseAchievementSchema):
     id: uuid.UUID
     student_id: uuid.UUID
@@ -473,6 +512,9 @@ class DocumentUploadResponse(BaseModel):
     mime_type: str
     file_name: str
     size_bytes: int
+    tamper_risk_score: Optional[float] = None
+    forensic_flags: List[str] = Field(default_factory=list)
+    extracted_urls: List[str] = Field(default_factory=list)
 
 
 class AchievementClarificationCreate(BaseModel):
