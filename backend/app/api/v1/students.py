@@ -1,6 +1,7 @@
 import logging
 import uuid
-from typing import List, Type
+from datetime import date, timedelta
+from typing import List, Optional, Type
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, HttpUrl
@@ -33,6 +34,7 @@ from app.schemas.achievements import (
     HackathonCreate,
     HackathonResponse,
     InternshipCreate,
+    InternshipProofUpdate,
     InternshipResponse,
     LeadershipRoleCreate,
     LeadershipRoleResponse,
@@ -50,7 +52,11 @@ from app.schemas.student import (
     StudentProfileUpdate,
 )
 from app.services.evaluators.github_crawler import GitHubCrawler
-from app.services.scoring import recalculate_student_score
+from app.services.scoring import (
+    _normalize_company,
+    _normalize_role,
+    recalculate_student_score,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/students", tags=["Student Self-Service"])
@@ -471,6 +477,53 @@ async def delete_publication(
 # --- 6. Internships ---
 
 
+def _resolve_internship_window(
+    start_date: Optional[date],
+    end_date: Optional[date],
+    duration_months: Optional[int],
+) -> Optional[tuple[date, date]]:
+    """Resolve an effective date window when at least one date bound is provided."""
+    if start_date is None and end_date is None:
+        return None
+    duration_days = max(1, int(duration_months or 1)) * 30
+    s = start_date if start_date is not None else end_date - timedelta(days=duration_days)
+    e = end_date if end_date is not None else start_date + timedelta(days=duration_days)
+    if e < s:
+        s, e = e, s
+    return s, e
+
+
+def _is_overlapping_internship(
+    existing: Internship,
+    payload: InternshipCreate,
+) -> bool:
+    """Detect same-student duplicate or overlapping internships at the same company."""
+    existing_company = _normalize_company(getattr(existing, "company", None))
+    incoming_company = _normalize_company(payload.company)
+    if not existing_company or existing_company != incoming_company:
+        return False
+
+    existing_window = _resolve_internship_window(
+        getattr(existing, "start_date", None),
+        getattr(existing, "end_date", None),
+        getattr(existing, "duration_months", None),
+    )
+    incoming_window = _resolve_internship_window(
+        payload.start_date,
+        payload.end_date,
+        payload.duration_months,
+    )
+
+    if existing_window is not None and incoming_window is not None:
+        s1, e1 = existing_window
+        s2, e2 = incoming_window
+        return s1 <= e2 and s2 <= e1
+
+    existing_role = _normalize_role(getattr(existing, "role", None))
+    incoming_role = _normalize_role(payload.role)
+    return bool(existing_role) and existing_role == incoming_role
+
+
 @router.post(
     "/me/internships",
     response_model=InternshipResponse,
@@ -482,6 +535,21 @@ async def add_internship(
     current_profile: StudentProfile = Depends(require_student),
     db: AsyncSession = Depends(get_db),
 ):
+    existing_rows = (
+        await db.execute(
+            select(Internship).where(Internship.student_id == current_profile.id)
+        )
+    ).scalars().all()
+    for existing in existing_rows:
+        if _is_overlapping_internship(existing, payload):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "An overlapping or duplicate internship entry for this company already "
+                    "exists. Update your existing entry with completion proof or LOR instead."
+                ),
+            )
+
     intern = Internship(
         student_id=current_profile.id,
         **_clean_achievement_data(payload),
@@ -503,6 +571,67 @@ async def add_internship(
         intern.id,
     )
     return intern
+
+
+@router.patch(
+    "/me/internships/{id}/proof",
+    response_model=InternshipResponse,
+    summary="Attach completion proof, LOR, or work summary to an existing internship",
+)
+async def update_internship_proof(
+    id: uuid.UUID,
+    payload: InternshipProofUpdate,
+    current_profile: StudentProfile = Depends(require_student),
+    db: AsyncSession = Depends(get_db),
+):
+    stmt = select(Internship).where(
+        Internship.id == id,
+        Internship.student_id == current_profile.id,
+    )
+    res = await db.execute(stmt)
+    internship = res.scalar_one_or_none()
+    if not internship:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Internship not found or access denied",
+        )
+
+    update_data = payload.model_dump(exclude_unset=True)
+    if not update_data:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="At least one proof field must be provided to update.",
+        )
+
+    effective_start = update_data.get("start_date", internship.start_date)
+    effective_end = update_data.get("end_date", internship.end_date)
+    if effective_start and effective_end and effective_end < effective_start:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="End date cannot be earlier than start date",
+        )
+
+    for field, value in update_data.items():
+        setattr(internship, field, value)
+
+    internship.verification_status = VerificationStatus.PENDING.value
+    await db.commit()
+    await db.refresh(internship)
+    await enqueue_evaluation_job(
+        {
+            "achievement_type": "internship",
+            "achievement_id": str(internship.id),
+            "student_id": str(current_profile.id),
+        }
+    )
+    await recalculate_student_score(current_profile.id, db)
+    logger.info(
+        "Internship proof updated: student_id=%s internship_id=%s updated_fields=%s",
+        current_profile.id,
+        internship.id,
+        sorted(update_data.keys()),
+    )
+    return internship
 
 
 @router.delete(
