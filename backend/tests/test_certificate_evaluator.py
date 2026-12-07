@@ -87,3 +87,45 @@ async def test_certificate_evaluator_minor_name_variation_needs_clarification():
         assert result.clarification_prompt is not None
         assert "Alexander Smith" in result.clarification_prompt
         assert "Alex Smith" in result.clarification_prompt
+
+
+def test_calculate_name_similarity_ocr_and_transliteration():
+    assert calculate_name_similarity("Priya Nair", "Pr1ya Na1r") >= 0.90
+    assert calculate_name_similarity("Sohan Bose", "50han B05e") >= 0.90
+    assert calculate_name_similarity("Tanishq Sharma", "Tanishk Sharma") >= 0.90
+    assert calculate_name_similarity("Sriram Krishnan", "Shreeram Krishnann") >= 0.90
+    assert calculate_name_similarity("N/A", "Alice") == 0.0
+    assert calculate_name_similarity("Unknown", "Alice") == 0.0
+
+
+@pytest.mark.asyncio
+async def test_certificate_evaluator_handles_ocr_corrupted_recipient_name():
+    evaluator = CertificateEvaluator()
+    cert = Certification(
+        title="Certified Kubernetes Administrator",
+        issuer="Cloud Native Computing Foundation",
+    )
+    custom_mock = {
+        "recipient_name": "Pr1ya Na1r",
+        "issuing_organization": "CNCF",
+        "credential_title": "CKA",
+        "credential_id": "CKA-2026-1001",
+        "tier": 1,
+        "score_awarded": 39.0,
+        "confidence_score": 0.96,
+        "fraud_flag": False,
+        "justification": "Verified CKA credential.",
+    }
+    profile = StudentProfile(name="Priya Nair")
+
+    with patch(
+        "app.services.evaluators.certificate_evaluator.get_llm_client",
+        return_value=MockLLMProvider(custom_mock),
+    ):
+        result = await evaluator.evaluate(cert, profile)
+        assert result.fraud_flag is False
+        assert result.clarification_prompt is None
+        assert result.score_awarded == 39.0
+        assert "name_match" in result.extracted_metadata
+        assert result.extracted_metadata["name_match"]["ocr_normalized"] is True
+        assert result.extracted_metadata["name_match"]["score"] >= 0.90
