@@ -1,7 +1,9 @@
 from unittest.mock import patch
 
+import pymupdf
 import pytest
 
+from app.core.config import settings
 from app.core.llm.mock_provider import MockLLMProvider
 from app.models.achievements import Internship
 from app.models.user import StudentProfile
@@ -83,3 +85,75 @@ async def test_internship_evaluator_identity_mismatch():
         assert result.fraud_flag is True
         assert result.score_awarded == 0.0
         assert "Identity Mismatch" in result.justification
+        assert result.extracted_metadata == {}
+
+
+@pytest.mark.asyncio
+async def test_internship_evaluator_extracts_pdf_ocr_into_prompt_and_metadata(tmp_path):
+    doc = pymupdf.open()
+    page = doc.new_page()
+    pdf_text = (
+        "Official Internship Offer Letter: Google India - "
+        "Mock Student - Software Engineering Intern - Stipend INR 60000/month."
+    )
+    page.insert_textbox(pymupdf.Rect(72, 72, 540, 720), pdf_text, fontsize=12)
+    pdf_path = tmp_path / "offer_letter.pdf"
+    pdf_path.write_bytes(doc.tobytes())
+    doc.close()
+
+    captured: dict = {}
+
+    class CapturingMockProvider(MockLLMProvider):
+        async def generate_multimodal_json(
+            self,
+            prompt: str,
+            system_prompt: str = "",
+            document_bytes: bytes = b"",
+            mime_type: str = "application/pdf",
+            model_role: str = "doc",
+        ):
+            captured["prompt"] = prompt
+            return await super().generate_multimodal_json(
+                prompt, system_prompt, document_bytes, mime_type, model_role
+            )
+
+    evaluator = InternshipEvaluator()
+    intern = Internship(
+        company="Google",
+        role="Software Engineering Intern",
+        duration_months=3,
+        stipend_monthly=60000.0,
+        document_path="offer_letter.pdf",
+        document_mime_type="application/pdf",
+    )
+    profile = StudentProfile(name="Mock Student")
+
+    custom_mock = {
+        "student_name": "Mock Student",
+        "company_name": "Google",
+        "role_title": "Software Engineering Intern",
+        "tier": 1,
+        "score_awarded": 45.0,
+        "stipend_monthly": 60000.0,
+        "confidence_score": 0.96,
+        "fraud_flag": False,
+        "justification": "Verified FAANG internship offer letter.",
+    }
+
+    with (
+        patch.object(settings, "UPLOAD_DIR", tmp_path),
+        patch.object(settings, "NLP_BACKEND", "local"),
+        patch.object(settings, "ENABLE_LOCAL_OCR", True),
+        patch.object(settings, "NLP_MIN_OCR_CHARS", 20),
+        patch(
+            "app.services.evaluators.internship_evaluator.get_llm_client",
+            return_value=CapturingMockProvider(custom_mock),
+        ),
+    ):
+        result = await evaluator.evaluate(intern, profile)
+
+    assert "Official Internship Offer Letter: Google India" in captured["prompt"]
+    assert "confidence=1.00" in captured["prompt"]
+    assert result.extracted_metadata["ocr_method"] == "pymupdf_native"
+    assert result.extracted_metadata["ocr_confidence"] == 1.0
+    assert result.extracted_metadata["ocr_char_count"] >= len(pdf_text)

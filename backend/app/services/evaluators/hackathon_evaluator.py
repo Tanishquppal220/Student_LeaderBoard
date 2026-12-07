@@ -6,6 +6,10 @@ from app.core.config import settings
 from app.core.llm.factory import get_llm_client
 from app.services.evaluators.base import BaseEvaluator, EvaluationResult
 from app.services.evaluators.certificate_evaluator import calculate_name_similarity
+from app.services.nlp.document_extractor import (
+    build_ocr_prompt_and_metadata,
+    extract_document_content_async,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +82,22 @@ class HackathonEvaluator(BaseEvaluator):
                     logger.warning(
                         "Could not read hackathon proof file at %s: %s", full_path, exc
                     )
+        if not doc_bytes:
+            raw_bytes = getattr(item, "document_bytes", b"")
+            if isinstance(raw_bytes, (bytes, bytearray)) and raw_bytes:
+                doc_bytes = bytes(raw_bytes)
+
+        ocr_section = ""
+        extracted_metadata: dict[str, Any] = {}
+        if doc_bytes:
+            extracted_doc = await extract_document_content_async(
+                doc_bytes,
+                document_mime or "application/pdf",
+                settings,
+            )
+            ocr_section, extracted_metadata = build_ocr_prompt_and_metadata(
+                extracted_doc
+            )
 
         prompt = f"""EVALUATE THIS HACKATHON PARTICIPATION / AWARD:
 Event Name: {name}
@@ -87,7 +107,7 @@ Claimed Position: {position}
 Prize Awarded: {prize if prize else "None / Unspecified"}
 Registered Student Name: {profile_name}
 Has Uploaded Proof Document: {bool(doc_bytes)}
-"""
+{ocr_section}"""
 
         # 2. Invoke LLM Gateway
         if doc_bytes:
@@ -147,4 +167,5 @@ Has Uploaded Proof Document: {bool(doc_bytes)}
             justification=justification,
             actionable_tips=raw_result.get("actionable_tips", []),
             clarification_prompt=clarification_prompt,
+            extracted_metadata=extracted_metadata,
         )

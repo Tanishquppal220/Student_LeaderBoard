@@ -1,5 +1,6 @@
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import pymupdf
 import pytest
 
 from app.core.config import settings
@@ -90,3 +91,147 @@ def test_factory_provider_dispatch():
         client = get_llm_client()
         assert isinstance(client, BedrockLLMProvider)
     reset_llm_client()
+
+
+@pytest.mark.asyncio
+async def test_openai_provider_pdf_multimodal_uses_text_and_png_not_pdf_data_url():
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text(
+        (72, 72),
+        "AWS Certified Solutions Architect - Recipient: Jane Doe - ID: AWS-12345",
+        fontsize=12,
+    )
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    captured: dict = {}
+
+    async def fake_post(url, json=None, headers=None):
+        captured["url"] = url
+        captured["payload"] = json
+        resp = MagicMock()
+        resp.raise_for_status = MagicMock()
+        resp.json.return_value = {
+            "choices": [
+                {
+                    "message": {
+                        "content": (
+                            '{"tier": 1, "score_awarded": 38.0, "confidence_score": 0.95}'
+                        )
+                    }
+                }
+            ]
+        }
+        return resp
+
+    mock_client = AsyncMock()
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.__aexit__.return_value = False
+    mock_client.post.side_effect = fake_post
+
+    provider = OpenAICompatibleProvider()
+    with (
+        patch.object(settings, "NLP_BACKEND", "local"),
+        patch.object(settings, "ENABLE_LOCAL_OCR", True),
+        patch.object(settings, "NLP_MIN_OCR_CHARS", 20),
+        patch(
+            "app.core.llm.openai_provider.httpx.AsyncClient",
+            return_value=mock_client,
+        ),
+    ):
+        result = await provider.generate_multimodal_json(
+            prompt="Evaluate this certificate",
+            system_prompt="You are an auditor.",
+            document_bytes=pdf_bytes,
+            mime_type="application/pdf",
+        )
+
+    assert result["tier"] == 1
+    user_msg = next(m for m in captured["payload"]["messages"] if m["role"] == "user")
+    content = user_msg["content"]
+    text_parts = [part["text"] for part in content if part["type"] == "text"]
+    image_urls = [
+        part["image_url"]["url"] for part in content if part["type"] == "image_url"
+    ]
+
+    assert len(text_parts) == 1
+    assert "AWS Certified Solutions Architect" in text_parts[0]
+    assert len(image_urls) == 1
+    assert image_urls[0].startswith("data:image/png;base64,")
+    assert all(not url.startswith("data:application/pdf") for url in image_urls)
+
+
+@pytest.mark.asyncio
+async def test_openai_provider_pdf_multimodal_in_mock_nlp_mode_never_sends_pdf_url():
+    captured: dict = {}
+
+    async def fake_post(url, json=None, headers=None):
+        captured["payload"] = json
+        resp = MagicMock()
+        resp.raise_for_status = MagicMock()
+        resp.json.return_value = {
+            "choices": [{"message": {"content": '{"tier": 2, "score_awarded": 30.0}'}}]
+        }
+        return resp
+
+    mock_client = AsyncMock()
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.__aexit__.return_value = False
+    mock_client.post.side_effect = fake_post
+
+    provider = OpenAICompatibleProvider()
+    with (
+        patch.object(settings, "NLP_BACKEND", "mock"),
+        patch(
+            "app.core.llm.openai_provider.httpx.AsyncClient",
+            return_value=mock_client,
+        ),
+    ):
+        result = await provider.generate_multimodal_json(
+            prompt="Evaluate PDF",
+            document_bytes=b"Mock Certificate Text for Alice",
+            mime_type="application/pdf",
+        )
+
+    assert result["tier"] == 2
+    user_msg = captured["payload"]["messages"][-1]
+    text_parts = [p["text"] for p in user_msg["content"] if p["type"] == "text"]
+    image_parts = [p for p in user_msg["content"] if p["type"] == "image_url"]
+    assert "Mock Certificate Text for Alice" in text_parts[0]
+    assert image_parts == []
+
+
+@pytest.mark.asyncio
+async def test_openai_provider_image_multimodal_preserves_image_data_url():
+    captured: dict = {}
+
+    async def fake_post(url, json=None, headers=None):
+        captured["payload"] = json
+        resp = MagicMock()
+        resp.raise_for_status = MagicMock()
+        resp.json.return_value = {
+            "choices": [{"message": {"content": '{"tier": 2, "score_awarded": 30.0}'}}]
+        }
+        return resp
+
+    mock_client = AsyncMock()
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.__aexit__.return_value = False
+    mock_client.post.side_effect = fake_post
+
+    provider = OpenAICompatibleProvider()
+    with patch(
+        "app.core.llm.openai_provider.httpx.AsyncClient", return_value=mock_client
+    ):
+        result = await provider.generate_multimodal_json(
+            prompt="Evaluate image cert",
+            document_bytes=b"\x89PNG\r\n\x1a\nfake-png",
+            mime_type="image/png",
+        )
+
+    assert result["tier"] == 2
+    user_msg = captured["payload"]["messages"][-1]
+    image_parts = [p for p in user_msg["content"] if p["type"] == "image_url"]
+    assert len(image_parts) == 1
+    assert image_parts[0]["image_url"]["url"].startswith("data:image/png;base64,")
