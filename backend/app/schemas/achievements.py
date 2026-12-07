@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime
 from datetime import date as py_date
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import (
     AliasChoices,
@@ -313,6 +313,16 @@ class PublicationResponse(BaseAchievementSchema):
 
 
 # --- Internships ---
+InternshipEntryType = Literal["internship", "job_offer"]
+InternshipProofStage = Literal[
+    "offer_letter",
+    "joining_proof",
+    "completion_certificate",
+    "experience_letter",
+    "payslip",
+]
+
+
 class InternshipCreate(BaseAchievementSchema):
     company: str = Field(
         min_length=1,
@@ -320,15 +330,24 @@ class InternshipCreate(BaseAchievementSchema):
         validation_alias=AliasChoices("company", "company_name"),
     )
     role: str = Field(min_length=1, max_length=100)
+    entry_type: InternshipEntryType = "internship"
+    proof_stage: InternshipProofStage = "offer_letter"
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
     duration_months: PositiveInt = Field(
         default=3,
         le=36,
         description="Duration in months (1 to 36)",
     )
     stipend_monthly: Optional[NonNegativeFloat] = None
+    ctc_annual: Optional[NonNegativeFloat] = None
+    work_summary: Optional[str] = Field(default=None, max_length=4000)
     document_path: Optional[str] = None
     document_hash: Optional[str] = None
     document_mime_type: Optional[str] = None
+    lor_document_path: Optional[str] = None
+    lor_document_hash: Optional[str] = None
+    lor_document_mime_type: Optional[str] = None
 
     @field_validator("company", "role", mode="before")
     @classmethod
@@ -339,14 +358,31 @@ class InternshipCreate(BaseAchievementSchema):
             raise ValueError("Field cannot be empty or whitespace only")
         return v
 
+    @field_validator("work_summary", mode="before")
+    @classmethod
+    def clean_work_summary(cls, v: Optional[str]) -> Optional[str]:
+        return cls.sanitize_string(v)
+
+    @model_validator(mode="after")
+    def validate_dates(self) -> "InternshipCreate":
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            raise ValueError("End date cannot be earlier than start date")
+        return self
+
 
 class InternshipResponse(BaseAchievementSchema):
     id: uuid.UUID
     student_id: uuid.UUID
     company: str
     role: str
+    entry_type: InternshipEntryType = "internship"
+    proof_stage: InternshipProofStage = "offer_letter"
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
     duration_months: int
     stipend_monthly: Optional[float] = None
+    ctc_annual: Optional[float] = None
+    work_summary: Optional[str] = None
     verification_status: str = "PENDING"
     score_awarded: Optional[float] = None
     confidence_score: Optional[float] = None
@@ -356,6 +392,9 @@ class InternshipResponse(BaseAchievementSchema):
     document_path: Optional[str] = None
     document_hash: Optional[str] = None
     document_mime_type: Optional[str] = None
+    lor_document_path: Optional[str] = None
+    lor_document_hash: Optional[str] = None
+    lor_document_mime_type: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 

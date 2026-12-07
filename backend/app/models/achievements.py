@@ -233,8 +233,21 @@ class Internship(TimeStampedModel):
     )
     company: Mapped[str] = mapped_column(String(150), nullable=False)
     role: Mapped[str] = mapped_column(String(100), nullable=False)
+    entry_type: Mapped[str] = mapped_column(
+        String(30), default="internship", server_default="internship", nullable=False
+    )
+    proof_stage: Mapped[str] = mapped_column(
+        String(40),
+        default="offer_letter",
+        server_default="offer_letter",
+        nullable=False,
+    )
+    start_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    end_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     duration_months: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     stipend_monthly: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    ctc_annual: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    work_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     # AI Evaluation & Audit Columns
     verification_status: Mapped[str] = mapped_column(
@@ -257,6 +270,17 @@ class Internship(TimeStampedModel):
         String(64), nullable=True, index=True
     )
     document_mime_type: Mapped[Optional[str]] = mapped_column(
+        String(100), nullable=True
+    )
+
+    # Letter of Recommendation (LOR) / Supervisor Endorsement Proof
+    lor_document_path: Mapped[Optional[str]] = mapped_column(
+        String(1000), nullable=True
+    )
+    lor_document_hash: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True, index=True
+    )
+    lor_document_mime_type: Mapped[Optional[str]] = mapped_column(
         String(100), nullable=True
     )
 

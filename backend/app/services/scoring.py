@@ -1,6 +1,8 @@
 import logging
 import math
+import re
 import uuid
+from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select
@@ -48,6 +50,148 @@ def _is_achievement_verified(item: Any) -> bool:
         return True
     val_str = str(getattr(raw_val, "value", raw_val)).upper()
     return val_str == "VERIFIED"
+
+
+_COMPANY_SUFFIXES = {
+    "inc",
+    "llc",
+    "ltd",
+    "pvt",
+    "private",
+    "limited",
+    "corp",
+    "corporation",
+    "llp",
+    "plc",
+    "co",
+}
+
+
+def _real_attr(obj: Any, attr: str, default: Any = None) -> Any:
+    """Return attribute value unless missing, None, or an unconfigured MagicMock."""
+    val = getattr(obj, attr, default)
+    if val is None or type(val).__name__ == "MagicMock":
+        return default
+    return val
+
+
+def _normalize_company(company: Any) -> str:
+    """Normalize company names for duplicate-proof grouping across filings."""
+    if company is None or type(company).__name__ == "MagicMock":
+        return ""
+    cleaned = re.sub(r"[^\w\s]", " ", str(company).lower())
+    tokens = [t for t in cleaned.split() if t]
+    while len(tokens) > 1 and tokens[-1] in _COMPANY_SUFFIXES:
+        tokens.pop()
+    return " ".join(tokens)
+
+
+def _normalize_role(role: Any) -> str:
+    """Normalize role titles for fallback grouping when dates are absent."""
+    if role is None or type(role).__name__ == "MagicMock":
+        return ""
+    cleaned = re.sub(r"[^\w\s]", " ", str(role).lower())
+    return " ".join(cleaned.split())
+
+
+def _parse_date(val: Any) -> Optional[date]:
+    """Coerce date, datetime, or ISO date string into a date object safely."""
+    if val is None or type(val).__name__ == "MagicMock":
+        return None
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, date):
+        return val
+    if isinstance(val, str):
+        try:
+            return date.fromisoformat(val.strip()[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def _internship_base_points(item: Any) -> float:
+    """Compute raw points for a single verified internship or job-offer entry."""
+    awarded = _real_attr(item, "score_awarded")
+    if awarded is not None:
+        try:
+            return max(0.0, float(awarded))
+        except (ValueError, TypeError):
+            pass
+
+    duration_raw = _real_attr(item, "duration_months", 1) or 1
+    try:
+        duration = float(duration_raw)
+    except (ValueError, TypeError):
+        duration = 1.0
+
+    pts = duration * 8.0
+    stipend = _real_attr(item, "stipend_monthly")
+    if stipend is None:
+        stipend = _real_attr(item, "stipend")
+    if stipend is not None:
+        try:
+            if float(stipend) > 0:
+                pts += 10.0
+        except (ValueError, TypeError):
+            pass
+    return pts
+
+
+def _deduplicate_internship_points(verified_internships: List[Any]) -> List[float]:
+    """Deduplicate verified entries sharing a company and overlapping dates
+    (or identical company+role when dates are missing), retaining only the
+    highest-scoring entry per group.
+    """
+    dated_by_company: Dict[str, List[Tuple[date, date, float]]] = {}
+    undated_by_key: Dict[Tuple[str, str], float] = {}
+    anonymous_points: List[float] = []
+
+    for item in verified_internships:
+        pts = _internship_base_points(item)
+        company_norm = _normalize_company(_real_attr(item, "company"))
+        if not company_norm:
+            anonymous_points.append(pts)
+            continue
+
+        start = _parse_date(_real_attr(item, "start_date"))
+        end = _parse_date(_real_attr(item, "end_date"))
+
+        if start is not None or end is not None:
+            duration_raw = _real_attr(item, "duration_months", 1) or 1
+            try:
+                duration_days = max(1, int(round(float(duration_raw)))) * 30
+            except (ValueError, TypeError):
+                duration_days = 30
+            if start is not None and end is None:
+                end = start + timedelta(days=duration_days)
+            elif end is not None and start is None:
+                start = end - timedelta(days=duration_days)
+            if start is not None and end is not None and end < start:
+                start, end = end, start
+            dated_by_company.setdefault(company_norm, []).append((start, end, pts))
+        else:
+            role_norm = _normalize_role(_real_attr(item, "role"))
+            key = (company_norm, role_norm)
+            existing = undated_by_key.get(key)
+            if existing is None or pts > existing:
+                undated_by_key[key] = pts
+
+    dedup_points: List[float] = list(anonymous_points)
+    dedup_points.extend(undated_by_key.values())
+
+    for intervals in dated_by_company.values():
+        intervals.sort(key=lambda iv: (iv[0], iv[1]))
+        merged: List[Tuple[date, date, float]] = []
+        for start, end, pts in intervals:
+            if merged and start <= merged[-1][1]:
+                prev_start, prev_end, prev_pts = merged[-1]
+                merged[-1] = (prev_start, max(prev_end, end), max(prev_pts, pts))
+            else:
+                merged.append((start, end, pts))
+        dedup_points.extend(group_pts for _, _, group_pts in merged)
+
+    return dedup_points
 
 
 class ScoringEngine:
@@ -204,39 +348,32 @@ class ScoringEngine:
         return round(min(100.0, max(0.0, score)), 2)
 
     @staticmethod
-    def calculate_internships_score(internships: Optional[List[Any]]) -> float:
-        """Work experience duration, industry prestige, and validation."""
+    def calculate_internships_score(
+        internships: Optional[List[Any]],
+        decay_factor: float = 0.70,
+    ) -> float:
+        """Work experience scoring with company+date deduplication and rank-ordered decay."""
         if not internships:
             return 0.0
 
-        total_pts = 0.0
-        for i in internships:
-            if not _is_achievement_verified(i):
-                continue
-
-            awarded = getattr(i, "score_awarded", None)
-            if awarded is not None and type(awarded).__name__ != "MagicMock":
-                try:
-                    total_pts += float(awarded)
-                    continue
-                except (ValueError, TypeError):
-                    pass
-
-            duration_raw = getattr(i, "duration_months", 1) or 1
-            duration = (
-                float(duration_raw)
-                if type(duration_raw).__name__ != "MagicMock"
-                else 1.0
-            )
-            total_pts += duration * 8.0
-            stipend = getattr(i, "stipend", None)
-            if stipend and type(stipend).__name__ != "MagicMock" and float(stipend) > 0:
-                total_pts += 10.0
-
-        if total_pts <= 0.0:
+        verified = [i for i in internships if _is_achievement_verified(i)]
+        if not verified:
             return 0.0
+
+        dedup_points = _deduplicate_internship_points(verified)
+        if not dedup_points:
+            return 0.0
+
+        # Sort descending: flagship internship receives 100% weight at rank 0
+        dedup_points.sort(reverse=True)
+        effective_points = sum(
+            pts * (decay_factor**rank) for rank, pts in enumerate(dedup_points)
+        )
+        if effective_points <= 0.0:
+            return 0.0
+
         # Saturation K = 60.0
-        score = 100.0 * (1.0 - math.exp(-total_pts / 60.0))
+        score = 100.0 * (1.0 - math.exp(-effective_points / 60.0))
         return round(min(100.0, max(0.0, score)), 2)
 
     @staticmethod

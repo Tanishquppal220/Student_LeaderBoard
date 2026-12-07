@@ -1,4 +1,5 @@
-from datetime import date
+import uuid
+from datetime import date, datetime, timezone
 
 import pytest
 from pydantic import ValidationError
@@ -7,6 +8,7 @@ from app.schemas.achievements import (
     CertificationCreate,
     HackathonCreate,
     InternshipCreate,
+    InternshipResponse,
     LeadershipRoleCreate,
     MoocCourseCreate,
     ProjectCreate,
@@ -261,3 +263,88 @@ def test_achievement_schemas_numerical_boundaries():
     # ProjectCreate rejects when both title and github_url are missing
     with pytest.raises(ValidationError):
         ProjectCreate(description="Missing both title and URL")
+
+
+def test_internship_create_and_response_extended_fields():
+    """Verify InternshipCreate defaults, validation, and InternshipResponse serialization."""
+    # Backward-compatible minimal payload uses safe defaults
+    legacy = InternshipCreate(company="Google", role="SWE Intern")
+    assert legacy.entry_type == "internship"
+    assert legacy.proof_stage == "offer_letter"
+    assert legacy.duration_months == 3
+    assert legacy.start_date is None
+    assert legacy.end_date is None
+    assert legacy.ctc_annual is None
+    assert legacy.work_summary is None
+    assert legacy.lor_document_path is None
+    assert legacy.lor_document_hash is None
+    assert legacy.lor_document_mime_type is None
+
+    # Extended job_offer + completion/payslip fields & whitespace sanitization
+    extended = InternshipCreate(
+        company="Stripe",
+        role="Backend Engineer",
+        entry_type="job_offer",
+        proof_stage="payslip",
+        start_date=date(2026, 6, 1),
+        end_date=date(2026, 6, 1),
+        duration_months=6,
+        stipend_monthly=0.0,
+        ctc_annual=2400000.0,
+        work_summary="  Built payment ledger microservices.  ",
+        lor_document_path="uploads/lor.pdf",
+        lor_document_hash="a" * 64,
+        lor_document_mime_type="application/pdf",
+    )
+    assert extended.entry_type == "job_offer"
+    assert extended.proof_stage == "payslip"
+    assert extended.ctc_annual == 2400000.0
+    assert extended.work_summary == "Built payment ledger microservices."
+    assert extended.lor_document_path == "uploads/lor.pdf"
+
+    # Whitespace-only work_summary converts to None
+    blank_summary = InternshipCreate(
+        company="Stripe",
+        role="SWE Intern",
+        work_summary="   ",
+    )
+    assert blank_summary.work_summary is None
+
+    # Invalid entry_type & proof_stage rejected
+    with pytest.raises(ValidationError):
+        InternshipCreate(company="Stripe", role="SWE", entry_type="freelance")
+
+    with pytest.raises(ValidationError):
+        InternshipCreate(company="Stripe", role="SWE", proof_stage="tweet")
+
+    # Negative ctc_annual rejected
+    with pytest.raises(ValidationError):
+        InternshipCreate(company="Stripe", role="SWE", ctc_annual=-1000.0)
+
+    # work_summary > 4000 chars rejected
+    with pytest.raises(ValidationError):
+        InternshipCreate(company="Stripe", role="SWE", work_summary="x" * 4001)
+
+    # end_date < start_date rejected
+    with pytest.raises(ValidationError) as exc_info:
+        InternshipCreate(
+            company="Stripe",
+            role="SWE",
+            start_date=date(2026, 7, 1),
+            end_date=date(2026, 6, 1),
+        )
+    assert "End date cannot be earlier than start date" in str(exc_info.value)
+
+    # Response schema supports full payload
+    now = datetime.now(timezone.utc)
+    resp = InternshipResponse(
+        id=uuid.uuid4(),
+        student_id=uuid.uuid4(),
+        created_at=now,
+        updated_at=now,
+        **extended.model_dump(),
+    )
+    assert resp.entry_type == "job_offer"
+    assert resp.proof_stage == "payslip"
+    assert resp.ctc_annual == 2400000.0
+    assert resp.lor_document_hash == "a" * 64
