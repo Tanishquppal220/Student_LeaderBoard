@@ -8,6 +8,10 @@ from app.core.config import settings
 from app.core.llm.base import BaseLLMClient
 from app.core.llm.mock_provider import MockLLMProvider
 from app.core.llm.parser import extract_json_payload
+from app.services.nlp.document_extractor import (
+    MAX_EXTRACTED_PROMPT_CHARS,
+    extract_document_content_async,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -93,14 +97,43 @@ class OpenAICompatibleProvider(BaseLLMClient):
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
 
-        b64_content = base64.b64encode(document_bytes).decode("utf-8")
-        user_content = [
-            {"type": "text", "text": prompt},
-            {
-                "type": "image_url",
-                "image_url": {"url": f"data:{mime_type};base64,{b64_content}"},
-            },
-        ]
+        normalized_mime = (mime_type or "application/pdf").split(";")[0].strip().lower()
+        effective_prompt = prompt
+        user_content: list[Dict[str, Any]] = []
+
+        if normalized_mime == "application/pdf":
+            extracted = await extract_document_content_async(
+                document_bytes,
+                normalized_mime,
+                settings,
+                include_page_images=True,
+            )
+            if extracted.text:
+                bounded_text = extracted.text[:MAX_EXTRACTED_PROMPT_CHARS]
+                effective_prompt = (
+                    f"{prompt}\n\n"
+                    f"[EXTRACTED PDF TEXT (method={extracted.method}, "
+                    f"confidence={extracted.confidence:.2f})]:\n{bounded_text}"
+                )
+            user_content.append({"type": "text", "text": effective_prompt})
+            for page_png in extracted.page_images:
+                b64_page = base64.b64encode(page_png).decode("utf-8")
+                user_content.append(
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:image/png;base64,{b64_page}"},
+                    }
+                )
+        else:
+            b64_content = base64.b64encode(document_bytes).decode("utf-8")
+            user_content = [
+                {"type": "text", "text": prompt},
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:{normalized_mime};base64,{b64_content}"},
+                },
+            ]
+
         messages.append({"role": "user", "content": user_content})
 
         payload = {
