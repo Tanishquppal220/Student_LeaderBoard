@@ -43,6 +43,19 @@ const CATEGORY_OPTIONS: Array<{ value: AchievementCategory; label: string }> = [
 
 const CURRENT_YEAR = new Date().getFullYear();
 
+function parseCanonicalRepoKey(url?: string | null): string {
+  if (!url) return '';
+  const trimmed = url
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\.git$/i, '');
+  const match = trimmed.match(/github\.com[/:]([^/\s]+)\/([^/\s]+)/i);
+  if (match) {
+    return `${match[1].toLowerCase()}/${match[2].toLowerCase()}`;
+  }
+  return trimmed.toLowerCase();
+}
+
 interface AddAchievementModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -75,6 +88,10 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
   const [repoSearch, setRepoSearch] = useState('');
   const [useManualRepoUrl, setUseManualRepoUrl] = useState(false);
   const [showProjectOverrides, setShowProjectOverrides] = useState(false);
+
+  const existingRepoKeys = new Set(
+    existingProjectUrls.map(parseCanonicalRepoKey).filter(Boolean)
+  );
 
   useEffect(() => {
     if (isOpen) {
@@ -168,6 +185,12 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
         const ghUrl = formData.github_url?.trim() || formData.repo_url?.trim() || null;
         if (!ghUrl) {
           error('Please select a GitHub repository or enter a repository URL.');
+          setIsLoading(false);
+          return;
+        }
+        const canonicalKey = parseCanonicalRepoKey(ghUrl);
+        if (canonicalKey && existingRepoKeys.has(canonicalKey)) {
+          error('This GitHub repository has already been added to your portfolio.');
           setIsLoading(false);
           return;
         }
@@ -567,15 +590,13 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
                         );
                       })
                       .map((repo) => {
-                        const normalizedExisting = existingProjectUrls.map((u) =>
-                          u.trim().replace(/\/+$/, '').toLowerCase()
-                        );
-                        const alreadyAdded = normalizedExisting.includes(
-                          repo.html_url.trim().replace(/\/+$/, '').toLowerCase()
+                        const alreadyAdded = existingRepoKeys.has(
+                          parseCanonicalRepoKey(repo.html_url)
                         );
                         const isSelected =
-                          (formData.github_url || '').toLowerCase() ===
-                          repo.html_url.toLowerCase();
+                          parseCanonicalRepoKey(formData.github_url) ===
+                          parseCanonicalRepoKey(repo.html_url);
+                        const isBlocked = repo.private || alreadyAdded;
                         const techTokens = [
                           ...(repo.language ? [repo.language] : []),
                           ...(repo.topics || []),
@@ -585,7 +606,14 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
                           <button
                             key={repo.id}
                             type="button"
-                            disabled={repo.private}
+                            disabled={isBlocked}
+                            title={
+                              alreadyAdded
+                                ? 'Already added to your portfolio'
+                                : repo.private
+                                  ? 'Private repositories cannot be inspected'
+                                  : undefined
+                            }
                             onClick={() => {
                               setFormData((prev) => ({
                                 ...prev,
@@ -596,8 +624,8 @@ export const AddAchievementModal: React.FC<AddAchievementModalProps> = ({
                                 live_url: repo.homepage || prev.live_url || '',
                               }));
                             }}
-                            className={`w-full text-left p-2.5 rounded-lg border transition-all ${
-                              repo.private
+                            className={`w-full text-left p-2.5 rounded-lg border transition-colors duration-150 ${
+                              isBlocked
                                 ? 'border-hairline bg-canvas-soft opacity-60 cursor-not-allowed'
                                 : isSelected
                                   ? 'border-primary bg-primary/5 ring-1 ring-primary cursor-pointer'

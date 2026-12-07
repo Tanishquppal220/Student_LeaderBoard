@@ -20,21 +20,28 @@ def test_github_scoring_curve():
     # 1. Zero stats
     assert provider.calculate_normalized_score({}) == 0.0
 
-    # 2. Typical student profile
+    # 2. Empty repos alone (without substantive code) yield 0 points
+    assert provider.calculate_normalized_score({"public_repos": 50}) == 0.0
+
+    # 3. Typical student profile with real code repos, external PRs, and active weeks
     stats = {
-        "public_repos": 8,
+        "substantive_repos": 5,
+        "external_merged_prs": 3,
+        "active_weeks": 16,
+        "pr_reviews": 2,
         "total_stars": 15,
-        "merged_prs": 4,
         "total_forks": 2,
     }
     score = provider.calculate_normalized_score(stats)
     assert 0.0 < score < 100.0
 
-    # 3. Mega-active developer saturates gracefully near 100
+    # 4. Mega-active open-source developer saturates gracefully near 100
     mega_stats = {
-        "public_repos": 150,
+        "substantive_repos": 40,
+        "external_merged_prs": 60,
+        "active_weeks": 50,
+        "pr_reviews": 30,
         "total_stars": 2000,
-        "merged_prs": 500,
         "total_forks": 300,
     }
     mega_score = provider.calculate_normalized_score(mega_stats)
@@ -254,3 +261,80 @@ async def test_list_github_repos_endpoint(client: AsyncClient):
     assert len(data["repos"]) == 1
     assert data["repos"][0]["name"] == "ai-leaderboard"
     assert data["repos"][0]["homepage"] == "https://demo.octocat.dev"
+
+
+@pytest.mark.asyncio
+async def test_github_oauth_prevents_duplicate_account_across_students(
+    client: AsyncClient,
+):
+    import uuid
+
+    from app.services.platforms.base import PlatformMetrics
+
+    async def register_and_login(prefix: str):
+        suffix = uuid.uuid4().hex[:6]
+        email = f"{prefix}.{suffix}@univ.edu"
+        password = "Password123!"
+        await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": email,
+                "password": password,
+                "name": f"Student {prefix}",
+                "registration_number": f"2026{int(uuid.uuid4().int % 1000000):06d}",
+                "program": "BTech",
+                "branch": "CSE",
+                "batch": 2026,
+            },
+        )
+        res = await client.post(
+            "/api/v1/auth/login",
+            json={"email": email, "password": password},
+        )
+        return {"Authorization": f"Bearer {res.json()['access_token']}"}
+
+    headers_a = await register_and_login("gh_dup_a")
+    headers_b = await register_and_login("gh_dup_b")
+
+    shared_handle = f"SharedHandle-{uuid.uuid4().hex[:6]}"
+    shared_metrics = PlatformMetrics(
+        platform=PlatformType.GITHUB,
+        username=shared_handle,
+        display_name="Shared Dev",
+        avatar_url="https://avatars.githubusercontent.com/u/1",
+        profile_url=f"https://github.com/{shared_handle}",
+        stats={
+            "substantive_repos": 3,
+            "external_merged_prs": 2,
+            "active_weeks": 10,
+            "total_stars": 5,
+            "total_forks": 1,
+        },
+        normalized_score=42.5,
+    )
+
+    with (
+        patch(
+            "app.api.v1.platforms.GitHubOAuthHelper.exchange_code_for_token",
+            new=AsyncMock(return_value="fake-oauth-token"),
+        ),
+        patch.object(
+            GitHubProvider,
+            "fetch_metrics",
+            new=AsyncMock(return_value=shared_metrics),
+        ),
+    ):
+        res_a = await client.post(
+            "/api/v1/platforms/github/callback",
+            headers=headers_a,
+            json={"code": "oauth-code-a"},
+        )
+        assert res_a.status_code == 200
+
+        res_b = await client.post(
+            "/api/v1/platforms/github/callback",
+            headers=headers_b,
+            json={"code": "oauth-code-b"},
+        )
+        assert res_b.status_code == 409
+        assert "already linked to another student" in res_b.json()["detail"].lower()

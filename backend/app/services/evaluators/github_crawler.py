@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime
 import logging
 import os
 import random
@@ -8,6 +9,16 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 import httpx
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_iso_dt(value: Any) -> Optional[datetime]:
+    """Parse GitHub ISO-8601 UTC timestamps safely."""
+    if not value or not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
 
 StageCallback = Optional[Callable[[str, str, Dict[str, Any]], Awaitable[None]]]
 
@@ -431,10 +442,150 @@ class GitHubCrawler:
             repo_url=repo_url,
         )
 
+    async def _fetch_authorship_signals(
+        self,
+        client: httpx.AsyncClient,
+        headers: Dict[str, str],
+        owner: str,
+        repo: str,
+        repo_info: Dict[str, Any],
+        expected_username: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Inspect repository contributors and commit history to verify student
+        authorship, team commit share, development span, and backdating patterns.
+        Gracefully degrades when contributor/commit endpoints are unavailable or mocked.
+        """
+        expected_lower = expected_username.strip().lower() if expected_username else None
+        repo_is_fork = bool(repo_info.get("fork", False))
+        repo_created_dt = _parse_iso_dt(repo_info.get("created_at"))
+        owner_matches_student = bool(expected_lower and owner.lower() == expected_lower)
+
+        contributors_checked = False
+        contributor_logins: List[str] = []
+        contributions_by_login: Dict[str, int] = {}
+        total_contributions = 0
+
+        try:
+            contrib_resp = await client.get(
+                f"https://api.github.com/repos/{owner}/{repo}/contributors?per_page=30",
+                headers=headers,
+            )
+            if contrib_resp.status_code == 200:
+                raw_contribs = contrib_resp.json()
+                if isinstance(raw_contribs, list):
+                    contributors_checked = True
+                    for entry in raw_contribs:
+                        if not isinstance(entry, dict):
+                            continue
+                        login = str(entry.get("login") or "").strip().lower()
+                        count = int(entry.get("contributions", 0) or 0)
+                        if login:
+                            contributor_logins.append(login)
+                            contributions_by_login[login] = (
+                                contributions_by_login.get(login, 0) + count
+                            )
+                        total_contributions += count
+        except (httpx.HTTPError, StopAsyncIteration, ValueError):
+            pass
+
+        commits_checked = False
+        distinct_days = set()
+        commit_dates: List[datetime] = []
+        suspected_backdated_commits = 0
+        commit_author_counts: Dict[str, int] = {}
+
+        try:
+            commits_resp = await client.get(
+                f"https://api.github.com/repos/{owner}/{repo}/commits?per_page=30",
+                headers=headers,
+            )
+            if commits_resp.status_code == 200:
+                raw_commits = commits_resp.json()
+                if isinstance(raw_commits, list):
+                    commits_checked = True
+                    for item in raw_commits:
+                        if not isinstance(item, dict):
+                            continue
+                        author_obj = item.get("author") or {}
+                        commit_obj = item.get("commit") or {}
+                        commit_author = commit_obj.get("author") or {}
+                        commit_committer = commit_obj.get("committer") or {}
+
+                        login = str(author_obj.get("login") or "").strip().lower()
+                        if login:
+                            commit_author_counts[login] = (
+                                commit_author_counts.get(login, 0) + 1
+                            )
+
+                        author_dt = _parse_iso_dt(commit_author.get("date"))
+                        committer_dt = _parse_iso_dt(commit_committer.get("date"))
+                        effective_dt = committer_dt or author_dt
+                        if effective_dt:
+                            commit_dates.append(effective_dt)
+                            distinct_days.add(effective_dt.date().isoformat())
+
+                        if author_dt:
+                            if repo_created_dt and (repo_created_dt - author_dt).days > 7:
+                                suspected_backdated_commits += 1
+                            elif (
+                                committer_dt
+                                and abs((committer_dt - author_dt).days) > 7
+                            ):
+                                suspected_backdated_commits += 1
+        except (httpx.HTTPError, StopAsyncIteration, ValueError):
+            pass
+
+        student_commit_count = 0
+        if expected_lower:
+            if contributors_checked:
+                student_commit_count = contributions_by_login.get(expected_lower, 0)
+            if student_commit_count == 0 and commits_checked:
+                student_commit_count = commit_author_counts.get(expected_lower, 0)
+
+        if expected_lower and (contributors_checked or commits_checked):
+            is_contributor = (
+                owner_matches_student
+                or expected_lower in contributor_logins
+                or expected_lower in commit_author_counts
+                or student_commit_count > 0
+            )
+        else:
+            is_contributor = bool(owner_matches_student)
+
+        denom = total_contributions if total_contributions > 0 else sum(
+            commit_author_counts.values()
+        )
+        if denom > 0 and expected_lower:
+            student_commit_share = round(min(1.0, student_commit_count / denom), 3)
+        else:
+            student_commit_share = 1.0 if owner_matches_student else 0.0
+
+        commit_span_days = 0
+        if len(commit_dates) >= 2:
+            commit_span_days = max(0, (max(commit_dates) - min(commit_dates)).days)
+
+        return {
+            "authorship_checked": bool(contributors_checked or commits_checked),
+            "expected_username": expected_username,
+            "owner_matches_student": owner_matches_student,
+            "repo_is_fork": repo_is_fork,
+            "is_contributor": is_contributor,
+            "student_commit_count": student_commit_count,
+            "total_contributors": len(
+                set(contributor_logins) | set(commit_author_counts.keys())
+            ),
+            "student_commit_share": student_commit_share,
+            "distinct_commit_days": len(distinct_days),
+            "commit_span_days": commit_span_days,
+            "suspected_backdated_commits": suspected_backdated_commits,
+        }
+
     async def crawl_repository(
         self,
         github_url: str,
         stage_callback: StageCallback = None,
+        expected_username: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Executes zero-disk crawling of a GitHub repository.
@@ -613,6 +764,15 @@ class GitHubCrawler:
                     repo,
                 )
 
+                authorship = await self._fetch_authorship_signals(
+                    client=client,
+                    headers=headers,
+                    owner=owner,
+                    repo=repo,
+                    repo_info=repo_info,
+                    expected_username=expected_username,
+                )
+
                 return {
                     "owner": owner,
                     "repo": repo,
@@ -621,6 +781,7 @@ class GitHubCrawler:
                     "signals": signals,
                     "sampled_files": list(samples.keys()),
                     "samples": samples,
+                    "authorship": authorship,
                 }
 
         except GitHubCrawlError as exc:

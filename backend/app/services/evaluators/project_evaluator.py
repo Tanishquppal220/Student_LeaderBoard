@@ -59,11 +59,30 @@ class ProjectEvaluator(BaseEvaluator):
         description = getattr(item, "description", "")
         tech_stack = getattr(item, "tech_stack", []) or []
 
-        # 1. Zero-disk Crawl (no synthetic fallback: GitHubCrawlError propagates cleanly)
+        # 1. Resolve student's verified/linked GitHub handle & run zero-disk Crawl
+        expected_github_username = None
+        if student_profile is not None:
+            accounts = getattr(student_profile, "connected_accounts", None) or []
+            for acc in accounts:
+                if (
+                    str(getattr(getattr(acc, "platform", None), "value", getattr(acc, "platform", ""))).lower()
+                    == "github"
+                    and bool(getattr(acc, "is_verified", False))
+                    and getattr(acc, "username", None)
+                ):
+                    expected_github_username = str(acc.username).strip()
+                    break
+            if not expected_github_username:
+                raw_gh = getattr(student_profile, "github_username", None)
+                expected_github_username = str(raw_gh).strip() if raw_gh else None
+
         crawl_data: Dict[str, Any] = {}
         if github_url:
+            crawl_kwargs: Dict[str, Any] = {"stage_callback": stage_callback}
+            if expected_github_username:
+                crawl_kwargs["expected_username"] = expected_github_username
             crawl_data = await self.crawler.crawl_repository(
-                github_url, stage_callback=stage_callback
+                github_url, **crawl_kwargs
             )
         else:
             logger.info(
@@ -75,6 +94,47 @@ class ProjectEvaluator(BaseEvaluator):
         samples = crawl_data.get("samples", {})
         file_count = crawl_data.get("file_count", 0)
         sampled_files = list(samples.keys())
+        authorship = crawl_data.get("authorship") or {}
+
+        # Hard authorship gate: if contributor/commit data was checked for a linked
+        # GitHub user and they neither own the repo nor contributed commits, hold in review.
+        if (
+            authorship.get("authorship_checked")
+            and expected_github_username
+            and not authorship.get("is_contributor")
+        ):
+            repo_ref = f"{crawl_data.get('owner', '')}/{crawl_data.get('repo', '')}".strip("/")
+            clarification_msg = (
+                f"Your GitHub handle (@{expected_github_username}) does not appear as the repository owner "
+                f"or a contributor on {repo_ref or 'this repository'}. Connect the authoring GitHub account "
+                "via OAuth or submit a repository where your commits are visible."
+            )
+            blocked_result = EvaluationResult(
+                tier=1,
+                tier_label="Tier 1: Unverified Ownership",
+                score_awarded=1.0,
+                confidence_score=0.65,
+                fraud_flag=False,
+                justification=(
+                    f"Authorship verification failed for @{expected_github_username} on "
+                    f"{repo_ref or 'submitted repository'}. No matching owner or contributor commits were found."
+                ),
+                actionable_tips=[
+                    "Verify your authoring GitHub account via OAuth in Connected Platforms.",
+                    "Ensure your commits use the primary email tied to your GitHub account.",
+                ],
+                inspected_files=sampled_files,
+                crawl_signals={str(k): bool(v) for k, v in signals.items()},
+                authorship_signals=authorship,
+                clarification_prompt=clarification_msg,
+            )
+            if stage_callback:
+                await stage_callback(
+                    "LLM_COMPLETE",
+                    "Ownership verification requires clarification before grading.",
+                    {"tier": 1, "score_awarded": 1.0, "confidence_score": 0.65},
+                )
+            return blocked_result
 
         # 2. Load externalized system prompt & build evidence prompt
         system_prompt = load_project_rubric_prompt()
@@ -93,6 +153,13 @@ ARCHITECTURAL SIGNALS DETECTED FROM GIT TREE:
 - CI/CD Pipelines: {signals.get("has_ci_cd", False)}
 - Documentation: {signals.get("has_documentation", False)}
 - Environment Config: {signals.get("has_environment", False)}
+
+GIT AUTHORSHIP & INTEGRITY SIGNALS:
+- Repository Is Fork: {authorship.get("repo_is_fork", False)}
+- Authorship Verified: {authorship.get("authorship_checked", False)} (contributor={authorship.get("is_contributor", False)})
+- Student Commit Share: {authorship.get("student_commit_share", 1.0):.0%} ({authorship.get("student_commit_count", 0)} commits across {authorship.get("total_contributors", 1)} contributors)
+- Distinct Commit Days: {authorship.get("distinct_commit_days", 0)} (span={authorship.get("commit_span_days", 0)} days)
+- Suspected Backdated Commits: {authorship.get("suspected_backdated_commits", 0)}
 
 <untrusted_student_repository_code>
 """
@@ -175,6 +242,27 @@ ARCHITECTURAL SIGNALS DETECTED FROM GIT TREE:
             coerce_llm_text(raw_result.get("clarification_prompt")) or None
         )
 
+        # Deterministic anti-gaming caps & clarification triggers from git history
+        suspected_backdated = int(authorship.get("suspected_backdated_commits", 0) or 0)
+        commit_share = float(authorship.get("student_commit_share", 1.0) or 1.0)
+        total_contributors = int(authorship.get("total_contributors", 1) or 1)
+
+        if authorship.get("authorship_checked"):
+            if suspected_backdated >= 3:
+                confidence = min(confidence, 0.72)
+                if not clarification_prompt:
+                    clarification_prompt = (
+                        f"Git history check flagged {suspected_backdated} backdated commits where commit timestamps "
+                        "do not match repository creation history. Please clarify your development timeline."
+                    )
+            elif total_contributors > 1 and commit_share < 0.15:
+                confidence = min(confidence, 0.74)
+                if not clarification_prompt:
+                    clarification_prompt = (
+                        f"In this shared repository ({total_contributors} contributors), your visible commit share is "
+                        f"{commit_share:.0%}. Please clarify which modules or pull requests you authored personally."
+                    )
+
         # Fallback clarification prompt if confidence is ambiguous
         if 0.60 <= confidence < 0.85 and not clarification_prompt:
             clarification_prompt = (
@@ -194,6 +282,7 @@ ARCHITECTURAL SIGNALS DETECTED FROM GIT TREE:
             dimension_reasons=dimension_reasons,
             inspected_files=sampled_files,
             crawl_signals={str(k): bool(v) for k, v in signals.items()},
+            authorship_signals=authorship,
             suggested_title=suggested_title,
             extracted_description=extracted_description,
             detected_tech_stack=detected_tech_stack,

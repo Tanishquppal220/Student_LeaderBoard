@@ -201,3 +201,31 @@ async def test_tenant_isolation_on_achievement_deletion(client: AsyncClient):
     # Verify Student A's certification is still intact
     check_a = await client.get("/api/v1/students/me", headers=headers_a)
     assert len(check_a.json()["certifications"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_duplicate_github_project_rejected_with_409(client: AsyncClient):
+    """Ensure the same student cannot submit duplicate entries for the same GitHub repo."""
+    headers = await _register_and_get_auth(client, "dup_proj_student")
+
+    first = await client.post(
+        "/api/v1/students/me/projects",
+        headers=headers,
+        json={
+            "title": "Campus Portal",
+            "github_url": "https://github.com/tanishq/Campus-Portal",
+        },
+    )
+    assert first.status_code == 201
+
+    # Try adding canonical variant with .git suffix, trailing slash, and different case
+    duplicate = await client.post(
+        "/api/v1/students/me/projects",
+        headers=headers,
+        json={
+            "title": "Campus Portal Copy",
+            "github_url": "https://github.com/Tanishq/campus-portal.git/",
+        },
+    )
+    assert duplicate.status_code == 409
+    assert "already been added" in duplicate.json()["detail"].lower()

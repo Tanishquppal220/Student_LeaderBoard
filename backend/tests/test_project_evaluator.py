@@ -211,3 +211,57 @@ async def test_project_evaluator_coerces_structured_dict_justification():
         "Add pytest integration tests and GitHub Actions workflow."
     ]
     assert [ev[0] for ev in stage_events][-1] == "LLM_COMPLETE"
+
+
+@pytest.mark.asyncio
+async def test_project_evaluator_blocks_third_party_repo_without_authorship():
+    from types import SimpleNamespace
+
+    evaluator = ProjectEvaluator()
+    dummy_project = Project(
+        title="Someone Else Repo",
+        description="Trying to submit a famous OSS repo",
+        tech_stack=["Python"],
+        github_url="https://github.com/someone-else/awesome-repo",
+    )
+    student_profile = SimpleNamespace(
+        github_username="copying-student",
+        connected_accounts=[],
+    )
+
+    crawl_payload = {
+        "owner": "someone-else",
+        "repo": "awesome-repo",
+        "file_count": 40,
+        "signals": {"has_docker": True, "has_tests": True},
+        "samples": {"README.md": "# Awesome Repo"},
+        "authorship": {
+            "authorship_checked": True,
+            "expected_username": "copying-student",
+            "owner_matches_student": False,
+            "is_contributor": False,
+            "student_commit_count": 0,
+            "total_contributors": 5,
+            "student_commit_share": 0.0,
+        },
+    }
+
+    with (
+        patch.object(
+            evaluator.crawler,
+            "crawl_repository",
+            new=AsyncMock(return_value=crawl_payload),
+        ),
+        patch(
+            "app.services.evaluators.project_evaluator.get_llm_client"
+        ) as mock_llm_factory,
+    ):
+        result = await evaluator.evaluate(dummy_project, student_profile=student_profile)
+
+    mock_llm_factory.assert_not_called()
+    assert result.tier == 1
+    assert result.score_awarded == 1.0
+    assert result.confidence_score < 0.85
+    assert "does not appear as the repository owner" in (
+        result.clarification_prompt or ""
+    )

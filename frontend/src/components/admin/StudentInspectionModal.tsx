@@ -278,15 +278,48 @@ export const StudentInspectionModal: React.FC<StudentInspectionModalProps> = ({
                         : p.tech_stack || 'No stack';
                       const githubUrl = p.github_url || p.repo_url;
                       const liveUrl = p.live_url || p.demo_url;
+                      const authorship = (
+                        p.ai_evaluation?.authorship_signals &&
+                        typeof p.ai_evaluation.authorship_signals === 'object'
+                          ? p.ai_evaluation.authorship_signals
+                          : null
+                      ) as Record<string, unknown> | null;
+                      const backdatedCount = Number(
+                        authorship?.suspected_backdated_commits ?? 0
+                      );
+                      const commitShare = Number(authorship?.student_commit_share ?? 1);
+                      const contributors = Number(authorship?.total_contributors ?? 1);
 
                       return (
                         <li
                           key={p.id}
-                          className="flex items-center justify-between gap-2 p-2 rounded bg-canvas-soft"
+                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2 rounded bg-canvas-soft"
                         >
-                          <span>
-                            <strong>{p.title}</strong> — {techStack}
-                          </span>
+                          <div className="min-w-0 space-y-1">
+                            <div>
+                              <strong>{p.title}</strong> — {techStack}
+                            </div>
+                            {Boolean(authorship?.authorship_checked) && (
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                {authorship?.is_contributor ? (
+                                  <Badge variant="green">Verified author</Badge>
+                                ) : (
+                                  <Badge variant="orange">Author unverified</Badge>
+                                )}
+                                {contributors > 1 && (
+                                  <span className="text-ink-muted tabular-nums">
+                                    {Math.round(commitShare * 100)}% commit share (
+                                    {contributors} contributors)
+                                  </span>
+                                )}
+                                {backdatedCount >= 3 && (
+                                  <Badge variant="orange">
+                                    {backdatedCount} backdated commits
+                                  </Badge>
+                                )}
+                              </div>
+                            )}
+                          </div>
                           <div className="flex space-x-2 shrink-0">
                             {githubUrl && (
                               <a

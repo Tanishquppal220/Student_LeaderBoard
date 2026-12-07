@@ -214,3 +214,79 @@ async def test_crawl_repository_raises_on_invalid_url():
         await crawler.crawl_repository("https://gitlab.com/user/repo")
 
     assert exc_info.value.error_type == "invalid_url"
+
+
+@pytest.mark.asyncio
+async def test_crawl_repository_extracts_authorship_and_backdated_commits():
+    crawler = GitHubCrawler(max_attempts=1, base_delay=0.0, max_jitter=0.0)
+    responses = [
+        _make_response(
+            200,
+            json_data={
+                "default_branch": "main",
+                "fork": False,
+                "created_at": "2026-10-01T00:00:00Z",
+            },
+        ),
+        _make_response(
+            200,
+            json_data={
+                "tree": [
+                    {"type": "blob", "path": "README.md"},
+                    {"type": "blob", "path": "app/main.py"},
+                ]
+            },
+        ),
+        _make_response(200, text="# Student Project\nReal architecture notes."),
+        _make_response(200, text="from fastapi import FastAPI\napp = FastAPI()"),
+        _make_response(
+            200,
+            json_data=[
+                {"login": "actual-author", "contributions": 18},
+                {"login": "teammate", "contributions": 2},
+            ],
+        ),
+        _make_response(
+            200,
+            json_data=[
+                {
+                    "author": {"login": "actual-author"},
+                    "commit": {
+                        "author": {"date": "2026-06-01T10:00:00Z"},
+                        "committer": {"date": "2026-10-02T10:00:00Z"},
+                    },
+                },
+                {
+                    "author": {"login": "actual-author"},
+                    "commit": {
+                        "author": {"date": "2026-10-03T10:00:00Z"},
+                        "committer": {"date": "2026-10-03T10:00:00Z"},
+                    },
+                },
+                {
+                    "author": {"login": "actual-author"},
+                    "commit": {
+                        "author": {"date": "2026-05-01T10:00:00Z"},
+                        "committer": {"date": "2026-10-04T10:00:00Z"},
+                    },
+                },
+            ],
+        ),
+    ]
+
+    with patch("httpx.AsyncClient.get", side_effect=responses):
+        res = await crawler.crawl_repository(
+            "https://github.com/actual-author/project-x",
+            expected_username="actual-author",
+        )
+
+    auth = res["authorship"]
+    assert auth["authorship_checked"] is True
+    assert auth["owner_matches_student"] is True
+    assert auth["is_contributor"] is True
+    assert auth["student_commit_count"] == 18
+    assert auth["total_contributors"] == 2
+    assert auth["student_commit_share"] == 0.9
+    assert auth["distinct_commit_days"] == 3
+    assert auth["commit_span_days"] == 2
+    assert auth["suspected_backdated_commits"] == 2

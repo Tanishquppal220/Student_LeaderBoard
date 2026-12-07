@@ -96,6 +96,10 @@ class EvaluationResult(BaseModel):
         default_factory=dict,
         description="Automated architectural signals detected from repository tree",
     )
+    authorship_signals: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="Verified git authorship, commit span, and anti-backdating telemetry",
+    )
     crawl_error: Optional[Dict[str, Any]] = Field(
         default=None,
         description="Structured upstream crawl/API error details when inspection failed",

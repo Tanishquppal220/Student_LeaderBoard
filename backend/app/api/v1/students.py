@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import require_student
 from app.core.database import get_db
 from app.core.redis import enqueue_evaluation_job
+from app.services.evaluators.github_crawler import GitHubCrawler
 from app.models.achievements import (
     AchievementClarification,
     Certification,
@@ -341,6 +342,16 @@ async def delete_hackathon(
 # --- 4. Projects ---
 
 
+def _canonical_repo_key(url: str | None) -> str | None:
+    """Normalize a GitHub repository URL to lowercase 'owner/repo' (or stripped URL)."""
+    if not url:
+        return None
+    parsed = GitHubCrawler.parse_repo_url(url)
+    if parsed:
+        return f"{parsed[0].lower()}/{parsed[1].lower()}"
+    return url.strip().rstrip("/").lower()
+
+
 @router.post(
     "/me/projects",
     response_model=ProjectResponse,
@@ -352,6 +363,23 @@ async def add_project(
     current_profile: StudentProfile = Depends(require_student),
     db: AsyncSession = Depends(get_db),
 ):
+    raw_url = payload.github_url or getattr(payload, "repo_url", None)
+    candidate_key = _canonical_repo_key(str(raw_url) if raw_url else None)
+    if candidate_key:
+        existing_rows = (
+            await db.execute(
+                select(Project.github_url).where(
+                    Project.student_id == current_profile.id
+                )
+            )
+        ).scalars().all()
+        for existing_gh in existing_rows:
+            if candidate_key == _canonical_repo_key(existing_gh):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This GitHub repository has already been added to your portfolio.",
+                )
+
     proj = Project(
         student_id=current_profile.id,
         **_clean_achievement_data(payload),

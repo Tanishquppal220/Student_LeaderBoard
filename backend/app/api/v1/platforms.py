@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_student
@@ -28,6 +28,26 @@ from app.services.scoring import recalculate_student_score
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/platforms", tags=["Connected Platforms"])
+
+
+async def _ensure_unique_platform_account(
+    db: AsyncSession,
+    platform: PlatformType,
+    username: str,
+    current_student_id,
+) -> None:
+    """Prevent two different students from claiming the same external handle."""
+    conflict_stmt = select(ConnectedAccount).where(
+        ConnectedAccount.platform == platform,
+        func.lower(ConnectedAccount.username) == username.strip().lower(),
+        ConnectedAccount.student_id != current_student_id,
+    )
+    existing = (await db.execute(conflict_stmt)).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"This {platform.value.capitalize()} account (@{username}) is already linked to another student profile.",
+        )
 
 
 @router.get(
@@ -172,6 +192,10 @@ async def github_oauth_callback(
             detail=f"Failed to fetch metrics from GitHub: {exc}",
         )
 
+    await _ensure_unique_platform_account(
+        db, PlatformType.GITHUB, metrics.username, current_profile.id
+    )
+
     # Upsert ConnectedAccount
     stmt = select(ConnectedAccount).where(
         ConnectedAccount.student_id == current_profile.id,
@@ -246,6 +270,10 @@ async def connect_leetcode_account(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         )
+
+    await _ensure_unique_platform_account(
+        db, PlatformType.LEETCODE, metrics.username, current_profile.id
+    )
 
     # Upsert ConnectedAccount
     stmt = select(ConnectedAccount).where(

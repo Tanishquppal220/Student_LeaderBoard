@@ -324,19 +324,17 @@ class ScoringEngine:
             if connected_accounts is not None
             else getattr(profile, "connected_accounts", [])
         )
-        has_gh_acc = False
         has_lc_acc = False
 
         for acc in accounts:
-            if acc.platform == PlatformType.GITHUB:
-                has_gh_acc = True
+            if acc.platform == PlatformType.GITHUB and bool(
+                getattr(acc, "is_verified", False)
+            ):
                 gh_score = max(gh_score, float(acc.score or 0.0))
             elif acc.platform == PlatformType.LEETCODE:
                 has_lc_acc = True
                 lc_score = max(lc_score, float(acc.score or 0.0))
 
-        if not has_gh_acc and profile.github_username:
-            gh_score = float(profile.github_score or 0.0)
         if not has_lc_acc and profile.leetcode_username:
             lc_score = float(profile.leetcode_score or 0.0)
 

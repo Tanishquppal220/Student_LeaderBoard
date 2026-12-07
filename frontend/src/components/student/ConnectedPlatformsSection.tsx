@@ -259,13 +259,33 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 mt-3 text-center">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3 text-center">
                   <div className="p-2 rounded bg-surface border border-hairline">
                     <span className="text-[10px] uppercase font-semibold text-ink-muted block">
-                      Repos
+                      Code Repos
                     </span>
                     <span className="font-mono font-bold text-sm text-ink">
-                      {ghAccount.metrics.public_repos ?? 0}
+                      {ghAccount.metrics.substantive_repos ??
+                        ghAccount.metrics.public_repos ??
+                        0}
+                    </span>
+                  </div>
+                  <div className="p-2 rounded bg-surface border border-hairline">
+                    <span className="text-[10px] uppercase font-semibold text-ink-muted block">
+                      External PRs
+                    </span>
+                    <span className="font-mono font-bold text-sm text-ink">
+                      {ghAccount.metrics.external_merged_prs ??
+                        ghAccount.metrics.merged_prs ??
+                        0}
+                    </span>
+                  </div>
+                  <div className="p-2 rounded bg-surface border border-hairline">
+                    <span className="text-[10px] uppercase font-semibold text-ink-muted block">
+                      Active Weeks
+                    </span>
+                    <span className="font-mono font-bold text-sm text-ink">
+                      {ghAccount.metrics.active_weeks ?? 0}
                     </span>
                   </div>
                   <div className="p-2 rounded bg-surface border border-hairline">
@@ -274,14 +294,6 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
                     </span>
                     <span className="font-mono font-bold text-sm text-ink">
                       {ghAccount.metrics.total_stars ?? 0}
-                    </span>
-                  </div>
-                  <div className="p-2 rounded bg-surface border border-hairline">
-                    <span className="text-[10px] uppercase font-semibold text-ink-muted block">
-                      Merged PRs
-                    </span>
-                    <span className="font-mono font-bold text-sm text-ink">
-                      {ghAccount.metrics.merged_prs ?? 0}
                     </span>
                   </div>
                 </div>
@@ -310,8 +322,8 @@ export const ConnectedPlatformsSection: React.FC<ConnectedPlatformsSectionProps>
                   <ExternalLink className="h-3 w-3" />
                 </a>
                 <p className="text-xs text-ink-muted">
-                  Profile username linked. Verify via GitHub OAuth to enable verified
-                  badge and 5,000 req/hr repository syncing.
+                  Profile username linked (unverified). Connect via GitHub OAuth to
+                  verify ownership and earn GitHub Engineering points.
                 </p>
               </div>
             ) : (

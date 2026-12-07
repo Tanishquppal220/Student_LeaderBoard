@@ -1,5 +1,6 @@
 import logging
 import math
+import os
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
 
@@ -83,20 +84,32 @@ class GitHubProvider(BasePlatformProvider):
 
     def calculate_normalized_score(self, stats: Dict[str, Any]) -> float:
         """
-        Anti-gaming logarithmic saturation formula for GitHub:
-        RawPoints = (repos * 2) + (stars * 5) + (merged_prs * 8) + (forks * 2)
-        Score = 100 * (1 - e^(-RawPoints / 150))
+        Anti-gaming saturation formula prioritizing genuine engineering & consistency:
+        - Excludes empty/trivial boilerplate repos (relies on substantive_repos >= 10KB w/ language)
+        - Excludes self-merged PRs (relies on external_merged_prs into third-party/org repos)
+        - Rewards semester-wide active weeks and code review participation
+        - Applies logarithmic dampening to stars & forks to resist star rings
         """
-        public_repos = float(stats.get("public_repos", 0))
-        total_stars = float(stats.get("total_stars", 0))
-        merged_prs = float(stats.get("merged_prs", 0))
-        total_forks = float(stats.get("total_forks", 0))
+        external_merged_prs = max(
+            0.0, float(stats.get("external_merged_prs", 0) or 0)
+        )
+        substantive_repos = max(
+            0.0, float(stats.get("substantive_repos", 0) or 0)
+        )
+        active_weeks = min(
+            52.0, max(0.0, float(stats.get("active_weeks", 0) or 0))
+        )
+        pr_reviews = max(0.0, float(stats.get("pr_reviews", 0) or 0))
+        total_stars = max(0.0, float(stats.get("total_stars", 0) or 0))
+        total_forks = max(0.0, float(stats.get("total_forks", 0) or 0))
 
         raw_points = (
-            (public_repos * 2.0)
-            + (total_stars * 5.0)
-            + (merged_prs * 8.0)
-            + (total_forks * 2.0)
+            (external_merged_prs * 12.0)
+            + (substantive_repos * 6.0)
+            + (active_weeks * 2.5)
+            + (pr_reviews * 4.0)
+            + (math.log1p(total_stars) * 10.0)
+            + (math.log1p(total_forks) * 5.0)
         )
 
         if raw_points <= 0.0:
@@ -105,6 +118,72 @@ class GitHubProvider(BasePlatformProvider):
         # Saturation constant K = 150.0
         score = 100.0 * (1.0 - math.exp(-raw_points / 150.0))
         return round(min(100.0, max(0.0, score)), 2)
+
+    async def _fetch_graphql_contributions(
+        self,
+        client: httpx.AsyncClient,
+        username: str,
+        token: str,
+    ) -> Dict[str, int]:
+        """Fetch verified contribution calendar metrics (active weeks, commits, PR reviews)."""
+        query = """
+        query($login: String!) {
+          user(login: $login) {
+            contributionsCollection {
+              totalCommitContributions
+              totalPullRequestReviewContributions
+              restrictedContributionsCount
+              contributionCalendar {
+                weeks {
+                  contributionDays {
+                    contributionCount
+                  }
+                }
+              }
+            }
+          }
+        }
+        """
+        graphql_headers = {
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "User-Agent": "StudentLeaderboard/1.0",
+        }
+        try:
+            resp = await client.post(
+                "https://api.github.com/graphql",
+                json={"query": query, "variables": {"login": username}},
+                headers=graphql_headers,
+            )
+            if resp.status_code != 200:
+                return {}
+            data = resp.json()
+            coll = (
+                (data.get("data") or {})
+                .get("user", {})
+                .get("contributionsCollection")
+                or {}
+            )
+            weeks = (coll.get("contributionCalendar") or {}).get("weeks") or []
+            active_weeks = sum(
+                1
+                for w in weeks
+                if sum(int(d.get("contributionCount", 0) or 0) for d in w.get("contributionDays", []))
+                > 0
+            )
+            total_commits = int(coll.get("totalCommitContributions", 0) or 0) + int(
+                coll.get("restrictedContributionsCount", 0) or 0
+            )
+            pr_reviews = int(coll.get("totalPullRequestReviewContributions", 0) or 0)
+            return {
+                "active_weeks": active_weeks,
+                "total_commits": total_commits,
+                "pr_reviews": pr_reviews,
+            }
+        except Exception as exc:
+            logger.warning("Could not fetch GitHub GraphQL contributions for %s: %s", username, e_msg := exc)
+            _ = e_msg
+            return {}
 
     async def fetch_metrics(
         self, username: Optional[str] = None, access_token: Optional[str] = None
@@ -157,8 +236,9 @@ class GitHubProvider(BasePlatformProvider):
             public_repos = user_data.get("public_repos", 0)
             followers = user_data.get("followers", 0)
 
-            # 2. Fetch repos for stars & forks
+            # 2. Fetch repos and retain only substantive non-fork code repositories
             repos_url = f"https://api.github.com/users/{resolved_username}/repos?per_page=100&sort=updated"
+            substantive_repos = 0
             total_stars = 0
             total_forks = 0
             try:
@@ -166,29 +246,55 @@ class GitHubProvider(BasePlatformProvider):
                 if repos_resp.status_code == 200:
                     repos_list = repos_resp.json()
                     for repo in repos_list:
-                        if not repo.get("fork", False):  # count only original repos
-                            total_stars += repo.get("stargazers_count", 0)
-                            total_forks += repo.get("forks_count", 0)
+                        if repo.get("fork", False):
+                            continue
+                        repo_size_kb = int(repo.get("size", 0) or 0)
+                        has_language = bool(repo.get("language"))
+                        # Ignore empty skeletons / placeholder repos (< 10 KB or no code)
+                        if repo_size_kb >= 10 and has_language:
+                            substantive_repos += 1
+                            total_stars += int(repo.get("stargazers_count", 0) or 0)
+                            total_forks += int(repo.get("forks_count", 0) or 0)
             except Exception as e:
                 logger.warning("Could not fetch repos for %s: %s", resolved_username, e)
 
-            # 3. Fetch merged PRs count via Search API
-            merged_prs = 0
+            # 3. Fetch EXTERNAL merged PRs (excludes self-merged PRs on own repos)
+            external_merged_prs = 0
             try:
-                pr_search_url = f"https://api.github.com/search/issues?q=author:{resolved_username}+type:pr+is:merged"
+                pr_search_url = (
+                    f"https://api.github.com/search/issues"
+                    f"?q=author:{resolved_username}+type:pr+is:merged+-user:{resolved_username}"
+                )
                 pr_resp = await client.get(pr_search_url, headers=headers)
                 if pr_resp.status_code == 200:
-                    merged_prs = pr_resp.json().get("total_count", 0)
+                    external_merged_prs = int(pr_resp.json().get("total_count", 0) or 0)
             except Exception as e:
                 logger.warning(
-                    "Could not fetch merged PRs for %s: %s", resolved_username, e
+                    "Could not fetch external merged PRs for %s: %s",
+                    resolved_username,
+                    e,
+                )
+
+            # 4. Fetch contribution calendar & review signals via GraphQL when token available
+            graphql_token = (
+                access_token or os.getenv("GITHUB_PAT_1") or os.getenv("GITHUB_TOKEN")
+            )
+            graphql_stats: Dict[str, int] = {}
+            if graphql_token and resolved_username:
+                graphql_stats = await self._fetch_graphql_contributions(
+                    client, resolved_username, graphql_token
                 )
 
             stats = {
                 "public_repos": public_repos,
+                "substantive_repos": substantive_repos,
+                "external_merged_prs": external_merged_prs,
+                "merged_prs": external_merged_prs,
+                "active_weeks": graphql_stats.get("active_weeks", 0),
+                "pr_reviews": graphql_stats.get("pr_reviews", 0),
+                "total_commits": graphql_stats.get("total_commits", 0),
                 "total_stars": total_stars,
                 "total_forks": total_forks,
-                "merged_prs": merged_prs,
                 "followers": followers,
             }
 

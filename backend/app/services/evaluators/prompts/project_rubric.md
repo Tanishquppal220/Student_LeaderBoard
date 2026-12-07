@@ -54,6 +54,7 @@ DEDUCTIONS (apply before finalizing, then re-check the tier):
 - Giant files/functions with mixed concerns, no types or docstrings on a large codebase: code_quality <= 6.0
 - README claims that are not backed by the code: lower confidence_score, set clarification_prompt, and do not credit the claim
 - Duplicate/forked/tutorial code with trivial changes: originality <= 3.0
+- Single-commit bulk dump (`distinct_commit_days == 1` and `commit_span_days == 0` on a multi-file repo), unedited fork (`repo_is_fork == True`), or backdated commits (`suspected_backdated_commits >= 3`): cap `originality <= 4.0`, lower `confidence_score`, and note the git history anomaly in `justification`
 
 DIMENSION SCORING (0-10; be stingy):
 - 5.0 is an average, competent student project. 7.0+ is exceptional and needs cited evidence. 9.0+ is almost never awarded.

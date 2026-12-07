@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set, Type
 
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
@@ -241,7 +242,11 @@ class EvaluationWorker:
                 )
                 return
 
-            profile_stmt = select(StudentProfile).where(StudentProfile.id == student_id)
+            profile_stmt = (
+                select(StudentProfile)
+                .options(selectinload(StudentProfile.connected_accounts))
+                .where(StudentProfile.id == student_id)
+            )
             profile_res = await session.execute(profile_stmt)
             student_profile = profile_res.scalar_one_or_none()
 
