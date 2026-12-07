@@ -12,8 +12,17 @@ import {
   Bot,
   X,
   AlertTriangle,
+  ShieldCheck,
+  Link2,
+  QrCode,
 } from 'lucide-react';
-import type { TriageItem, VerificationStatus } from '../../types';
+import type {
+  DocumentForensicsMetadata,
+  ExtractedMetadata,
+  TriageItem,
+  VerificationStatus,
+} from '../../types';
+import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { API_BASE_URL, apiClient } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
@@ -32,7 +41,158 @@ const DETAIL_ACRONYMS: Record<string, string> = {
   ai: 'AI',
   id: 'ID',
   cgpa: 'CGPA',
+  lor: 'LOR',
+  ctc: 'CTC',
+  qr: 'QR',
 };
+
+const ENTRY_TYPE_LABELS: Record<string, string> = {
+  internship: 'Internship',
+  job_offer: 'Job Offer / PPO',
+};
+
+const PROOF_STAGE_LABELS: Record<string, string> = {
+  offer_letter: 'Offer Letter',
+  joining_proof: 'Joining Proof',
+  completion_certificate: 'Completion Certificate',
+  experience_letter: 'Experience Letter',
+  payslip: 'Payslip',
+};
+
+const SKIPPED_DETAIL_KEYS = new Set(['entry_type', 'proof_stage', 'lor_document_path']);
+
+function isSafeHttpUrl(value: string): boolean {
+  return /^https?:\/\//i.test(value.trim());
+}
+
+function formatForensicFlag(flag: string): string {
+  const [head, ...rest] = flag.split(':');
+  const cleanHead = head.replace(/_/g, ' ');
+  return rest.length > 0 ? `${cleanHead}: ${rest.join(':')}` : cleanHead;
+}
+
+function getTamperRiskMeta(score: number): {
+  label: string;
+  className: string;
+} {
+  if (score >= 0.75) {
+    return {
+      label: 'High Risk',
+      className: 'bg-red-500/10 text-red-700 border-red-500/20',
+    };
+  }
+  if (score >= 0.4) {
+    return {
+      label: 'Moderate Risk',
+      className: 'bg-amber-500/10 text-amber-700 border-amber-500/20',
+    };
+  }
+  return {
+    label: 'Low Risk',
+    className: 'bg-emerald-500/10 text-emerald-700 border-emerald-500/20',
+  };
+}
+
+function renderTriageForensics(
+  label: string,
+  forensics: DocumentForensicsMetadata
+): React.ReactNode {
+  const riskScore =
+    typeof forensics.tamper_risk_score === 'number'
+      ? forensics.tamper_risk_score
+      : null;
+  const flags = Array.isArray(forensics.forensic_flags) ? forensics.forensic_flags : [];
+  const urls = Array.isArray(forensics.extracted_urls) ? forensics.extracted_urls : [];
+  const qrPayloads = Array.isArray(forensics.qr_payloads) ? forensics.qr_payloads : [];
+  const riskMeta = riskScore !== null ? getTamperRiskMeta(riskScore) : null;
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-semibold text-ink text-[11px]">{label}</span>
+        {riskScore !== null && riskMeta && (
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-semibold tabular-nums ${riskMeta.className}`}
+          >
+            <span>Tamper Risk: {Math.round(riskScore * 100)}%</span>
+            <span className="opacity-75">({riskScore.toFixed(2)})</span>
+            <span>· {riskMeta.label}</span>
+          </span>
+        )}
+      </div>
+
+      {flags.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {flags.map((flag, idx) => (
+            <span
+              key={`${flag}-${idx}`}
+              className="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-[11px] font-medium text-amber-800"
+            >
+              {formatForensicFlag(flag)}
+            </span>
+          ))}
+        </div>
+      ) : (
+        <p className="text-[11px] text-emerald-700 flex items-center gap-1">
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+          <span>No forensic flags raised.</span>
+        </p>
+      )}
+
+      {urls.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="inline-flex items-center gap-1 font-semibold text-ink-muted">
+            <Link2 className="h-3 w-3" />
+            URLs:
+          </span>
+          {urls.map((url, idx) =>
+            isSafeHttpUrl(url) ? (
+              <a
+                key={`${url}-${idx}`}
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary hover:underline font-mono truncate max-w-xs"
+              >
+                {url}
+              </a>
+            ) : (
+              <span key={`${url}-${idx}`} className="font-mono text-ink-secondary">
+                {url}
+              </span>
+            )
+          )}
+        </div>
+      )}
+
+      {qrPayloads.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="inline-flex items-center gap-1 font-semibold text-ink-muted">
+            <QrCode className="h-3 w-3" />
+            QR:
+          </span>
+          {qrPayloads.map((qr, idx) =>
+            isSafeHttpUrl(qr) ? (
+              <a
+                key={`${qr}-${idx}`}
+                href={qr}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary hover:underline font-mono truncate max-w-xs"
+              >
+                {qr}
+              </a>
+            ) : (
+              <span key={`${qr}-${idx}`} className="font-mono text-ink-secondary">
+                {qr}
+              </span>
+            )
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const DETAIL_MINOR_WORDS = new Set(['or', 'of', 'and', 'in', 'for', 'to', 'the']);
 
@@ -260,6 +420,27 @@ export const AdminTriageQueueTab: React.FC = () => {
               item.confidence_score !== null && item.confidence_score !== undefined
                 ? Math.round(item.confidence_score * 100)
                 : null;
+            const extractedMetadata =
+              (evalData.extracted_metadata as ExtractedMetadata | undefined) || null;
+            const forensics = extractedMetadata?.forensics || null;
+            const lorForensics = extractedMetadata?.lor_forensics || null;
+            const unpaidCapApplied = Boolean(extractedMetadata?.unpaid_cap_applied);
+            const offerLetterOnlyHold = Boolean(
+              extractedMetadata?.offer_letter_only_hold
+            );
+            const lorVerified = Boolean(extractedMetadata?.lor_verified);
+            const entryType =
+              typeof item.details.entry_type === 'string'
+                ? item.details.entry_type
+                : null;
+            const proofStage =
+              typeof item.details.proof_stage === 'string'
+                ? item.details.proof_stage
+                : null;
+            const lorDocumentPath =
+              typeof item.details.lor_document_path === 'string'
+                ? item.details.lor_document_path
+                : null;
 
             return (
               <div
@@ -291,7 +472,24 @@ export const AdminTriageQueueTab: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="flex items-center space-x-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {entryType && (
+                      <Badge variant={entryType === 'job_offer' ? 'indigo' : 'sky'}>
+                        {ENTRY_TYPE_LABELS[entryType] || entryType}
+                      </Badge>
+                    )}
+                    {proofStage && (
+                      <Badge variant="default">
+                        {PROOF_STAGE_LABELS[proofStage] || proofStage}
+                      </Badge>
+                    )}
+                    {offerLetterOnlyHold && (
+                      <Badge variant="orange">Offer-Letter Hold</Badge>
+                    )}
+                    {unpaidCapApplied && (
+                      <Badge variant="brown">Unpaid Cap (5–6 pts)</Badge>
+                    )}
+                    {lorVerified && <Badge variant="green">LOR Verified</Badge>}
                     {getStatusBadge(item.verification_status)}
                     {confidence !== null && (
                       <span className="text-xs text-ink-muted font-medium">
@@ -330,10 +528,27 @@ export const AdminTriageQueueTab: React.FC = () => {
                       </div>
                     )}
 
+                    {/* Forensics Signals */}
+                    {(forensics || lorForensics) && (
+                      <div className="p-3 rounded-lg bg-canvas-soft border border-hairline space-y-2">
+                        <div className="flex items-center space-x-1.5 font-semibold text-ink">
+                          <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+                          <span>Document Forensics</span>
+                        </div>
+                        {forensics && renderTriageForensics('Primary Proof', forensics)}
+                        {lorForensics && (
+                          <div className="pt-2 border-t border-hairline">
+                            {renderTriageForensics('LOR Document', lorForensics)}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* Metadata details */}
                     <div className="flex flex-wrap gap-2 text-ink-muted">
                       {Object.entries(item.details).map(([key, val]) => {
                         if (
+                          SKIPPED_DETAIL_KEYS.has(key) ||
                           val === null ||
                           val === undefined ||
                           val === '' ||
@@ -383,6 +598,26 @@ export const AdminTriageQueueTab: React.FC = () => {
                       <p className="text-[11px] text-ink-muted italic">
                         No physical document proof attached.
                       </p>
+                    )}
+
+                    {lorDocumentPath && (
+                      <div className="flex items-center justify-between p-2 rounded bg-surface border border-hairline">
+                        <div className="flex items-center space-x-2 overflow-hidden">
+                          <FileText className="h-4 w-4 text-emerald-600 shrink-0" />
+                          <span className="text-xs truncate font-medium text-ink">
+                            Letter of Recommendation
+                          </span>
+                        </div>
+                        <a
+                          href={`${API_BASE_URL}/api/v1/uploads/document/${item.student_id}/${lorDocumentPath.split('/').pop()}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-primary hover:underline font-semibold flex items-center space-x-1 shrink-0 ml-2"
+                        >
+                          <span>Open</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
                     )}
 
                     {item.clarifications && item.clarifications.length > 0 && (
