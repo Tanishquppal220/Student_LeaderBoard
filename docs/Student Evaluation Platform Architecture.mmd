@@ -72,7 +72,8 @@ flowchart TB
         EvalWorker --> EvalProj & EvalCertIntern & EvalOther
         EvalProj --> GH --> ReadmeAlign --> LLMFactory
         EvalCertIntern --> DocExt & DocFor & NameMatch --> LLMFactory
-        EvalOther --> LLMFactory
+        EvalOther --> DocExt & NameMatch --> LLMFactory
+        EvalProj & EvalCertIntern & EvalOther --> SkillExt
         DocExt --> LLMFactory
 
         EvalWorker -- "update status, score_awarded,\nai_evaluation, clarifications" --> DB

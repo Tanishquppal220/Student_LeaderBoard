@@ -8,7 +8,7 @@
   <a href="#quickstart"><img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL 16"></a>
   <a href="#quickstart"><img src="https://img.shields.io/badge/Redis-7.0-DC382D?style=flat-square&logo=redis&logoColor=white" alt="Redis 7"></a>
   <a href="#quickstart"><img src="https://img.shields.io/badge/TailwindCSS-v4-38BDF8?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind v4"></a>
-  <a href="#verification--testing"><img src="https://img.shields.io/badge/Tests-39%20Suites%20%28254%20Tests%29-10B981?style=flat-square&logo=pytest&logoColor=white" alt="39 Pytest Suites (254 Tests)"></a>
+  <a href="#verification--testing"><img src="https://img.shields.io/badge/Tests-39%20Suites%20%28296%20Cases%29-10B981?style=flat-square&logo=pytest&logoColor=white" alt="39 Pytest Suites (296 Collected Cases)"></a>
   <a href="#verification--testing"><img src="https://img.shields.io/badge/Linter-Oxlint%20%2B%20Ruff-blueviolet?style=flat-square" alt="Oxlint + Ruff"></a>
 </p>
 
@@ -23,16 +23,16 @@
 ## Key Capabilities
 
 ### 1. Anti-Gaming Saturation & Rank-Ordered Geometric Decay
-* **Exponential Saturation ($S(x) = 100(1 - e^{-x/K})$)**: Every achievement category uses calibrated saturation curves ($K = 50$ to $70$) so volume spam cannot outrank substantive work.
+* **Exponential Saturation ($S(x) = 100(1 - e^{-x/K})$)**: Every achievement category uses calibrated saturation curves ($K = 45$ to $70$) so volume spam cannot outrank substantive work.
 * **Geometric Decay ($\gamma = 0.70$) for Projects & Internships**: Verified projects and deduplicated internship/job-offer entries are sorted descending by awarded points and weighted by $0.70^r$, protecting flagship work regardless of upload order.
 * **Internship Company & Date Deduplication**: `ScoringEngine` merges verified internship entries sharing the same normalized company and overlapping date windows (or matching company + role when undated), keeping only the highest-scoring entry per group.
 
 ### 2. Local NLP, Document Intelligence & Tamper Forensics (`backend/app/services/nlp/`)
 Before invoking any multimodal LLM, uploaded proofs and repositories pass through a deterministic, CPU-only local pipeline:
-* **PDF Extraction & Bounded OCR (`document_extractor.py`)**: Extracts native text with `PyMuPDF` (up to 20 pages) and falls back to bounded `RapidOCR` (`rapidocr-onnxruntime`, up to 3 pages at 150 DPI) when native text is below `NLP_MIN_OCR_CHARS` (40). Also feeds extracted text + rasterized page PNGs into `OpenAICompatibleProvider` for reliable PDF multimodal handling.
+* **PDF Extraction & Bounded OCR (`document_extractor.py`)**: Extracts native text with `PyMuPDF` (up to 20 pages) and falls back to bounded `RapidOCR` (`rapidocr-onnxruntime`, up to 3 pages at 150 DPI) when native text is below `NLP_MIN_OCR_CHARS` (40). Wired into `CertificateEvaluator`, `HackathonEvaluator`, `InternshipEvaluator`, `uploads.py`, and `OpenAICompatibleProvider` (feeding extracted text + rasterized page PNGs for reliable PDF multimodal handling).
 * **Multi-Signal Document Forensics (`document_forensics.py`)**: Scores tampering risk (`0.0–1.0`) using PDF metadata/revision checks (flagging editors such as Canva, Photoshop, GIMP, iLovePDF, Smallpdf), font-span & opaque whiteout overlap checks on sensitive lines, JPEG Error Level Analysis (ELA) & local Laplacian sharpness variance outliers, and hyperlink/QR payload extraction via `cv2.QRCodeDetector`. Wired into `CertificateEvaluator`, `InternshipEvaluator`, and `POST /api/v1/uploads/document`.
-* **Fuzzy, OCR-Tolerant & Phonetic Name Matching (`name_matching.py`)**: Combines `rapidfuzz` Jaro-Winkler, token-set, and token-sort ratios with OCR-digit normalization (`0/1/5`) and phonetic/consonant-skeleton matching to detect recipient identity mismatches.
-* **Canonical Skill Normalization (`skill_extractor.py`)**: Normalizes free-text tech stacks and extracts credential verification URLs.
+* **Fuzzy, OCR-Tolerant & Phonetic Name Matching (`name_matching.py`)**: Combines `rapidfuzz` Jaro-Winkler, token-set, and token-sort ratios with OCR-digit normalization (`0/1/5`) and phonetic/consonant-skeleton matching across `CertificateEvaluator`, `HackathonEvaluator`, `InternshipEvaluator`, and `PublicationEvaluator`.
+* **Canonical Skill & Credential Normalization (`skill_extractor.py`)**: Normalizes free-text tech stacks (`EvaluationResult.detected_tech_stack` via `canonical_skills`) and extracts credential IDs and issuing organizations.
 * **AST & README Alignment (`readme_alignment.py` + `GitHubCrawler.extract_ast_signals`)**: Uses Python `ast.parse` structural signals (functions, async functions, classes, `try/except`, docstring/type coverage, imports, symbols) and `BM25Okapi` + TF-IDF cosine alignment in `ProjectEvaluator`.
 * **Near-Duplicate Blocking & Semantic Search (`text_similarity.py`)**: Blocks cross-student exact SHA-256 and near-duplicate proof uploads in `uploads.py` (`409 Conflict`), and powers `POST /api/v1/leaderboard/semantic-match` for hybrid BM25 + TF-IDF recruiter/JD portfolio search.
 
@@ -123,7 +123,7 @@ make lint        # Run backend Ruff and frontend Oxlint/Prettier checks
 ## Verification & Testing
 
 * **CI/CD Pipeline (`.github/workflows/deploy-ec2.yml`)**: Runs on pushes to `main` using **Node.js 24** (`npm ci && npm run lint && npm run format:check && ENVIRONMENT=production npm run build`) and **Ruff** (`ruff check .`) before deploying to AWS EC2 over SSH.
-* **Backend Test Suite (`backend/tests/`)**: **39 test files** (`254` test functions) running offline against `MockLLMProvider` (`LLM_PROVIDER=mock`), covering:
+* **Backend Test Suite (`backend/tests/`)**: **39 test files** (`253` test functions / `296` parametrized test cases) running offline against `MockLLMProvider` (`LLM_PROVIDER=mock`), covering:
   * Auth, security, dependencies, models, schemas, and production logging (`test_auth.py`, `test_security.py`, `test_deps.py`, `test_models.py`, `test_schemas.py`, `test_production_env_and_logging.py`)
   * Scoring engine, integration, and API (`test_scoring_engine.py`, `test_scoring_integration.py`, `test_scoring_api.py`)
   * Evaluators & GitHub crawler AST signals (`test_project_evaluator.py`, `test_github_crawler.py`, `test_certificate_evaluator.py`, `test_hackathon_evaluator.py`, `test_internship_evaluator.py`, `test_publication_evaluator.py`)

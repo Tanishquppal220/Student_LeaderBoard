@@ -88,7 +88,7 @@ flowchart TB
 ```
 
 ### 3.1 Anti-Gaming Saturation & Rank-Ordered Geometric Decay
-- **Exponential Saturation**: $S(x) = 100 \times (1 - e^{-x/K})$ with domain-calibrated constants ($K = 50$ to $70$) bounds volume spam asymptotically below `100.0`.
+- **Exponential Saturation**: $S(x) = 100 \times (1 - e^{-x/K})$ with domain-calibrated constants ($K = 45$ to $70$) bounds volume spam asymptotically below `100.0`.
 - **Rank-Ordered Geometric Decay ($\gamma = 0.70$)**: Both **Projects** and **Internships** sort verified entries descending by awarded points and weight them by $0.70^r$ ($1.0, 0.70, 0.49, \dots$). A student's flagship project or internship always receives 100% weight regardless of submission order.
 - **Internship Company & Date Deduplication**: `ScoringEngine` ([scoring.py](../backend/app/services/scoring.py)) merges verified entries sharing a normalized company and overlapping date window (or matching company + role when undated), retaining only the highest-scoring record per group.
 

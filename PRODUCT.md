@@ -44,7 +44,7 @@ Unlike static grade sheets or gameable coding-only leaderboards, StudentRank com
 ## Evidence on Hand
 
 - Live FastAPI backend with PostgreSQL/Redis schema (`backend/app/models/`), 9-parameter scoring (`backend/app/services/scoring.py`), local NLP & forensics pipeline (`backend/app/services/nlp/`), domain evaluators (`backend/app/services/evaluators/`), leaderboard ZSET + SQL fallback + semantic search (`backend/app/api/v1/leaderboard.py`), upload deduplication/forensics (`backend/app/api/v1/uploads.py`), internship proof-stage updates (`backend/app/api/v1/students.py`), and streaming CSV export (`backend/app/api/v1/export.py`).
-- Backend test suite (`backend/tests/`: 39 test files, 254 test functions).
+- Backend test suite (`backend/tests/`: 39 test files, 253 test functions / 296 collected test cases).
 
 ## Product Principles
 

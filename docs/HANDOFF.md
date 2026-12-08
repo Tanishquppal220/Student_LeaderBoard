@@ -73,7 +73,8 @@ Implemented in [backend/app/services/scoring.py](../backend/app/services/scoring
   - Projects: $K = 60.0$ (with `0.70` rank-ordered geometric decay)
   - Internships: $K = 60.0$ (with company/date deduplication + `0.70` rank-ordered geometric decay)
   - Hackathons: $K = 70.0$
-  - Certifications, Publications, MOOCs/Workshops/Leadership: $K = 50.0$
+  - Certifications, Publications: $K = 50.0$
+  - MOOCs, Workshops, Leadership: $K = 45.0$
 - **Platform Sync Providers**: [GitHubProvider](../backend/app/services/platforms/github.py) (OAuth) and [LeetCodeProvider](../backend/app/services/platforms/leetcode.py) (GraphQL) under [backend/app/services/platforms/](../backend/app/services/platforms/), managed via `/api/v1/platforms/*`.
 
 ---
@@ -92,10 +93,10 @@ All local NLP modules live in [backend/app/services/nlp/](../backend/app/service
 
 | Module | Responsibilities & Key Functions | Wired Into |
 | :--- | :--- | :--- |
-| **`document_extractor.py`** | Native PDF text extraction via `PyMuPDF` (`MAX_NATIVE_PDF_PAGES = 20`) + bounded `RapidOCR` fallback (`MAX_OCR_PAGES = 3`, `OCR_DPI = 150`, `DEFAULT_MIN_OCR_CHARS = 40`, `MAX_EXTRACTED_PROMPT_CHARS = 4000`). Deterministic mock decoding when `NLP_BACKEND=mock`. | `CertificateEvaluator`, `InternshipEvaluator`, `uploads.py`, `OpenAICompatibleProvider` |
+| **`document_extractor.py`** | Native PDF text extraction via `PyMuPDF` (`MAX_NATIVE_PDF_PAGES = 20`) + bounded `RapidOCR` fallback (`MAX_OCR_PAGES = 3`, `OCR_DPI = 150`, `DEFAULT_MIN_OCR_CHARS = 40`, `MAX_EXTRACTED_PROMPT_CHARS = 4000`). Deterministic mock decoding when `NLP_BACKEND=mock`. | `CertificateEvaluator`, `HackathonEvaluator`, `InternshipEvaluator`, `uploads.py`, `OpenAICompatibleProvider` |
 | **`document_forensics.py`** | Zero-LLM `analyze_document_forensics_async` returning `ForensicReport` (`tamper_risk_score`, `forensic_flags`, `extracted_urls`, `qr_payloads`, `metadata`, `prompt_summary`). Inspects PDF metadata/incremental revisions (suspicious editors like Canva, Photoshop, GIMP, iLovePDF, Smallpdf), font-span & opaque whiteout overlaps on sensitive lines, hyperlinks & QR codes via `cv2.QRCodeDetector`, image EXIF/Software tags, JPEG Error Level Analysis (`_compute_jpeg_ela_metrics`), and local Laplacian sharpness variance outliers (`_compute_laplacian_sharpness_metrics`). | `CertificateEvaluator`, `InternshipEvaluator`, `POST /api/v1/uploads/document` |
-| **`name_matching.py`** | `compute_name_similarity` & `compute_name_similarity_details` using `rapidfuzz` (`JaroWinkler`, `token_set_ratio`, `token_sort_ratio`) + OCR-digit variant expansion (`0/1/5`) + phonetic/consonant-skeleton matching and placeholder rejection (`is_placeholder_name`). | `CertificateEvaluator`, `InternshipEvaluator` |
-| **`skill_extractor.py`** | Canonical tech-skill normalization (`CANONICAL_SKILL_ALIASES` + `rapidfuzz`) and credential verification URL extraction. | Skill normalization utilities |
+| **`name_matching.py`** | `compute_name_similarity` & `compute_name_similarity_details` using `rapidfuzz` (`JaroWinkler`, `token_set_ratio`, `token_sort_ratio`) + OCR-digit variant expansion (`0/1/5`) + phonetic/consonant-skeleton matching and placeholder rejection (`is_placeholder_name`). | `CertificateEvaluator`, `HackathonEvaluator`, `InternshipEvaluator`, `PublicationEvaluator` |
+| **`skill_extractor.py`** | Canonical tech-skill normalization (`CANONICAL_SKILL_ALIASES` + `rapidfuzz`), credential ID extraction (`extract_credential_ids`), and organization extraction (`extract_organizations`). | `EvaluationResult.detected_tech_stack` via `canonical_skills` (`evaluators/base.py`) |
 | **`readme_alignment.py`** | `compute_readme_code_alignment` combining `BM25Okapi`, TF-IDF cosine similarity, and symbol/import coverage against AST signals. | `ProjectEvaluator` |
 | **`text_similarity.py`** | Character 3-gram Jaccard (`compute_jaccard_3gram`), pairwise word+char TF-IDF cosine, `find_near_duplicates`, and `rank_candidates_hybrid` (BM25 + TF-IDF). | `uploads.py` (near-duplicate upload blocking), `POST /api/v1/leaderboard/semantic-match` |
 
@@ -199,7 +200,7 @@ sequenceDiagram
   - NLP/OCR: `NLP_BACKEND` (`local` | `mock`), `OCR_ENGINE` (`rapidocr`), `ENABLE_LOCAL_OCR` (`True`), `NLP_MIN_OCR_CHARS` (`40`).
   - Worker: `EVALUATION_STREAM_KEY` (`stream:evaluations`), `EVALUATION_CONSUMER_GROUP` (`evaluators_group`), `WORKER_CONCURRENCY` (`3`), `AI_AUTO_APPROVE_THRESHOLD` (`0.85`).
 - **CI/CD ([.github/workflows/deploy-ec2.yml](../.github/workflows/deploy-ec2.yml))**: Uses **Node.js 24** (`actions/setup-node@v7`), runs `npm ci`, `npm run lint` (`oxlint`), `npm run format:check` (`prettier`), `ENVIRONMENT=production npm run build`, and backend `ruff check .` via `uv` before deploying over SSH to EC2.
-- **Test Suite ([backend/tests/](../backend/tests/))**: **39 test files** (`254` test functions) defaulting to `LLM_PROVIDER=mock` in `conftest.py` for offline execution via `make test` or `cd backend && uv run pytest -vv`.
+- **Test Suite ([backend/tests/](../backend/tests/))**: **39 test files** (`253` test functions / `296` collected parametrized test cases) defaulting to `LLM_PROVIDER=mock` in `conftest.py` for offline execution via `make test` or `cd backend && uv run pytest -vv`.
 
 ---
 
