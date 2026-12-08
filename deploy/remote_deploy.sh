@@ -37,6 +37,13 @@ if echo "$CHANGED_FILES" | grep -qE '^frontend/' || [[ ! -f "$APP_DIR/frontend/d
   npm cache clean --force || true
 fi
 
+echo "Ensuring native runtime libraries (libGL.so.1) are present..."
+if ! ldconfig -p | grep -q "libGL\.so\.1"; then
+  echo "Installing libgl1 for OpenCV/RapidOCR..."
+  sudo DEBIAN_FRONTEND=noninteractive apt-get update -y
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libgl1
+fi
+
 echo "Running Alembic migrations..."
 cd "$APP_DIR/backend"
 ./.venv/bin/alembic upgrade head

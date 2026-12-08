@@ -371,3 +371,43 @@ def test_extract_forensic_features_and_onnx_scorer_fallback(tmp_path):
         assert onnx_clean.metadata["forensic_scorer"] == "onnx+heuristic"
         assert 0.0 <= onnx_clean.metadata["onnx_tamper_prob"] <= 1.0
         assert onnx_clean.tamper_risk_score < 0.25
+
+
+def test_forensics_fallback_when_cv2_unavailable(monkeypatch):
+    import app.services.nlp.document_forensics as df_mod
+
+    monkeypatch.setattr(df_mod, "_get_cv2", lambda: None)
+
+    pdf_report = analyze_document_forensics(
+        _make_clean_pdf_bytes(), "application/pdf", _make_settings()
+    )
+    assert pdf_report.metadata["cv2_unavailable"] is True
+    assert pdf_report.tamper_risk_score < 0.25
+    assert "https://portal.example.edu/verify/cert-123" in pdf_report.extracted_urls
+
+    # Image ELA + NumPy Laplacian sharpness still detect spliced/edited PNG without cv2
+    rng = np.random.default_rng(7)
+    clean_arr = (
+        (
+            128
+            + 20 * np.sin(np.linspace(0, 10, 384))[:, None, None]
+            + rng.normal(0, 8, (384, 512, 3))
+        )
+        .clip(0, 255)
+        .astype(np.uint8)
+    )
+    low_buf = io.BytesIO()
+    Image.fromarray(clean_arr).save(low_buf, format="JPEG", quality=60)
+    low_buf.seek(0)
+    spliced = np.asarray(Image.open(low_buf).convert("RGB")).copy()
+    spliced[100:180, 160:280] = rng.integers(0, 255, (80, 120, 3), dtype=np.uint8)
+    png_buf = io.BytesIO()
+    Image.fromarray(spliced).save(png_buf, format="PNG")
+
+    img_report = analyze_document_forensics(
+        png_buf.getvalue(), "image/png", _make_settings()
+    )
+    assert img_report.metadata["cv2_unavailable"] is True
+    assert "image_ela_anomaly" in img_report.forensic_flags
+    assert "image_sharpness_outlier" in img_report.forensic_flags
+    assert img_report.tamper_risk_score >= 0.40

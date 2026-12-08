@@ -24,11 +24,35 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-import cv2
 import numpy as np
 from PIL import ExifTags, Image
 
 logger = logging.getLogger(__name__)
+
+_CV2_UNSET = object()
+_cv2_lock = threading.Lock()
+_cv2_module: Any = _CV2_UNSET
+
+
+def _get_cv2() -> Any:
+    """Lazily import OpenCV so missing system libs (e.g. libGL.so.1) never crash app startup."""
+    global _cv2_module
+    if _cv2_module is not _CV2_UNSET:
+        return _cv2_module
+    with _cv2_lock:
+        if _cv2_module is not _CV2_UNSET:
+            return _cv2_module
+        try:
+            import cv2  # type: ignore[import-not-found]
+
+            _cv2_module = cv2
+        except (ImportError, OSError) as exc:
+            logger.warning(
+                "OpenCV (cv2) unavailable (%s); falling back to NumPy forensics without QR decoding.",
+                exc,
+            )
+            _cv2_module = None
+        return _cv2_module
 
 MAX_PDF_SCAN_PAGES = 20
 MAX_QR_RASTER_PAGES = 3
@@ -315,7 +339,8 @@ def _is_sensitive_line(text: str) -> bool:
 
 def _decode_qr_codes_from_bgr(image_bgr: np.ndarray) -> list[str]:
     """Decode one or more QR code payloads from an OpenCV BGR image."""
-    if image_bgr is None or image_bgr.size == 0:
+    cv2 = _get_cv2()
+    if cv2 is None or image_bgr is None or image_bgr.size == 0:
         return []
 
     detector = cv2.QRCodeDetector()
@@ -642,20 +667,22 @@ def _analyze_pdf_forensics(document_bytes: bytes) -> dict[str, Any]:
                         break
 
             if idx < qr_limit:
-                pix = page.get_pixmap(dpi=QR_RASTER_DPI)
-                arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(
-                    pix.height, pix.width, pix.n
-                )
-                if pix.n == 4:
-                    bgr = cv2.cvtColor(arr, cv2.COLOR_RGBA2BGR)
-                elif pix.n == 3:
-                    bgr = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
-                else:
-                    bgr = cv2.cvtColor(arr, cv2.COLOR_GRAY2BGR)
-                page_qrs = _decode_qr_codes_from_bgr(bgr)
-                qr_payloads.extend(page_qrs)
-                for qr_val in page_qrs:
-                    urls.extend(_extract_urls_from_text(qr_val))
+                cv2 = _get_cv2()
+                if cv2 is not None:
+                    pix = page.get_pixmap(dpi=QR_RASTER_DPI)
+                    arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(
+                        pix.height, pix.width, pix.n
+                    )
+                    if pix.n == 4:
+                        bgr = cv2.cvtColor(arr, cv2.COLOR_RGBA2BGR)
+                    elif pix.n == 3:
+                        bgr = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+                    else:
+                        bgr = cv2.cvtColor(arr, cv2.COLOR_GRAY2BGR)
+                    page_qrs = _decode_qr_codes_from_bgr(bgr)
+                    qr_payloads.extend(page_qrs)
+                    for qr_val in page_qrs:
+                        urls.extend(_extract_urls_from_text(qr_val))
 
         if sensitive_font_lines:
             flags.append("sensitive_line_font_anomaly")
@@ -687,6 +714,7 @@ def _analyze_pdf_forensics(document_bytes: bytes) -> dict[str, Any]:
             "sensitive_font_line_count": len(sensitive_font_lines),
             "whiteout_overlap_count": len(whiteout_overlaps),
             "borderless_whiteout_count": borderless_whiteouts,
+            "cv2_unavailable": _get_cv2() is None,
         }
 
         return {
@@ -777,8 +805,25 @@ def _compute_jpeg_ela_metrics(rgb: np.ndarray) -> dict[str, float]:
 
 def _compute_laplacian_sharpness_metrics(rgb: np.ndarray) -> dict[str, float]:
     """Compute local Laplacian sharpness variance outlier ratios across grid patches."""
-    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    lap = cv2.Laplacian(gray, cv2.CV_64F)
+    cv2 = _get_cv2()
+    if cv2 is not None:
+        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+        lap = cv2.Laplacian(gray, cv2.CV_64F)
+    else:
+        rgb_f = rgb.astype(np.float64)
+        gray = (
+            0.299 * rgb_f[:, :, 0]
+            + 0.587 * rgb_f[:, :, 1]
+            + 0.114 * rgb_f[:, :, 2]
+        )
+        padded = np.pad(gray, 1, mode="reflect")
+        lap = (
+            padded[:-2, 1:-1]
+            + padded[2:, 1:-1]
+            + padded[1:-1, :-2]
+            + padded[1:-1, 2:]
+            - 4.0 * gray
+        )
     h, w = gray.shape
 
     gh = max(2, min(12, max(4, h // 32))) if h >= 64 else max(1, h // 16)
@@ -848,10 +893,14 @@ def _analyze_image_forensics(document_bytes: bytes) -> dict[str, Any]:
         flags.append(f"suspicious_image_software:{matched_editor}")
         weights["suspicious_software"] = 0.40
 
-    bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-    qr_payloads = _decode_qr_codes_from_bgr(bgr)
-    for qr_val in qr_payloads:
-        urls.extend(_extract_urls_from_text(qr_val))
+    cv2 = _get_cv2()
+    if cv2 is not None:
+        bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        qr_payloads = _decode_qr_codes_from_bgr(bgr)
+        for qr_val in qr_payloads:
+            urls.extend(_extract_urls_from_text(qr_val))
+    else:
+        qr_payloads = []
 
     ela = _compute_jpeg_ela_metrics(rgb)
     sharpness = _compute_laplacian_sharpness_metrics(rgb)
@@ -882,6 +931,7 @@ def _analyze_image_forensics(document_bytes: bytes) -> dict[str, Any]:
         "software_tags": software_tags,
         "ela": ela,
         "sharpness": sharpness,
+        "cv2_unavailable": cv2 is None,
     }
 
     return {
