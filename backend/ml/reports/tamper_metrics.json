@@ -1,0 +1,62 @@
+{
+  "model_type": "calibrated_hgb",
+  "feature_count": 24,
+  "feature_names": [
+    "is_pdf",
+    "is_image",
+    "log_byte_size",
+    "suspicious_editor",
+    "page_count",
+    "eof_count",
+    "prev_count",
+    "has_digital_signature",
+    "incremental_revision_signal",
+    "has_mod_delta",
+    "mod_delta_hours_clipped",
+    "invalid_date_order",
+    "mixed_font_line_count",
+    "sensitive_font_line_count",
+    "whiteout_overlap_count",
+    "borderless_whiteout_count",
+    "ela_mean_residual",
+    "ela_max_block_mean",
+    "ela_median_residual",
+    "ela_kurtosis",
+    "ela_outlier_ratio",
+    "sharpness_median_lap_var",
+    "sharpness_outlier_ratio",
+    "blur_outlier_ratio"
+  ],
+  "dataset": {
+    "total_samples": 2530,
+    "train_samples": 1771,
+    "val_samples": 379,
+    "test_samples": 380,
+    "positive_rate": 0.5217,
+    "sources": {
+      "programmatic_pdf_and_image_samples": 2530,
+      "huggingface_image_forgery": {
+        "dataset": "Scam-AI/AIForge-Doc-v1",
+        "attempted": true,
+        "loaded_samples": 0,
+        "fallback_used": true,
+        "reason": "DatasetNotFoundError: Dataset 'Scam-AI/AIForge-Doc-v1' is a gated dataset on the Hub. You must be authenticated to access it."
+      }
+    }
+  },
+  "test_metrics": {
+    "roc_auc": 1.0,
+    "pr_auc": 1.0,
+    "macro_f1": 1.0,
+    "ece": 0.00633
+  },
+  "onnx_parity": {
+    "max_abs_prob_diff": 1.3e-07,
+    "mean_abs_prob_diff": 2e-08,
+    "model_size_bytes": 601528
+  },
+  "environment": {
+    "platform": "Linux",
+    "onnxruntime_version": "1.32.0"
+  }
+}
