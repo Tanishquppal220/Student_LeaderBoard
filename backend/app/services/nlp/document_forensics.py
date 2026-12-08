@@ -16,9 +16,12 @@ import asyncio
 import hashlib
 import io
 import logging
+import math
 import re
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Iterable, Optional
 
 import cv2
@@ -91,6 +94,80 @@ _SENSITIVE_LINE_RE = re.compile(
     re.IGNORECASE,
 )
 _SUPERSCRIPT_TOKENS = frozenset({"st", "nd", "rd", "th", "*", "†", "‡", "®", "™", "©"})
+
+FORENSIC_FEATURE_NAMES: tuple[str, ...] = (
+    "is_pdf",
+    "is_image",
+    "log_byte_size",
+    "suspicious_editor",
+    "page_count",
+    "eof_count",
+    "prev_count",
+    "has_digital_signature",
+    "incremental_revision_signal",
+    "has_mod_delta",
+    "mod_delta_hours_clipped",
+    "invalid_date_order",
+    "mixed_font_line_count",
+    "sensitive_font_line_count",
+    "whiteout_overlap_count",
+    "borderless_whiteout_count",
+    "ela_mean_residual",
+    "ela_max_block_mean",
+    "ela_median_residual",
+    "ela_kurtosis",
+    "ela_outlier_ratio",
+    "sharpness_median_lap_var",
+    "sharpness_outlier_ratio",
+    "blur_outlier_ratio",
+)
+
+_tamper_onnx_lock = threading.Lock()
+_cached_tamper_weights_dir: Optional[Path] = None
+_cached_tamper_session: Any = None
+
+
+def reset_tamper_onnx_session() -> None:
+    """Clear the cached ONNX tamper classifier session (intended for tests)."""
+    global _cached_tamper_weights_dir, _cached_tamper_session
+    with _tamper_onnx_lock:
+        _cached_tamper_weights_dir = None
+        _cached_tamper_session = None
+
+
+def _resolve_weights_dir(settings_obj: Any) -> Path:
+    raw = getattr(settings_obj, "NLP_WEIGHTS_DIR", None)
+    if raw:
+        return Path(raw)
+    return Path(__file__).resolve().parent / "weights"
+
+
+def _get_tamper_onnx_session(weights_dir: Path) -> Any:
+    """Lazily initialize and cache the CPU ONNX Runtime session for tamper_clf.onnx."""
+    global _cached_tamper_weights_dir, _cached_tamper_session
+    onnx_path = weights_dir / "tamper_clf.onnx"
+    if not onnx_path.is_file():
+        return None
+
+    with _tamper_onnx_lock:
+        if _cached_tamper_session is not None and _cached_tamper_weights_dir == weights_dir:
+            return _cached_tamper_session
+        try:
+            import onnxruntime as ort
+
+            sess_opts = ort.SessionOptions()
+            sess_opts.intra_op_num_threads = 2
+            sess = ort.InferenceSession(
+                str(onnx_path),
+                sess_options=sess_opts,
+                providers=["CPUExecutionProvider"],
+            )
+            _cached_tamper_weights_dir = weights_dir
+            _cached_tamper_session = sess
+            return sess
+        except Exception as exc:
+            logger.warning("Failed to load tamper_clf.onnx from %s: %s", onnx_path, exc)
+            return None
 
 
 @dataclass
@@ -843,6 +920,126 @@ def _build_prompt_summary(
     return " ".join(parts)[:600]
 
 
+def extract_forensic_features_from_analysis(
+    analysis: dict[str, Any], byte_size: int
+) -> list[float]:
+    """Extract the ordered 24-element numeric feature vector from local forensic signals."""
+    meta = analysis.get("metadata") or {}
+    flags = set(analysis.get("flags") or [])
+    kind = str(meta.get("kind") or "").lower()
+    is_pdf = 1.0 if kind == "pdf" else 0.0
+    is_image = 1.0 if kind == "image" else 0.0
+    log_byte_size = float(math.log1p(max(0, int(byte_size))))
+    suspicious_editor = 1.0 if any(
+        f.startswith(("suspicious_pdf_editor:", "suspicious_image_software:"))
+        for f in flags
+    ) else 0.0
+
+    if is_pdf:
+        mod_delta = meta.get("mod_creation_delta_hours")
+        has_mod = 1.0 if mod_delta is not None else 0.0
+        mod_clipped = (
+            max(0.0, min(8760.0, float(mod_delta))) if mod_delta is not None else 0.0
+        )
+        invalid_order = 1.0 if (mod_delta is not None and float(mod_delta) < -1.0) else 0.0
+        return [
+            1.0,
+            0.0,
+            log_byte_size,
+            suspicious_editor,
+            float(meta.get("page_count", 0) or 0),
+            float(meta.get("eof_count", 0) or 0),
+            float(meta.get("prev_count", 0) or 0),
+            1.0 if meta.get("has_digital_signature") else 0.0,
+            1.0 if "pdf_incremental_revisions" in flags else 0.0,
+            has_mod,
+            mod_clipped,
+            invalid_order,
+            float(meta.get("mixed_font_line_count", 0) or 0),
+            float(meta.get("sensitive_font_line_count", 0) or 0),
+            float(meta.get("whiteout_overlap_count", 0) or 0),
+            float(meta.get("borderless_whiteout_count", 0) or 0),
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ]
+
+    ela = meta.get("ela") or {}
+    sharp = meta.get("sharpness") or {}
+    return [
+        0.0,
+        is_image,
+        log_byte_size,
+        suspicious_editor,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        float(ela.get("mean_residual", 0.0) or 0.0),
+        float(ela.get("max_block_mean", 0.0) or 0.0),
+        float(ela.get("median_residual", 0.0) or 0.0),
+        float(ela.get("kurtosis", 0.0) or 0.0),
+        float(ela.get("outlier_ratio", 0.0) or 0.0),
+        float(sharp.get("median_lap_var", 0.0) or 0.0),
+        float(sharp.get("sharpness_outlier_ratio", 0.0) or 0.0),
+        float(sharp.get("blur_outlier_ratio", 0.0) or 0.0),
+    ]
+
+
+def extract_forensic_features(
+    document_bytes: bytes, mime_type: str = "application/pdf"
+) -> list[float]:
+    """Compute the ordered 24-element forensic feature vector directly from raw bytes."""
+    if not document_bytes:
+        return [0.0] * len(FORENSIC_FEATURE_NAMES)
+    normalized_mime = _normalize_mime_type(mime_type)
+    if normalized_mime == "application/pdf" or normalized_mime.endswith("/pdf"):
+        analysis = _analyze_pdf_forensics(document_bytes)
+    elif normalized_mime.startswith("image/"):
+        analysis = _analyze_image_forensics(document_bytes)
+    else:
+        analysis = {"flags": [], "metadata": {"kind": "unsupported"}}
+    return extract_forensic_features_from_analysis(analysis, len(document_bytes))
+
+
+def _predict_tamper_onnx_prob(
+    features: list[float], settings_obj: Any
+) -> Optional[float]:
+    """Run lazy CPU ONNX inference for `tamper_clf.onnx`; return class-1 prob or None."""
+    if not bool(getattr(settings_obj, "ENABLE_ONNX_NLP", True)):
+        return None
+    sess = _get_tamper_onnx_session(_resolve_weights_dir(settings_obj))
+    if sess is None:
+        return None
+    try:
+        input_name = sess.get_inputs()[0].name
+        arr = np.asarray([features], dtype=np.float32)
+        outputs = sess.run(None, {input_name: arr})
+        probs = outputs[1] if len(outputs) > 1 else outputs[0]
+        if isinstance(probs, list) and probs and isinstance(probs[0], dict):
+            return float(probs[0].get(1, probs[0].get("1", 0.0)))
+        probs_arr = np.asarray(probs, dtype=np.float32)
+        if probs_arr.ndim == 2 and probs_arr.shape[1] >= 2:
+            return float(probs_arr[0, 1])
+        return float(probs_arr.ravel()[0])
+    except Exception as exc:
+        logger.warning("tamper_clf.onnx inference failed, falling back to heuristic: %s", exc)
+        return None
+
+
 def analyze_document_forensics(
     document_bytes: bytes,
     mime_type: str = "application/pdf",
@@ -881,6 +1078,7 @@ def analyze_document_forensics(
             qr_payloads=[],
             metadata={
                 "backend": "mock",
+                "forensic_scorer": "mock",
                 "mime_type": normalized_mime,
                 "sha256": doc_sha256,
                 "byte_size": len(document_bytes),
@@ -914,14 +1112,32 @@ def analyze_document_forensics(
                 "metadata": {"kind": "unsupported"},
             }
 
-        raw_score = sum(result["weights"].values())
-        score = round(max(0.0, min(1.0, float(raw_score))), 4)
+        heuristic_score = round(max(0.0, min(1.0, float(sum(result["weights"].values())))), 4)
+        onnx_prob: Optional[float] = None
+        if normalized_mime == "application/pdf" or normalized_mime.endswith("/pdf") or normalized_mime.startswith("image/"):
+            features = extract_forensic_features_from_analysis(result, len(document_bytes))
+            onnx_prob = _predict_tamper_onnx_prob(features, settings_obj)
+
+        if onnx_prob is not None:
+            onnx_prob_clamped = round(max(0.0, min(1.0, float(onnx_prob))), 4)
+            score = round(
+                max(0.0, min(1.0, 0.75 * heuristic_score + 0.25 * onnx_prob_clamped)),
+                4,
+            )
+            forensic_scorer = "onnx+heuristic"
+        else:
+            score = heuristic_score
+            forensic_scorer = "heuristic"
+
         flags = result["flags"]
         urls = result["urls"]
         qr_payloads = result["qr_payloads"]
 
         metadata = {
             "backend": "local",
+            "forensic_scorer": forensic_scorer,
+            "heuristic_tamper_score": heuristic_score,
+            **({"onnx_tamper_prob": round(max(0.0, min(1.0, float(onnx_prob))), 4)} if onnx_prob is not None else {}),
             "mime_type": normalized_mime,
             "sha256": doc_sha256,
             "byte_size": len(document_bytes),

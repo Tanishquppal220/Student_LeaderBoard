@@ -129,6 +129,14 @@ class Settings(BaseSettings):
         default=40,
         description="Minimum native PDF text length before falling back to page rasterization + OCR",
     )
+    NLP_WEIGHTS_DIR: Path = Field(
+        default=BACKEND_DIR / "app" / "services" / "nlp" / "weights",
+        description="Directory containing local ONNX NLP/forensics weights and vocabularies",
+    )
+    ENABLE_ONNX_NLP: bool = Field(
+        default=True,
+        description="Whether to run local CPU ONNX inference when weights are available",
+    )
 
     # AWS Bedrock Specific Settings (used when LLM_PROVIDER="bedrock")
     AWS_ACCESS_KEY_ID: str = Field(default="", description="AWS Access Key ID")

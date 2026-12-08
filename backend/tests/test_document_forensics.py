@@ -7,17 +7,32 @@ import pymupdf
 import pytest
 from PIL import Image, ImageDraw, PngImagePlugin
 
+from app.core.config import settings
 from app.services.nlp.document_forensics import (
+    FORENSIC_FEATURE_NAMES,
     ForensicReport,
     analyze_document_forensics,
     analyze_document_forensics_async,
+    extract_forensic_features,
+    reset_tamper_onnx_session,
 )
 
 
 def _make_settings(**overrides) -> SimpleNamespace:
-    defaults = {"NLP_BACKEND": "local"}
+    defaults = {
+        "NLP_BACKEND": "local",
+        "ENABLE_ONNX_NLP": True,
+        "NLP_WEIGHTS_DIR": settings.NLP_WEIGHTS_DIR,
+    }
     defaults.update(overrides)
     return SimpleNamespace(**defaults)
+
+
+@pytest.fixture(autouse=True)
+def _reset_tamper_session():
+    reset_tamper_onnx_session()
+    yield
+    reset_tamper_onnx_session()
 
 
 def _make_clean_pdf_bytes() -> bytes:
@@ -322,3 +337,37 @@ async def test_analyze_document_forensics_async():
     assert isinstance(report, ForensicReport)
     assert report.tamper_risk_score < 0.25
     assert "https://portal.example.edu/verify/cert-123" in report.extracted_urls
+
+
+def test_extract_forensic_features_and_onnx_scorer_fallback(tmp_path):
+    assert extract_forensic_features(b"", "application/pdf") == [0.0] * len(
+        FORENSIC_FEATURE_NAMES
+    )
+    pdf_feats = extract_forensic_features(_make_clean_pdf_bytes(), "application/pdf")
+    assert len(pdf_feats) == len(FORENSIC_FEATURE_NAMES)
+    assert pdf_feats[0] == 1.0  # is_pdf
+    assert pdf_feats[1] == 0.0  # is_image
+
+    # Fallback to heuristic when ONNX disabled or weights missing
+    disabled_report = analyze_document_forensics(
+        _make_clean_pdf_bytes(),
+        "application/pdf",
+        _make_settings(ENABLE_ONNX_NLP=False),
+    )
+    assert disabled_report.metadata["forensic_scorer"] == "heuristic"
+
+    missing_report = analyze_document_forensics(
+        _make_clean_pdf_bytes(),
+        "application/pdf",
+        _make_settings(NLP_WEIGHTS_DIR=tmp_path),
+    )
+    assert missing_report.metadata["forensic_scorer"] == "heuristic"
+
+    # Real ONNX smoke test when tamper_clf.onnx is present
+    if (settings.NLP_WEIGHTS_DIR / "tamper_clf.onnx").is_file():
+        onnx_clean = analyze_document_forensics(
+            _make_clean_pdf_bytes(), "application/pdf", _make_settings()
+        )
+        assert onnx_clean.metadata["forensic_scorer"] == "onnx+heuristic"
+        assert 0.0 <= onnx_clean.metadata["onnx_tamper_prob"] <= 1.0
+        assert onnx_clean.tamper_risk_score < 0.25

@@ -296,6 +296,58 @@ async def test_internship_evaluator_extracts_pdf_ocr_into_prompt_and_metadata(tm
     assert result.extracted_metadata["ocr_confidence"] == 1.0
     assert result.extracted_metadata["ocr_char_count"] >= len(pdf_text)
     assert "forensics" in result.extracted_metadata
+    screening = result.extracted_metadata["prompt_injection_screening"]
+    assert screening["detected"] is True
+    assert "primary_ocr" in screening["flagged_sources"]
+    assert "SECURITY SCREENING ALERT:" in captured["prompt"]
+    assert result.extracted_metadata["work_summary_nlp"]["substantive"] is True
+
+
+@pytest.mark.asyncio
+async def test_internship_evaluator_onnx_rejects_long_boilerplate_work_summary():
+    evaluator = InternshipEvaluator()
+    profile = StudentProfile(name="Mock Student")
+    fluff_summary = (
+        "During my enriching internship journey, I collaborated closely with amazing cross-functional "
+        "teams, attended daily standup meetings, learned industry best practices, and contributed "
+        "meaningfully to various exciting organizational initiatives."
+    )
+    intern_fluff = _make_internship(
+        company="Startup Labs",
+        role="Backend Intern",
+        entry_type="internship",
+        proof_stage="completion_certificate",
+        stipend_monthly=0.0,
+        work_summary=fluff_summary,
+        document_bytes=b"Startup Labs: Mock Student successfully completed backend internship.",
+        document_mime_type="text/plain",
+    )
+    mock_resp = {
+        "student_name": "Mock Student",
+        "company_name": "Startup Labs",
+        "tier": 2,
+        "score_awarded": 34.0,
+        "stipend_monthly": 0.0,
+        "confidence_score": 0.94,
+        "fraud_flag": False,
+        "is_official_letterhead": True,
+        "is_unpaid_or_fee_based": False,
+        "work_impact_score": 14.0,
+    }
+    with (
+        patch.object(settings, "NLP_BACKEND", "local"),
+        patch.object(settings, "ENABLE_ONNX_NLP", True),
+        patch(
+            "app.services.evaluators.internship_evaluator.get_llm_client",
+            return_value=MockLLMProvider(mock_resp),
+        ),
+    ):
+        res_fluff = await evaluator.evaluate(intern_fluff, profile)
+        assert res_fluff.extracted_metadata["work_summary_nlp"]["backend"] == "onnx"
+        assert res_fluff.extracted_metadata["work_summary_nlp"]["substantive"] is False
+        assert res_fluff.extracted_metadata["work_impact_score"] == 0.0
+        assert res_fluff.extracted_metadata["unpaid_cap_applied"] is True
+        assert 5.0 <= res_fluff.score_awarded <= 6.0
 
 
 @pytest.mark.asyncio

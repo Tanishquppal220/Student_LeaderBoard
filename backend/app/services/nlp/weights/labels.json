@@ -1,0 +1,14 @@
+{
+  "model_name": "google/bert_uncased_L-4_H-256_A-4",
+  "quantization": "INT8_dynamic",
+  "max_length": 192,
+  "outputs": [
+    "prompt_injection",
+    "work_substance"
+  ],
+  "thresholds": {
+    "prompt_injection": 0.5,
+    "work_substance": 0.5
+  },
+  "do_lower_case": true
+}
