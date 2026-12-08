@@ -3,33 +3,42 @@ flowchart TB
             App["App.tsx & RouteGuards.tsx"]
             AuthCtx["AuthContext.tsx\n(JWT + /auth/me + /students/me)"]
             WS["useLeaderboardSocket.ts\n(WS /api/v1/leaderboard/ws)"]
-            Landing["LandingPage.tsx\n(static showcase + sliders)"]
-            StudentUI["StudentProfilePage.tsx\n- AchievementSection.tsx\n- AddAchievementModal.tsx\n- DocumentDropzone.tsx\n- ScorecardModal.tsx\n- ScoreBreakdownCard.tsx\n- ConnectedPlatformsSection.tsx\n- BadgeGallery.tsx"]
-            AdminUI["AdminDashboardPage.tsx\n- AdminTriageQueueTab.tsx\n- ScoringFormulaTab.tsx\n- AnalyticsDashboardTab.tsx\n- StudentInspectionModal.tsx\n- PlacementExportModal.tsx"]
+            Landing["LandingPage.tsx\n(showcase + interactive sliders)"]
+            StudentUI["StudentProfilePage.tsx\n- AchievementSection.tsx\n- AddAchievementModal.tsx (entry_type, proof_stage, work_summary, LOR)\n- DocumentDropzone.tsx\n- ScorecardModal.tsx (forensics & policy badges)\n- ScoreBreakdownCard.tsx\n- ConnectedPlatformsSection.tsx"]
+            AdminUI["AdminDashboardPage.tsx & AdminExportPage.tsx\n- AdminTriageQueueTab.tsx (forensics + cap badges)\n- StudentInspectionModal.tsx (forensics + LOR + proof stages)\n- ScoringFormulaTab.tsx\n- AnalyticsDashboardTab.tsx"]
             LBUI["LeaderboardPage.tsx\n- PodiumSection.tsx\n- LeaderboardTable.tsx\n- MyRankBar.tsx\n- LiveActivityBanner.tsx\n- StudentShowcaseModal.tsx"]
         end
 
         subgraph API["FastAPI API v1 — backend/app/api/v1/"]
             AuthAPI["auth.py (/auth/*)"]
             UploadAPI["uploads.py (/uploads/document)"]
-            StudentAPI["students.py (/students/me/*)"]
+            StudentAPI["students.py (/students/me/*,\nPATCH /me/internships/{id}/proof,\noverlap guard)"]
             PlatformAPI["platforms.py (/platforms/*)"]
             ScoringAPI["scoring.py (/scoring/*)"]
             AdminAPI["admin.py (/admin/*)"]
-            LBAPI["leaderboard.py (/leaderboard/*)"]
+            LBAPI["leaderboard.py (/leaderboard/*,\nPOST /leaderboard/semantic-match)"]
             ExportAPI["export.py (/export/students/csv)"]
             AnalyticsAPI["analytics.py (/analytics/*)"]
-            BadgesAPI["badges.py (/badges/*)"]
             WSAPI["websockets.py (/leaderboard/ws)"]
+        end
+
+        subgraph NLP["Local NLP & Forensics Pipeline — backend/app/services/nlp/"]
+            DocExt["document_extractor.py\n(PyMuPDF + bounded RapidOCR)"]
+            DocFor["document_forensics.py\n(PDF meta/layout/whiteout, ELA,\nLaplacian, cv2.QRCodeDetector)"]
+            NameMatch["name_matching.py\n(rapidfuzz + OCR + phonetic)"]
+            SkillExt["skill_extractor.py\n(canonical skill normalization)"]
+            ReadmeAlign["readme_alignment.py\n(BM25Okapi + TF-IDF alignment)"]
+            TextSim["text_similarity.py\n(3-gram Jaccard, BM25 + TF-IDF)"]
         end
 
         subgraph WORKER["Async Evaluation Pipeline"]
             RedisStream["Redis Stream: stream:evaluations\n(group: evaluators_group)"]
             EvalWorker["EvaluationWorker\n(backend/app/workers/evaluation_worker.py)"]
-            GH["GitHubCrawler\n(github_crawler.py)"]
+            GH["GitHubCrawler + extract_ast_signals()\n(ast.parse structural signals)"]
             EvalProj["ProjectEvaluator"]
-            EvalOther["Certificate / Hackathon /\nInternship / Publication Evaluators"]
-            LLMFactory["LLM Factory (core/llm/factory.py)\nBedrock | OpenAI-Compat | Mock"]
+            EvalCertIntern["CertificateEvaluator &\nInternshipEvaluator\n(offer hold, unpaid cap, LOR merit)"]
+            EvalOther["HackathonEvaluator &\nPublicationEvaluator"]
+            LLMFactory["LLM Factory (core/llm/factory.py)\nBedrock | OpenAI-Compat (PDF->text+PNG) | Mock"]
         end
 
         subgraph PLATFORMS["External Platform Sync"]
@@ -37,27 +46,36 @@ flowchart TB
             LCProv["LeetCodeProvider\n(services/platforms/leetcode.py)"]
         end
 
-        subgraph SCORE["Scoring, Badges & Storage"]
-            ScoringEng["ScoringEngine & recalculate_student_score()\n(services/scoring.py)"]
-            BadgesSvc["evaluate_student_badges()\n(services/badges.py)"]
-            DB[("PostgreSQL\nusers, student_profiles,\n8 achievement tables,\nachievement_clarifications,\nconnected_accounts,\nscoring_weights")]
-            RedisCache[("Redis\nZSET leaderboard:{overall,coding,academics,innovation}\nCache leaderboard:student:{id}\nPubSub leaderboard:events")]
+        subgraph SCORE["Scoring & Storage"]
+            ScoringEng["ScoringEngine & recalculate_student_score()\n(services/scoring.py: company/date dedup + 0.70 decay)"]
+            DB[("PostgreSQL 16\nusers, student_profiles,\n8 achievement tables (Internship + LOR/proof_stage),\nachievement_clarifications,\nconnected_accounts, scoring_weights")]
+            RedisCache[("Redis 7\nZSET leaderboard:{overall,coding,academics,innovation}\nCache leaderboard:student:{id}\nPubSub leaderboard:events")]
         end
 
         App --> AuthCtx & Landing & StudentUI & AdminUI & LBUI
         WS <--> WSAPI
         WS --> StudentUI & LBUI
 
-        StudentUI --> UploadAPI & StudentAPI & PlatformAPI & ScoringAPI & BadgesAPI
+        StudentUI --> UploadAPI & StudentAPI & PlatformAPI & ScoringAPI
         AdminUI --> AdminAPI & ScoringAPI & AnalyticsAPI & ExportAPI
-        LBUI --> LBAPI & BadgesAPI & ExportAPI
+        LBUI --> LBAPI
 
-        StudentAPI -- "POST 5 AI categories\nor student clarification" --> RedisStream
+        UploadAPI -- "SHA-256 + near-dup check" --> TextSim
+        UploadAPI -- "OCR text extraction" --> DocExt
+        UploadAPI -- "tamper risk & URLs/QR" --> DocFor
+
+        StudentAPI -- "POST 5 AI categories,\nPATCH /internships/{id}/proof,\nor student clarification" --> RedisStream
         StudentAPI -- "PUT /me, POST/DELETE\nany achievement" --> ScoringEng
+        LBAPI -- "POST /semantic-match" --> TextSim
+
         RedisStream --> EvalWorker
-        EvalWorker --> EvalProj & EvalOther
-        EvalProj --> GH --> LLMFactory
-        EvalOther --> LLMFactory
+        EvalWorker --> EvalProj & EvalCertIntern & EvalOther
+        EvalProj --> GH --> ReadmeAlign --> LLMFactory
+        EvalCertIntern --> DocExt & DocFor & NameMatch --> LLMFactory
+        EvalOther --> DocExt & NameMatch --> LLMFactory
+        EvalProj & EvalCertIntern & EvalOther --> SkillExt
+        DocExt --> LLMFactory
+
         EvalWorker -- "update status, score_awarded,\nai_evaluation, clarifications" --> DB
         EvalWorker -- "if VERIFIED or was VERIFIED" --> ScoringEng
         EvalWorker -- "ACHIEVEMENT_EVALUATED" --> RedisCache
@@ -71,4 +89,3 @@ flowchart TB
         RedisCache -- "Pub/Sub leaderboard:events" --> WSAPI
         LBAPI -- "fast path ZSET+cache\nor SQL fallback" --> RedisCache & DB
         ExportAPI & AnalyticsAPI --> DB
-        BadgesAPI --> BadgesSvc --> RedisCache & DB
