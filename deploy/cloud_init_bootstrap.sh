@@ -44,6 +44,7 @@ apt-get install -y --no-install-recommends \
   wget \
   ca-certificates \
   build-essential \
+  libgl1 \
   postgresql \
   postgresql-contrib \
   redis-server
