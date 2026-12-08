@@ -1,201 +1,94 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-labelledby="hero-title hero-desc">
-  <title id="hero-title">Student Leaderboard System</title>
-  <desc id="hero-desc">Anti-gaming, multi-dimensional student ranking engine with Redis Sorted Sets, live WebSocket synchronization, and Notion design system.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="410" viewBox="0 0 1200 410" role="img" aria-labelledby="hero-title hero-desc">
+  <title id="hero-title">Student Leaderboard — NLP Document Intelligence &amp; Anti-Gaming Ranking</title>
+  <desc id="hero-desc">Anti-gaming engineering student ranking platform with PyMuPDF and RapidOCR extraction, multi-signal tamper forensics, Colab-trained ONNX models, and sub-millisecond Redis Sorted Sets.</desc>
 
   <defs>
-    <!-- Soft dropshadows -->
-    <filter id="card-shadow" x="-5%" y="-5%" width="115%" height="120%" filterUnits="userSpaceOnUse">
+    <filter id="card-shadow" x="-5%" y="-5%" width="112%" height="115%" filterUnits="userSpaceOnUse">
       <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#000000" flood-opacity="0.04" />
       <feDropShadow dx="0" dy="1" stdDeviation="2" flood-color="#000000" flood-opacity="0.02" />
     </filter>
-    <filter id="pill-shadow" x="-10%" y="-20%" width="120%" height="150%" filterUnits="userSpaceOnUse">
-      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#000000" flood-opacity="0.03" />
-    </filter>
-
-    <linearGradient id="gold-grad" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#fef3c7" />
-      <stop offset="100%" stop-color="#fde68a" />
-    </linearGradient>
-    <linearGradient id="silver-grad" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#f1f5f9" />
-      <stop offset="100%" stop-color="#e2e8f0" />
-    </linearGradient>
-    <linearGradient id="bronze-grad" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#ffedd5" />
-      <stop offset="100%" stop-color="#fed7aa" />
-    </linearGradient>
   </defs>
 
-  <!-- Canvas Background -->
-  <rect width="1200" height="420" rx="20" fill="#f6f5f4" stroke="#e6e6e6" stroke-width="1.5" />
+  <!-- Canvas Background (Notion Paper-Calm Palette) -->
+  <rect width="1200" height="410" rx="22" fill="#f6f5f4" stroke="#e6e6e6" stroke-width="1.5" />
 
-  <!-- ================= LEFT: Brand & Narrative Layer ================= -->
-  <g id="title-block" transform="translate(56, 52)">
-    <!-- Category Eyebrow Pill -->
-    <g transform="translate(0, 0)">
-      <rect width="320" height="26" rx="13" fill="#ffffff" stroke="#e6e6e6" stroke-width="1" filter="url(#pill-shadow)" />
-      <circle cx="14" cy="13" r="4" fill="#0075de" />
-      <text x="26" y="17" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="11" font-weight="700" fill="#213183" letter-spacing="0.5">ACADEMIC &amp; CODE INTELLIGENCE</text>
-    </g>
+  <!-- Subtle Structural Motif: Saturation Curve Hint (Bottom Left) -->
+  <path d="M 48 386 Q 220 356 610 352" fill="none" stroke="#e6e6e6" stroke-width="1.5" stroke-dasharray="5 5" />
 
-    <!-- Main Title -->
-    <text x="0" y="66" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="38" font-weight="800" fill="#191919" letter-spacing="-1.2">Student Leaderboard</text>
+  <!-- ================= LEFT: Brand & Core Value ================= -->
+  <g id="title-block" transform="translate(48, 48)">
+    <!-- Eyebrow Pill -->
+    <rect width="468" height="34" rx="17" fill="#ffffff" stroke="#e6e6e6" stroke-width="1" />
+    <circle cx="18" cy="17" r="5" fill="#0075de" />
+    <text x="32" y="23" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="700" fill="#213183">NLP • FORENSICS • ANTI-GAMING RANKING</text>
 
-    <!-- Subtitle / Value Statement -->
-    <text x="0" y="104" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="15" font-weight="400" fill="#615d59" line-height="24">
-      Anti-gaming, multi-dimensional ranking engine indexing verified GitHub
-    </text>
-    <text x="0" y="126" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="15" font-weight="400" fill="#615d59" line-height="24">
-      activity, LeetCode milestones, CGPA, and portfolio achievements.
-    </text>
-    <text x="0" y="148" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="15" font-weight="400" fill="#615d59" line-height="24">
-      Sub-millisecond Redis ZSET indexing with real-time WebSocket sync.
-    </text>
+    <!-- Display Title -->
+    <text x="0" y="96" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="52" font-weight="800" fill="#191919" letter-spacing="-1.4">Student Leaderboard</text>
 
-    <!-- Notion-Styled Feature Status Pills -->
-    <g transform="translate(0, 192)">
-      <!-- Pill 1: Live Sync -->
-      <g transform="translate(0, 0)">
-        <rect width="112" height="32" rx="16" fill="#ffffff" stroke="#e6e6e6" stroke-width="1" filter="url(#pill-shadow)" />
-        <circle cx="16" cy="16" r="4" fill="#10b981" />
-        <path d="M 28 16 L 33 11 L 33 15 L 37 15 L 32 21 L 32 17 Z" fill="#10b981" />
-        <text x="42" y="20" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12" font-weight="600" fill="#191919">Live Sync</text>
-      </g>
+    <!-- Plain-Language Promise -->
+    <text x="0" y="142" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="22" font-weight="400" fill="#615d59">Verify student proof, detect tampered PDFs, and</text>
+    <text x="0" y="172" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="22" font-weight="400" fill="#615d59">rank engineering talent without metric spam.</text>
 
-      <!-- Pill 2: 65 Verified Tests -->
-      <g transform="translate(122, 0)">
-        <rect width="134" height="32" rx="16" fill="#ffffff" stroke="#e6e6e6" stroke-width="1" filter="url(#pill-shadow)" />
-        <path d="M 14 16 L 18 20 L 26 12" fill="none" stroke="#0075de" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-        <text x="32" y="20" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12" font-weight="600" fill="#191919">65 Tests Green</text>
-      </g>
+    <!-- Verified Proof Metrics Strip -->
+    <g transform="translate(0, 212)">
+      <rect width="276" height="66" rx="12" fill="#ffffff" stroke="#e6e6e6" stroke-width="1.2" filter="url(#card-shadow)" />
+      <circle cx="22" cy="24" r="5" fill="#10b981" />
+      <text x="36" y="30" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="20" font-weight="700" fill="#191919">304 Tests Green</text>
+      <text x="20" y="53" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#615d59">40 Suites • Ruff + Oxlint</text>
 
-      <!-- Pill 3: Anti-Gaming Saturation Math -->
-      <g transform="translate(266, 0)">
-        <rect width="144" height="32" rx="16" fill="#ffffff" stroke="#e6e6e6" stroke-width="1" filter="url(#pill-shadow)" />
-        <text x="14" y="20" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12" font-weight="600" fill="#191919">🛡️ Anti-Gaming S(x)</text>
-      </g>
-    </g>
-
-    <!-- Tech Stack Monospace Badge Row -->
-    <g transform="translate(0, 252)">
-      <text x="0" y="16" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" fill="#888580" letter-spacing="0.5">BUILT WITH</text>
-      
-      <!-- Tech tags -->
-      <rect x="76" y="2" width="86" height="22" rx="4" fill="#ffffff" stroke="#e6e6e6" stroke-width="1" />
-      <text x="85" y="17" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#31302e">FastAPI 0.111</text>
-
-      <rect x="170" y="2" width="70" height="22" rx="4" fill="#ffffff" stroke="#e6e6e6" stroke-width="1" />
-      <text x="179" y="17" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#31302e">React 19</text>
-
-      <rect x="248" y="2" width="98" height="22" rx="4" fill="#ffffff" stroke="#e6e6e6" stroke-width="1" />
-      <text x="257" y="17" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#31302e">PostgreSQL 16</text>
-
-      <rect x="354" y="2" width="60" height="22" rx="4" fill="#ffffff" stroke="#e6e6e6" stroke-width="1" />
-      <text x="363" y="17" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#31302e">Redis 7</text>
-
-      <rect x="422" y="2" width="82" height="22" rx="4" fill="#ffffff" stroke="#e6e6e6" stroke-width="1" />
-      <text x="431" y="17" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#31302e">Tailwind v4</text>
+      <rect x="292" width="292" height="66" rx="12" fill="#ffffff" stroke="#e6e6e6" stroke-width="1.2" filter="url(#card-shadow)" />
+      <circle cx="314" cy="24" r="5" fill="#0075de" />
+      <text x="328" y="30" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="20" font-weight="700" fill="#191919">2 ONNX Models</text>
+      <text x="312" y="53" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#615d59">11.6 MB CPU • Colab T4</text>
     </g>
   </g>
 
-  <!-- ================= RIGHT: Interactive Showcase & Podium Mock ================= -->
-  <g id="project-proof" transform="translate(636, 40)">
-    <!-- Container Card (Notion Card Style) -->
-    <rect width="508" height="340" rx="16" fill="#ffffff" stroke="#e6e6e6" stroke-width="1" filter="url(#card-shadow)" />
+  <!-- ================= RIGHT: Real Verification Pipeline Proof ================= -->
+  <g id="project-proof" transform="translate(664, 40)">
+    <rect width="488" height="330" rx="16" fill="#ffffff" stroke="#e6e6e6" stroke-width="1.5" filter="url(#card-shadow)" />
 
-    <!-- Card Header / Window Controls -->
-    <g transform="translate(20, 20)">
-      <circle cx="0" cy="0" r="4.5" fill="#f43f5e" />
-      <circle cx="14" cy="0" r="4.5" fill="#f59e0b" />
-      <circle cx="28" cy="0" r="4.5" fill="#10b981" />
-      <text x="48" y="4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12" font-weight="600" fill="#615d59">University Top-3 Grand Podium</text>
-      
-      <!-- Verified Badge Counter -->
-      <g transform="translate(360, -9)">
-        <rect width="96" height="24" rx="12" fill="#f6f5f4" stroke="#e6e6e6" stroke-width="1" />
-        <text x="14" y="16" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="11" font-weight="600" fill="#191919">👥 87 Verified</text>
-      </g>
+    <!-- Header -->
+    <text x="24" y="36" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="700" fill="#213183">VERIFICATION PIPELINE</text>
+    <text x="464" y="36" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#615d59">S(x)=100(1-e^-x/K)</text>
+    <line x1="24" y1="50" x2="464" y2="50" stroke="#e6e6e6" stroke-width="1" />
+
+    <!-- Stage 1 -->
+    <g transform="translate(24, 66)">
+      <rect width="440" height="62" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1" />
+      <text x="16" y="27" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="20" font-weight="700" fill="#191919">1. OCR + Forensics</text>
+      <text x="16" y="50" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#615d59">PyMuPDF • OCR • tamper_clf</text>
+      <rect x="330" y="16" width="96" height="30" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1" />
+      <text x="378" y="37" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="700" fill="#047857">ECE 0.006</text>
     </g>
 
-    <!-- Podium Visual Representation -->
-    <g transform="translate(20, 52)">
-      <!-- Silver Card (Rank #2, Left) -->
-      <g transform="translate(10, 56)">
-        <rect width="140" height="186" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
-        <rect x="0" y="0" width="140" height="28" rx="12" fill="url(#silver-grad)" opacity="0.8" />
-        <rect x="0" y="16" width="140" height="12" fill="url(#silver-grad)" opacity="0.8" />
-        <text x="70" y="18" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12" font-weight="800" fill="#475569">#2 SILVER</text>
-        
-        <!-- Avatar & Name -->
-        <circle cx="70" cy="54" r="18" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.5" />
-        <text x="70" y="59" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="13" font-weight="700" fill="#475569">AC</text>
-        
-        <text x="70" y="88" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="13" font-weight="700" fill="#191919">Aarav C.</text>
-        <text x="70" y="103" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="10" font-weight="500" fill="#615d59">BTech ECE '27</text>
-        
-        <rect x="25" y="118" width="90" height="24" rx="12" fill="#f1f5f9" />
-        <text x="70" y="134" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700" fill="#1e293b">78.4 pts</text>
-        
-        <text x="70" y="162" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="10" font-weight="600" fill="#10b981">▲ +2 ranks</text>
-      </g>
-
-      <!-- Gold Card (Rank #1, Center, Elevated) -->
-      <g transform="translate(164, 16)">
-        <rect width="144" height="226" rx="14" fill="#ffffff" stroke="#f59e0b" stroke-width="2" filter="url(#card-shadow)" />
-        <rect x="0" y="0" width="144" height="32" rx="14" fill="url(#gold-grad)" />
-        <rect x="0" y="18" width="144" height="14" fill="url(#gold-grad)" />
-        <text x="72" y="21" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="13" font-weight="900" fill="#b45309">🏆 #1 CHAMPION</text>
-        
-        <!-- Avatar & Name -->
-        <circle cx="72" cy="62" r="22" fill="#fef3c7" stroke="#f59e0b" stroke-width="2" />
-        <text x="72" y="68" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="16" font-weight="800" fill="#b45309">DS</text>
-        
-        <text x="72" y="100" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="14" font-weight="800" fill="#191919">Demo Student</text>
-        <text x="72" y="116" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="11" font-weight="500" fill="#615d59">BTech CSE '26</text>
-        
-        <!-- Score Pill -->
-        <rect x="22" y="132" width="100" height="28" rx="14" fill="#fef3c7" stroke="#fde68a" stroke-width="1" />
-        <text x="72" y="151" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="800" fill="#b45309">82.5 pts</text>
-        
-        <!-- Badges mini indicators -->
-        <g transform="translate(24, 172)">
-          <rect width="44" height="18" rx="4" fill="#ede9fe" />
-          <text x="22" y="13" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="9" font-weight="700" fill="#6d28d9">AWS Pro</text>
-
-          <rect x="52" y="0" width="44" height="18" rx="4" fill="#ecfdf5" />
-          <text x="74" y="13" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="9" font-weight="700" fill="#047857">9.0+ CGPA</text>
-        </g>
-        
-        <text x="72" y="210" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="10" font-weight="600" fill="#0075de">Verified Portfolio ✦</text>
-      </g>
-
-      <!-- Bronze Card (Rank #3, Right) -->
-      <g transform="translate(322, 68)">
-        <rect width="140" height="174" rx="12" fill="#ffffff" stroke="#fed7aa" stroke-width="1.5" />
-        <rect x="0" y="0" width="140" height="28" rx="12" fill="url(#bronze-grad)" opacity="0.8" />
-        <rect x="0" y="16" width="140" height="12" fill="url(#bronze-grad)" opacity="0.8" />
-        <text x="70" y="18" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12" font-weight="800" fill="#9a3412">#3 BRONZE</text>
-        
-        <!-- Avatar & Name -->
-        <circle cx="70" cy="52" r="18" fill="#ffedd5" stroke="#fb923c" stroke-width="1.5" />
-        <text x="70" y="57" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="13" font-weight="700" fill="#9a3412">PR</text>
-        
-        <text x="70" y="86" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="13" font-weight="700" fill="#191919">Priya R.</text>
-        <text x="70" y="101" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="10" font-weight="500" fill="#615d59">BCA '26</text>
-        
-        <rect x="25" y="114" width="90" height="24" rx="12" fill="#fff7ed" />
-        <text x="70" y="130" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700" fill="#c2410c">74.1 pts</text>
-        
-        <text x="70" y="154" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="10" font-weight="600" fill="#64748b">Stable =</text>
-      </g>
+    <!-- Stage 2 -->
+    <g transform="translate(24, 138)">
+      <rect width="440" height="62" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1" />
+      <text x="16" y="27" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="20" font-weight="700" fill="#191919">2. BERT Guard + AST</text>
+      <text x="16" y="50" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#615d59">INT8 ONNX • ast.parse • BM25</text>
+      <rect x="330" y="16" width="96" height="30" rx="8" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1" />
+      <text x="378" y="37" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="700" fill="#1d4ed8">F1 0.985</text>
     </g>
 
-    <!-- Bottom Saturation Math Ribbon -->
-    <g transform="translate(20, 298)">
-      <rect width="468" height="30" rx="8" fill="#f6f5f4" stroke="#e6e6e6" stroke-width="1" />
-      <text x="14" y="20" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" fill="#615d59">
-        FORMULA: Score = 100 × (1 - e<tspan dy="-3" font-size="9">-x/K</tspan><tspan dy="3" font-size="11">) • Diminishing returns prevents spamming</tspan>
-      </text>
+    <!-- Stage 3 -->
+    <g transform="translate(24, 210)">
+      <rect width="440" height="62" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1" />
+      <text x="16" y="27" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="20" font-weight="700" fill="#191919">3. Policy + Ranking</text>
+      <text x="16" y="50" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#615d59">Offer Hold • 0.70 Decay • ZSET</text>
+      <rect x="330" y="16" width="96" height="30" rx="8" fill="#fffbeb" stroke="#fde68a" stroke-width="1" />
+      <text x="378" y="37" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="700" fill="#b45309">5-6pt Cap</text>
+    </g>
+
+    <!-- Outcome Legend -->
+    <g transform="translate(24, 290)">
+      <circle cx="8" cy="12" r="5" fill="#10b981" />
+      <text x="20" y="18" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="600" fill="#047857">VERIFIED</text>
+
+      <circle cx="136" cy="12" r="5" fill="#d97706" />
+      <text x="148" y="18" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="600" fill="#b45309">OFFER HOLD (0)</text>
+
+      <circle cx="316" cy="12" r="5" fill="#e11d48" />
+      <text x="328" y="18" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="600" fill="#be123c">TAMPERED</text>
     </g>
   </g>
 </svg>
