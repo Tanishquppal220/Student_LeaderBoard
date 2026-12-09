@@ -129,6 +129,18 @@ flowchart TB
     - Offer-letter-only internship (`proof_stage == "offer_letter"` or offer-only OCR phrases without completion/joining proof) → **`NEEDS_CLARIFICATION` (`0.0` pts)** instead of awarding full prestige points for unattended offers.
     - Self-declared stipend ignored unless verified in document; unpaid joining proof is capped at **`5.0–6.0` pts**, unlocking up to **`22.0` pts** *only* with a forensically clean LOR and/or substantive `work_summary` verified by the INT8 BERT substance head + length/diversity checks.
 
+### 3.9 Dataset Inventory & Exact Sample Counts
+
+| Target Component | Source Dataset | Samples Used | Split / Label Breakdown | Role in Pipeline |
+|---|---|---|---|---|
+| **INT8 BERT Guard & Substance** (`nlp_guard_and_substance.onnx`) | [`deepset/prompt-injections`](https://huggingface.co/datasets/deepset/prompt-injections) | **662** | `546` train + `116` test | Public prompt-injection benchmark |
+| | [`xTRam1/safe-guard-prompt-injection`](https://huggingface.co/datasets/xTRam1/safe-guard-prompt-injection) | **4,500** | `3,500` train + `1,000` test | Diverse jailbreak & override attacks |
+| | Domain-Curated Corpus (`train_text_guard_colab.py`) | **2,700** | `665` domain injections + `700` benign README/OCR/code hard negatives + `675` substantive summaries + `660` vague/boilerplate summaries | Domain adaptation + `work_substance` head |
+| | **Combined Total** | **7,862** | `5,319` train / `1,005` val / `1,538` test (`3,178` inj+ / `4,684` inj-; `675` sub+ / `660` sub-) | Dual-head prompt injection + work substance |
+| **Document Tamper Classifier** (`tamper_clf.onnx`) | Programmatic PDF + Image Corpus (`train_tamper_colab.py`) | **2,530** | `1,771` train / `379` val / `380` test (`52.17%` tampered positives across PDF & image attack families) | 24-feature metadata, layout, ELA & blur classification |
+| | `Scam-AI/AIForge-Doc-v1` (Hugging Face) | **0** | Attempted, gated (`DatasetNotFoundError`), triggered fallback | Intended real image forgery supplement (requires HF auth) |
+| **Zero-Shot / Classical NLP** (`document_extractor`, `name_matching`, `skill_extractor`, `readme_alignment`, `text_similarity`) | No custom training dataset required | **N/A** | Pretrained `RapidOCR` ONNX + deterministic `ast.parse`, `BM25Okapi`, `TfidfVectorizer`, `RapidFuzz` | OCR, name matching, skill normalization, AST-README alignment, near-dup & search |
+
 ---
 
 ## 4. Honest Limitations & Scientific Rigor (State These Upfront!)
