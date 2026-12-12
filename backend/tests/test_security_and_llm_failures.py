@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from unittest.mock import AsyncMock, patch
 
@@ -11,7 +12,13 @@ from app.core.database import AsyncSessionLocal
 from app.core.llm.base import LLMProviderError
 from app.core.llm.bedrock_provider import BedrockLLMProvider
 from app.core.llm.openai_provider import OpenAICompatibleProvider
-from app.core.redis import get_redis
+from app.core.redis import (
+    enqueue_evaluation_job,
+    get_redis,
+    init_evaluation_stream,
+    read_evaluation_stream_batch,
+    reclaim_stale_evaluation_jobs,
+)
 from app.core.security import create_access_token, get_password_hash
 from app.models.achievements import (
     AchievementClarification,
@@ -379,3 +386,70 @@ async def test_enqueue_failure_resets_processing_status_to_pending():
     assert proj.verification_status == VerificationStatus.PENDING.value
     assert proj.ai_evaluation["status"] == "QUEUE_ERROR"
     mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_worker_cancellation_leaves_job_unacked_and_xautoclaim_reclaims_it():
+    suffix = uuid.uuid4().hex[:8]
+    stream_key = f"stream:test-reclaim:{suffix}"
+    group_name = f"group-{suffix}"
+    job = {
+        "achievement_type": "project",
+        "achievement_id": str(uuid.uuid4()),
+        "student_id": str(uuid.uuid4()),
+    }
+
+    redis_client = await get_redis()
+    try:
+        await init_evaluation_stream(stream_key=stream_key, group_name=group_name)
+        msg_id = await enqueue_evaluation_job(job, stream_key=stream_key)
+        assert msg_id
+
+        # Dead consumer reads job without ACKing
+        batch = await read_evaluation_stream_batch(
+            consumer_name="dead-worker",
+            count=1,
+            block_ms=50,
+            stream_key=stream_key,
+            group_name=group_name,
+        )
+        assert len(batch) == 1
+        await asyncio.sleep(0.05)
+
+        reclaimed = await reclaim_stale_evaluation_jobs(
+            consumer_name="recovered-worker",
+            min_idle_ms=10,
+            stream_key=stream_key,
+            group_name=group_name,
+        )
+        assert len(reclaimed) == 1
+        assert reclaimed[0][0] == msg_id
+        assert reclaimed[0][1]["achievement_id"] == job["achievement_id"]
+    finally:
+        await redis_client.delete(stream_key)
+
+    # Worker cancellation must not XACK an unfinished job, and duplicate msg_id dispatch is skipped
+    worker = EvaluationWorker(consumer_name="cancel-worker", concurrency=2)
+    started = asyncio.Event()
+
+    async def slow_job(mid, payload):
+        started.set()
+        await asyncio.sleep(10)
+
+    ack_mock = AsyncMock()
+    with (
+        patch.object(worker, "process_job", side_effect=slow_job),
+        patch("app.workers.evaluation_worker.ack_evaluation_job", new=ack_mock),
+    ):
+        worker._dispatch_jobs([("1700-0", job), ("1700-0", job)])
+        assert len(worker._active_tasks) == 1
+        assert "1700-0" in worker._in_flight_msg_ids
+        await started.wait()
+
+        task = next(iter(worker._active_tasks))
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        ack_mock.assert_not_awaited()
+        assert "1700-0" not in worker._in_flight_msg_ids

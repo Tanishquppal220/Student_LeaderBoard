@@ -444,7 +444,7 @@ async def read_evaluation_stream_batch(
 
 async def reclaim_stale_evaluation_jobs(
     consumer_name: str,
-    min_idle_ms: int = 60000,
+    min_idle_ms: int = 300000,
     count: int = 10,
     stream_key: Optional[str] = None,
     group_name: Optional[str] = None,

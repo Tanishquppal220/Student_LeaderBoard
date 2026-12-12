@@ -97,6 +97,7 @@ class EvaluationWorker:
         self.semaphore = asyncio.Semaphore(self.concurrency)
         self.running = False
         self._active_tasks: Set[asyncio.Task] = set()
+        self._in_flight_msg_ids: Set[str] = set()
 
     async def start(self, stop_event: Optional[asyncio.Event] = None):
         """Main consumer loop reading and dispatching evaluation tasks."""
@@ -119,16 +120,21 @@ class EvaluationWorker:
 
             try:
                 now = asyncio.get_running_loop().time()
-                if now - last_reclaim_at >= 30.0:
+                if now - last_reclaim_at >= 60.0:
                     self._dispatch_jobs(
                         await reclaim_stale_evaluation_jobs(self.consumer_name)
                     )
                     last_reclaim_at = now
 
-                # Read batch of messages from stream (blocking up to 2 seconds)
+                free_slots = self.concurrency - len(self._active_tasks)
+                if free_slots <= 0:
+                    await asyncio.sleep(0.1)
+                    continue
+
+                # Read at most available worker slots to avoid leaving jobs idle in Redis PEL
                 messages = await read_evaluation_stream_batch(
                     consumer_name=self.consumer_name,
-                    count=5,
+                    count=min(5, free_slots),
                     block_ms=2000,
                 )
 
@@ -150,33 +156,47 @@ class EvaluationWorker:
         await self.stop()
 
     def _dispatch_jobs(self, messages: list[tuple[str, Dict[str, Any]]]) -> None:
-        """Schedule evaluation tasks while retaining strong references until completion."""
+        """Schedule evaluation tasks while deduplicating in-flight messages."""
         for msg_id, payload in messages:
+            if msg_id in self._in_flight_msg_ids:
+                continue
+            self._in_flight_msg_ids.add(msg_id)
             task = asyncio.create_task(self._safe_dispatch(msg_id, payload))
             self._active_tasks.add(task)
             task.add_done_callback(self._active_tasks.discard)
 
     async def _safe_dispatch(self, msg_id: str, payload: Dict[str, Any]):
-        """Acquires concurrency semaphore and handles job execution and acknowledgment."""
-        async with self.semaphore:
-            try:
-                await self.process_job(msg_id, payload)
-            except Exception as exc:
-                logger.error(
-                    "Failed processing evaluation job %s: %s",
-                    msg_id,
-                    exc,
-                    exc_info=True,
-                )
-                await move_to_failed_evaluation_stream(
-                    payload,
-                    {
-                        "error_type": type(exc).__name__,
-                        "message": str(exc),
-                    },
-                )
-            finally:
-                # ACK primary message after completion or dead-letter persistence
+        """Acquires concurrency semaphore and acknowledges completed or dead-lettered jobs."""
+        should_ack = False
+        try:
+            async with self.semaphore:
+                try:
+                    await self.process_job(msg_id, payload)
+                    should_ack = True
+                except Exception as exc:
+                    logger.error(
+                        "Failed processing evaluation job %s: %s",
+                        msg_id,
+                        exc,
+                        exc_info=True,
+                    )
+                    moved_id = await move_to_failed_evaluation_stream(
+                        payload,
+                        {
+                            "error_type": type(exc).__name__,
+                            "message": str(exc),
+                        },
+                    )
+                    should_ack = bool(moved_id)
+        except asyncio.CancelledError:
+            logger.warning(
+                "Evaluation job %s cancelled during shutdown; leaving un-ACKed for XAUTOCLAIM.",
+                msg_id,
+            )
+            raise
+        finally:
+            self._in_flight_msg_ids.discard(msg_id)
+            if should_ack:
                 await ack_evaluation_job(msg_id)
 
     async def process_job(self, msg_id: str, payload: Dict[str, Any]):
