@@ -24,6 +24,7 @@ from app.services.nlp.document_forensics import (
     ForensicReport,
     analyze_document_forensics_async,
 )
+from app.services.nlp.name_matching import is_placeholder_name
 from app.services.nlp.text_classifiers import classify_text_async
 
 logger = logging.getLogger(__name__)
@@ -202,27 +203,33 @@ Document Forensics: {forensic_summary}
             coerce_llm_text(raw_result.get("clarification_prompt")) or None
         )
 
+        was_tampered = bool(is_tampered or tamper_risk >= HIGH_TAMPER_THRESHOLD)
         if fraud_flag:
             score = 0.0
             confidence = 0.95
             clarification_prompt = None
-            if is_tampered or tamper_risk >= HIGH_TAMPER_THRESHOLD:
+            if was_tampered:
                 justification = (
                     "Document Tampering Detected: Hackathon certificate exhibits visual or "
                     f"structural editing anomalies (forensic_score={tamper_risk:.2f})."
                 )
 
-        if profile_name and extracted_name:
+        if (
+            profile_name
+            and isinstance(extracted_name, str)
+            and not is_placeholder_name(extracted_name)
+        ):
             similarity = calculate_name_similarity(profile_name, extracted_name)
             if similarity < 0.60:
                 fraud_flag = True
                 confidence = 0.95
                 score = 0.0
                 clarification_prompt = None
-                justification = (
-                    f"Identity Mismatch: Hackathon certificate recipient '{extracted_name}' does not match "
-                    f"student profile name '{profile_name}' (similarity: {similarity:.2f})."
-                )
+                if not was_tampered:
+                    justification = (
+                        f"Identity Mismatch: Hackathon certificate recipient '{extracted_name}' does not match "
+                        f"student profile name '{profile_name}' (similarity: {similarity:.2f})."
+                    )
             elif not fraud_flag and 0.60 <= similarity < 0.85:
                 confidence = 0.75
                 clarification_prompt = (

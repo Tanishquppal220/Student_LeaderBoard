@@ -111,7 +111,11 @@ class EvaluationWorker:
 
         # Ensure Redis Stream group exists and reclaim any stalled mid-flight jobs
         await init_evaluation_stream()
-        self._dispatch_jobs(await reclaim_stale_evaluation_jobs(self.consumer_name))
+        self._dispatch_jobs(
+            await reclaim_stale_evaluation_jobs(
+                self.consumer_name, count=self.concurrency
+            )
+        )
         last_reclaim_at = asyncio.get_running_loop().time()
 
         while self.running:
@@ -119,17 +123,23 @@ class EvaluationWorker:
                 break
 
             try:
-                now = asyncio.get_running_loop().time()
-                if now - last_reclaim_at >= 60.0:
-                    self._dispatch_jobs(
-                        await reclaim_stale_evaluation_jobs(self.consumer_name)
-                    )
-                    last_reclaim_at = now
-
                 free_slots = self.concurrency - len(self._active_tasks)
                 if free_slots <= 0:
                     await asyncio.sleep(0.1)
                     continue
+
+                now = asyncio.get_running_loop().time()
+                if now - last_reclaim_at >= 60.0:
+                    self._dispatch_jobs(
+                        await reclaim_stale_evaluation_jobs(
+                            self.consumer_name, count=free_slots
+                        )
+                    )
+                    last_reclaim_at = now
+                    free_slots = self.concurrency - len(self._active_tasks)
+                    if free_slots <= 0:
+                        await asyncio.sleep(0.1)
+                        continue
 
                 # Read at most available worker slots to avoid leaving jobs idle in Redis PEL
                 messages = await read_evaluation_stream_batch(

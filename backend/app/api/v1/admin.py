@@ -11,6 +11,7 @@ from app.api.deps import require_admin
 from app.api.v1.students import _fetch_full_profile
 from app.core.database import get_db
 from app.core.redis import (
+    enqueue_evaluation_job,
     list_failed_evaluation_jobs,
     publish_leaderboard_event,
     requeue_failed_evaluation_jobs,
@@ -590,15 +591,58 @@ async def triage_action(
         )
 
 
+async def _collect_queue_error_achievements(
+    db: AsyncSession, limit: int
+) -> list[tuple[str, Any]]:
+    """Return PENDING achievements whose enqueue failed (ai_evaluation.status == QUEUE_ERROR)."""
+    matches: list[tuple[str, Any]] = []
+    for model_cls, ach_type in ADMIN_CATEGORY_MAP.values():
+        remaining = limit - len(matches)
+        if remaining <= 0:
+            break
+        stmt = (
+            select(model_cls)
+            .where(
+                model_cls.verification_status == VerificationStatus.PENDING.value,
+                model_cls.ai_evaluation["status"].as_string() == "QUEUE_ERROR",
+            )
+            .limit(remaining)
+        )
+        rows = (await db.execute(stmt)).scalars().all()
+        matches.extend((ach_type, row) for row in rows)
+    return matches
+
+
 @router.get(
     "/evaluations/failed",
     summary="List failed AI evaluation jobs awaiting replay (Admin only)",
 )
 async def get_failed_evaluations(
     limit: int = Query(100, ge=1, le=500),
+    db: AsyncSession = Depends(get_db),
 ):
-    """Return jobs moved to the dead-letter stream after LLM provider or worker failures."""
+    """Return jobs moved to the dead-letter stream or stranded by Redis queue outages."""
     jobs = await list_failed_evaluation_jobs(count=limit)
+    seen_ids = {str(j.get("achievement_id")) for j in jobs if j.get("achievement_id")}
+    queue_errors = await _collect_queue_error_achievements(db, limit)
+    for ach_type, rec in queue_errors:
+        if len(jobs) >= limit:
+            break
+        ach_id = str(rec.id)
+        if ach_id in seen_ids:
+            continue
+        seen_ids.add(ach_id)
+        ai_eval = rec.ai_evaluation if isinstance(rec.ai_evaluation, dict) else {}
+        jobs.append(
+            {
+                "failed_msg_id": f"queue-error:{ach_type}:{ach_id}",
+                "achievement_type": ach_type,
+                "achievement_id": ach_id,
+                "student_id": str(rec.student_id),
+                "failed_at": rec.updated_at.isoformat() if rec.updated_at else None,
+                "error": ai_eval.get("error"),
+            }
+        )
     return {"count": len(jobs), "items": jobs}
 
 
@@ -611,13 +655,15 @@ async def retry_failed_evaluations(
     current_admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Reset failed jobs in DB first, then move them back onto stream:evaluations."""
+    """Reset failed and QUEUE_ERROR jobs in DB first, then enqueue them onto stream:evaluations."""
     failed_jobs = await list_failed_evaluation_jobs(count=limit)
-    if not failed_jobs:
+    queue_error_rows = await _collect_queue_error_achievements(db, limit)
+    if not failed_jobs and not queue_error_rows:
         return {"requeued_count": 0, "items": []}
 
     type_to_model = {ach_type: model_cls for model_cls, ach_type in ADMIN_CATEGORY_MAP.values()}
     allowed_msg_ids: set[str] = set()
+    redis_ach_ids: set[str] = set()
 
     for job in failed_jobs:
         msg_id = str(job.get("failed_msg_id") or "")
@@ -625,6 +671,8 @@ async def retry_failed_evaluations(
             allowed_msg_ids.add(msg_id)
         ach_type = str(job.get("achievement_type", "")).lower().strip()
         ach_id_raw = job.get("achievement_id")
+        if ach_id_raw:
+            redis_ach_ids.add(str(ach_id_raw))
         model_cls = type_to_model.get(ach_type)
         if not model_cls or not ach_id_raw:
             continue
@@ -639,12 +687,47 @@ async def retry_failed_evaluations(
             rec.verification_status = VerificationStatus.PENDING.value
             rec.ai_evaluation = {"status": "REQUEUED_BY_ADMIN"}
 
+    pending_queue_error_jobs: list[tuple[Any, dict[str, str]]] = []
+    for ach_type, rec in queue_error_rows:
+        if str(rec.id) in redis_ach_ids:
+            continue
+        rec.verification_status = VerificationStatus.PENDING.value
+        rec.ai_evaluation = {"status": "REQUEUED_BY_ADMIN"}
+        pending_queue_error_jobs.append(
+            (
+                rec,
+                {
+                    "achievement_type": ach_type,
+                    "achievement_id": str(rec.id),
+                    "student_id": str(rec.student_id),
+                },
+            )
+        )
+
     # Commit DB status reset before pushing onto Redis so workers never race ahead of commit
     await db.commit()
-    requeued = await requeue_failed_evaluation_jobs(
-        count=limit,
-        allowed_msg_ids=allowed_msg_ids,
+    requeued = (
+        await requeue_failed_evaluation_jobs(
+            count=limit,
+            allowed_msg_ids=allowed_msg_ids,
+        )
+        if failed_jobs
+        else []
     )
+    for rec, clean_job in pending_queue_error_jobs:
+        new_id = await enqueue_evaluation_job(clean_job)
+        if new_id:
+            requeued.append({"new_msg_id": new_id, **clean_job})
+        else:
+            rec.ai_evaluation = {
+                "status": "QUEUE_ERROR",
+                "error": {
+                    "error_type": "queue_unavailable",
+                    "message": "Background evaluation queue is temporarily unavailable.",
+                },
+                "justification": "Queued evaluation failed to dispatch to Redis Streams.",
+            }
+            await db.commit()
     logger.info(
         "Admin %s replayed %d failed evaluation jobs onto the queue.",
         current_admin.email,

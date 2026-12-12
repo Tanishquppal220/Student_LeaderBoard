@@ -453,3 +453,108 @@ async def test_worker_cancellation_leaves_job_unacked_and_xautoclaim_reclaims_it
 
         ack_mock.assert_not_awaited()
         assert "1700-0" not in worker._in_flight_msg_ids
+
+
+@pytest.mark.asyncio
+async def test_admin_replay_recovers_queue_error_achievements(client: AsyncClient):
+    suffix = uuid.uuid4().hex[:6]
+    email = f"queue_err.{suffix}@univ.edu"
+    password = "Password123!"
+    await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": email,
+            "password": password,
+            "name": "Queue Error Student",
+            "registration_number": f"2026{int(uuid.uuid4().int % 1000000):06d}",
+            "program": "BTech",
+            "branch": "CSE",
+            "batch": 2026,
+        },
+    )
+    tok = (
+        await client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    ).json()["access_token"]
+    stu_headers = {"Authorization": f"Bearer {tok}"}
+
+    with patch(
+        "app.api.v1.students.enqueue_evaluation_job",
+        new=AsyncMock(return_value=""),
+    ):
+        proj_res = await client.post(
+            "/api/v1/students/me/projects",
+            headers=stu_headers,
+            json={"title": "Stranded Queue Project", "tech_stack": ["Python"]},
+        )
+    assert proj_res.status_code == 201
+    proj_id = proj_res.json()["id"]
+    assert proj_res.json()["ai_evaluation"]["status"] == "QUEUE_ERROR"
+
+    admin_id = uuid.uuid4()
+    async with AsyncSessionLocal() as session:
+        session.add(
+            User(
+                id=admin_id,
+                email=f"admin.qerr.{suffix}@univ.edu",
+                password_hash=get_password_hash("AdminPass123!"),
+                role=UserRole.ADMIN,
+            )
+        )
+        await session.commit()
+    admin_headers = {
+        "Authorization": f"Bearer {create_access_token({'sub': str(admin_id), 'role': 'admin'})}"
+    }
+
+    failed_res = await client.get("/api/v1/admin/evaluations/failed", headers=admin_headers)
+    assert failed_res.status_code == 200
+    assert any(item["achievement_id"] == proj_id for item in failed_res.json()["items"])
+
+    retry_res = await client.post(
+        "/api/v1/admin/evaluations/retry-failed", headers=admin_headers
+    )
+    assert retry_res.status_code == 200
+    assert any(item["achievement_id"] == proj_id for item in retry_res.json()["items"])
+
+    async with AsyncSessionLocal() as session:
+        proj = (
+            await session.execute(select(Project).where(Project.id == uuid.UUID(proj_id)))
+        ).scalar_one()
+        assert proj.ai_evaluation["status"] == "REQUEUED_BY_ADMIN"
+
+
+@pytest.mark.asyncio
+async def test_hackathon_placeholder_name_not_flagged_as_fraud():
+    from types import SimpleNamespace
+
+    from app.services.evaluators.hackathon_evaluator import HackathonEvaluator
+
+    mock_client = AsyncMock()
+    mock_client.generate_json = AsyncMock(
+        return_value={
+            "student_name": "N/A",
+            "tier": 2,
+            "score_awarded": 32.0,
+            "confidence_score": 0.90,
+            "fraud_flag": False,
+            "is_tampered_or_edited": False,
+            "justification": "Verified inter-collegiate finalist.",
+        }
+    )
+    hack = SimpleNamespace(
+        id=uuid.uuid4(),
+        name="HackMIT Regional",
+        organizer="MIT",
+        year=2026,
+        position="Finalist",
+        prize_amount=None,
+        document_path=None,
+        document_mime_type=None,
+    )
+    profile = SimpleNamespace(id=uuid.uuid4(), name="Aarav Sharma")
+    with patch(
+        "app.services.evaluators.hackathon_evaluator.get_llm_client",
+        return_value=mock_client,
+    ):
+        res = await HackathonEvaluator().evaluate(hack, profile)
+    assert res.fraud_flag is False
+    assert res.score_awarded == 32.0

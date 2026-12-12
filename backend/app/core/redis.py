@@ -125,21 +125,6 @@ async def set_cooldown(key: str, cooldown_seconds: int = 3600) -> bool:
         return False
 
 
-async def check_and_set_cooldown(
-    key: str, cooldown_seconds: int = 3600
-) -> Tuple[bool, int]:
-    """
-    Check if a rate-limiting cooldown is active.
-    If not active, sets the cooldown.
-    Returns (can_proceed, seconds_remaining).
-    """
-    ttl = await get_cooldown_remaining(key)
-    if ttl > 0:
-        return False, ttl
-    await set_cooldown(key, cooldown_seconds)
-    return True, 0
-
-
 # ============================================================================
 # Redis Sorted Set (ZSET) Leaderboard Indexing
 # ============================================================================

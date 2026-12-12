@@ -149,3 +149,28 @@ async def test_export_students_csv_sort_by_limit_and_case_insensitive_branch(
         params={"sort_by": "invalid_field"},
     )
     assert bad_sort.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_export_students_csv_neutralizes_formula_injection(client: AsyncClient):
+    """Verify formula-like student cells are prefixed with a single quote in CSV output."""
+    admin_headers = await _create_admin_and_get_auth(client)
+    branch = f"CSV-Sec-{uuid.uuid4().hex[:6]}"
+    await _create_test_student(
+        "=CMD('calc')",
+        f"2026{int(uuid.uuid4().int % 100000):05d}",
+        "BTech",
+        branch,
+        2026,
+        9.0,
+    )
+
+    res = await client.get(
+        "/api/v1/export/students/csv",
+        headers=admin_headers,
+        params={"branch": branch},
+    )
+    assert res.status_code == 200
+    rows = list(csv.DictReader(io.StringIO(res.text)))
+    assert len(rows) == 1
+    assert rows[0]["Full Name"].startswith("'=CMD(")
