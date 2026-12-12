@@ -103,6 +103,28 @@ async def publish_leaderboard_event(event_type: str, payload: Dict[str, Any]) ->
         return False
 
 
+async def get_cooldown_remaining(key: str) -> int:
+    """Return remaining cooldown TTL in seconds (0 when no cooldown is active)."""
+    try:
+        client = await get_redis()
+        ttl = await client.ttl(key)
+        return int(ttl) if ttl and ttl > 0 else 0
+    except Exception as e:
+        logger.warning("Redis cooldown read failed for key %s: %s", key, e)
+        return 0
+
+
+async def set_cooldown(key: str, cooldown_seconds: int = 3600) -> bool:
+    """Activate a rate-limiting cooldown key for `cooldown_seconds`."""
+    try:
+        client = await get_redis()
+        await client.set(key, "1", ex=cooldown_seconds)
+        return True
+    except Exception as e:
+        logger.warning("Redis cooldown set failed for key %s: %s", key, e)
+        return False
+
+
 async def check_and_set_cooldown(
     key: str, cooldown_seconds: int = 3600
 ) -> Tuple[bool, int]:
@@ -111,19 +133,11 @@ async def check_and_set_cooldown(
     If not active, sets the cooldown.
     Returns (can_proceed, seconds_remaining).
     """
-    try:
-        client = await get_redis()
-        ttl = await client.ttl(key)
-        if ttl > 0:
-            return False, ttl
-
-        # Set the cooldown key with a flag value
-        await client.set(key, "1", ex=cooldown_seconds)
-        return True, 0
-    except Exception as e:
-        logger.warning("Redis cooldown check failed for key %s: %s", key, e)
-        # In case Redis is down, allow action to proceed gracefully
-        return True, 0
+    ttl = await get_cooldown_remaining(key)
+    if ttl > 0:
+        return False, ttl
+    await set_cooldown(key, cooldown_seconds)
+    return True, 0
 
 
 # ============================================================================
@@ -368,6 +382,34 @@ async def enqueue_evaluation_job(
         return ""
 
 
+FAILED_EVALUATION_STREAM_SUFFIX = ":failed"
+
+
+def _failed_stream_key(stream_key: Optional[str] = None) -> str:
+    base = stream_key or settings.EVALUATION_STREAM_KEY
+    return f"{base}{FAILED_EVALUATION_STREAM_SUFFIX}"
+
+
+def _parse_stream_messages(messages: Any) -> List[Tuple[str, Dict[str, Any]]]:
+    jobs: List[Tuple[str, Dict[str, Any]]] = []
+    for msg_id, data in messages or []:
+        try:
+            raw_payload = data.get("payload", "{}") if isinstance(data, dict) else "{}"
+            job_dict = (
+                json.loads(raw_payload)
+                if isinstance(raw_payload, str)
+                else raw_payload
+            )
+            jobs.append((str(msg_id), job_dict))
+        except Exception as parse_err:
+            logger.warning(
+                "Failed to parse evaluation payload %s: %s",
+                msg_id,
+                parse_err,
+            )
+    return jobs
+
+
 async def read_evaluation_stream_batch(
     consumer_name: str,
     count: int = 5,
@@ -393,24 +435,37 @@ async def read_evaluation_stream_batch(
         jobs: List[Tuple[str, Dict[str, Any]]] = []
         if entries:
             for _stream_name, messages in entries:
-                for msg_id, data in messages:
-                    try:
-                        raw_payload = data.get("payload", "{}")
-                        job_dict = (
-                            json.loads(raw_payload)
-                            if isinstance(raw_payload, str)
-                            else raw_payload
-                        )
-                        jobs.append((str(msg_id), job_dict))
-                    except Exception as parse_err:
-                        logger.warning(
-                            "Failed to parse evaluation payload %s: %s",
-                            msg_id,
-                            parse_err,
-                        )
+                jobs.extend(_parse_stream_messages(messages))
         return jobs
     except Exception as exc:
-        logger.debug("xreadgroup read note: %s", exc)
+        logger.warning("Redis xreadgroup failed on stream '%s': %s", stream, exc)
+        return []
+
+
+async def reclaim_stale_evaluation_jobs(
+    consumer_name: str,
+    min_idle_ms: int = 60000,
+    count: int = 10,
+    stream_key: Optional[str] = None,
+    group_name: Optional[str] = None,
+) -> List[Tuple[str, Dict[str, Any]]]:
+    """Reclaim pending evaluation jobs left un-ACKed by a crashed worker via XAUTOCLAIM."""
+    stream = stream_key or settings.EVALUATION_STREAM_KEY
+    group = group_name or settings.EVALUATION_CONSUMER_GROUP
+    try:
+        client = await get_redis()
+        claimed = await client.xautoclaim(
+            name=stream,
+            groupname=group,
+            consumername=consumer_name,
+            min_idle_time=min_idle_ms,
+            start_id="0-0",
+            count=count,
+        )
+        messages = claimed[1] if isinstance(claimed, (list, tuple)) and len(claimed) > 1 else []
+        return _parse_stream_messages(messages)
+    except Exception as exc:
+        logger.warning("Redis XAUTOCLAIM failed on stream '%s': %s", stream, exc)
         return []
 
 
@@ -433,6 +488,80 @@ async def ack_evaluation_job(
     except Exception as exc:
         logger.warning("Failed to XACK job %s: %s", msg_id, exc)
         return False
+
+
+async def move_to_failed_evaluation_stream(
+    job_payload: Dict[str, Any],
+    error_info: Dict[str, Any],
+    stream_key: Optional[str] = None,
+) -> str:
+    """Persist a failed evaluation job in the dead-letter stream for admin inspection & replay."""
+    failed_stream = _failed_stream_key(stream_key)
+    try:
+        client = await get_redis()
+        record = {
+            **job_payload,
+            "failed_at": datetime.now(timezone.utc).isoformat(),
+            "error": error_info,
+        }
+        msg_id = await client.xadd(failed_stream, {"payload": json.dumps(record)})
+        logger.error(
+            "Moved failed evaluation job to '%s' (msg=%s, type=%s, achievement_id=%s): %s",
+            failed_stream,
+            msg_id,
+            job_payload.get("achievement_type"),
+            job_payload.get("achievement_id"),
+            error_info.get("message", "unknown error"),
+        )
+        return str(msg_id)
     except Exception as exc:
-        logger.warning("Failed to XACK job %s: %s", msg_id, exc)
-        return False
+        logger.error("Failed to write job to failed stream '%s': %s", failed_stream, exc)
+        return ""
+
+
+async def list_failed_evaluation_jobs(
+    count: int = 100,
+    stream_key: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """List pending failed evaluation jobs stored in the failed-evaluation stream."""
+    failed_stream = _failed_stream_key(stream_key)
+    try:
+        client = await get_redis()
+        entries = await client.xrange(failed_stream, min="-", max="+", count=count)
+        results: List[Dict[str, Any]] = []
+        for msg_id, payload in _parse_stream_messages(entries):
+            results.append({"failed_msg_id": msg_id, **payload})
+        return results
+    except Exception as exc:
+        logger.warning("Failed to list failed evaluation jobs from '%s': %s", failed_stream, exc)
+        return []
+
+
+async def requeue_failed_evaluation_jobs(
+    count: int = 100,
+    stream_key: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Re-enqueue jobs from the failed stream back onto the active evaluation stream and remove them."""
+    target_stream = stream_key or settings.EVALUATION_STREAM_KEY
+    failed_stream = _failed_stream_key(stream_key)
+    try:
+        client = await get_redis()
+        entries = await client.xrange(failed_stream, min="-", max="+", count=count)
+        requeued: List[Dict[str, Any]] = []
+        for msg_id, payload in _parse_stream_messages(entries):
+            clean_job = {
+                "achievement_type": payload.get("achievement_type"),
+                "achievement_id": payload.get("achievement_id"),
+                "student_id": payload.get("student_id"),
+            }
+            if not all(clean_job.values()):
+                await client.xdel(failed_stream, msg_id)
+                continue
+            new_id = await enqueue_evaluation_job(clean_job, stream_key=target_stream)
+            if new_id:
+                await client.xdel(failed_stream, msg_id)
+                requeued.append({"new_msg_id": new_id, **clean_job})
+        return requeued
+    except Exception as exc:
+        logger.error("Failed to replay failed evaluation jobs from '%s': %s", failed_stream, exc)
+        return []

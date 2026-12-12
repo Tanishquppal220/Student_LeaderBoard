@@ -142,14 +142,15 @@ async def test_github_oauth_unconfigured_graceful_error(
 @pytest.mark.asyncio
 async def test_leetcode_connect_and_disconnect(client: AsyncClient, monkeypatch):
     headers = await _create_student_auth(client, "lc_stu")
+    lc_username = f"test_lc_{uuid.uuid4().hex[:8]}"
 
     # Mock LeetCode provider fetch_metrics
     mock_metrics = PlatformMetrics(
         platform=PlatformType.LEETCODE,
-        username="test_lc_coder",
+        username=lc_username,
         display_name="Test Coder",
         avatar_url=None,
-        profile_url="https://leetcode.com/test_lc_coder/",
+        profile_url=f"https://leetcode.com/{lc_username}/",
         stats={
             "total_solved": 150,
             "easy_solved": 80,
@@ -170,13 +171,13 @@ async def test_leetcode_connect_and_disconnect(client: AsyncClient, monkeypatch)
     # 1. Connect LeetCode
     connect_resp = await client.post(
         "/api/v1/platforms/leetcode/connect",
-        json={"username": "test_lc_coder"},
+        json={"username": lc_username},
         headers=headers,
     )
     assert connect_resp.status_code == 200
     acc_data = connect_resp.json()
     assert acc_data["platform"] == "leetcode"
-    assert acc_data["username"] == "test_lc_coder"
+    assert acc_data["username"] == lc_username
     assert acc_data["score"] == 55.4
 
     # 2. Check connected accounts list

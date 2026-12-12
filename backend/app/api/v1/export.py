@@ -21,6 +21,14 @@ router = APIRouter(
 )
 
 
+def _csv_safe(value: object) -> str:
+    """Neutralize spreadsheet formula prefixes (=, +, -, @, tab, CR) in exported CSV cells."""
+    text = "" if value is None else str(value)
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{text}"
+    return text
+
+
 def _get_export_ordering(sort_by: str):
     """Build primary and secondary SQL ordering clauses for CSV export."""
     if sort_by == "coding":
@@ -180,11 +188,11 @@ async def export_students_csv(
         writer.writerow(
             [
                 rank_idx,
-                s.registration_number,
-                s.name,
-                email,
-                s.program,
-                s.branch,
+                _csv_safe(s.registration_number),
+                _csv_safe(s.name),
+                _csv_safe(email),
+                _csv_safe(s.program),
+                _csv_safe(s.branch),
                 s.batch,
                 f"{float(s.cgpa):.2f}",
                 f"{float(s.composite_score or 0.0):.2f}",

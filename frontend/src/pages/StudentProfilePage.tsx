@@ -18,7 +18,7 @@ interface StudentProfilePageProps {
 export const StudentProfilePage: React.FC<StudentProfilePageProps> = ({
   section = 'portfolio',
 }) => {
-  const { studentProfile, refreshProfile, isLoading } = useAuth();
+  const { studentProfile, profileError, refreshProfile, isLoading } = useAuth();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isAddAchievementOpen, setIsAddAchievementOpen] = useState(false);
   const [scoreRefreshKey, setScoreRefreshKey] = useState(0);
@@ -34,6 +34,25 @@ export const StudentProfilePage: React.FC<StudentProfilePageProps> = ({
     await refreshProfile();
     setScoreRefreshKey((prev) => prev + 1);
   };
+
+  if (!isLoading && profileError && !studentProfile) {
+    return (
+      <div className="min-h-full bg-canvas-soft py-12 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-md rounded-xl border border-red-500/25 bg-surface p-6 text-center shadow-level-1">
+          <p className="text-sm font-semibold text-ink">Failed to load profile</p>
+          <p className="mt-1.5 text-xs text-red-700">{profileError}</p>
+          <Button
+            variant="primary"
+            size="sm"
+            className="mt-4"
+            onClick={() => refreshProfile()}
+          >
+            Retry
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   if (isLoading || !studentProfile) {
     return (

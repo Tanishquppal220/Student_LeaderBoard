@@ -9,12 +9,15 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
+from app.core.llm.base import LLMProviderError
 from app.core.logging_config import setup_logging
 from app.core.redis import (
     ack_evaluation_job,
     init_evaluation_stream,
+    move_to_failed_evaluation_stream,
     publish_leaderboard_event,
     read_evaluation_stream_batch,
+    reclaim_stale_evaluation_jobs,
 )
 from app.models.achievements import (
     AchievementClarification,
@@ -105,8 +108,13 @@ class EvaluationWorker:
             self.concurrency,
         )
 
-        # Ensure Redis Stream group exists
+        # Ensure Redis Stream group exists and reclaim any stalled mid-flight jobs
         await init_evaluation_stream()
+        reclaimed = await reclaim_stale_evaluation_jobs(self.consumer_name)
+        for msg_id, payload in reclaimed:
+            task = asyncio.create_task(self._safe_dispatch(msg_id, payload))
+            self._active_tasks.add(task)
+            task.add_done_callback(self._active_tasks.discard)
 
         while self.running:
             if stop_event and stop_event.is_set():
@@ -152,8 +160,15 @@ class EvaluationWorker:
                     exc,
                     exc_info=True,
                 )
+                await move_to_failed_evaluation_stream(
+                    payload,
+                    {
+                        "error_type": type(exc).__name__,
+                        "message": str(exc),
+                    },
+                )
             finally:
-                # Always ACK message to avoid blocking Redis consumer group
+                # ACK primary message after completion or dead-letter persistence
                 await ack_evaluation_job(msg_id)
 
     async def process_job(self, msg_id: str, payload: Dict[str, Any]):
@@ -347,6 +362,66 @@ class EvaluationWorker:
                         confidence_score=0.90,
                         justification=f"Automated evaluation for {achievement_type}.",
                     )
+            except LLMProviderError as exc:
+                error_payload = exc.to_dict()
+                logger.error(
+                    "❌ [STAGE ERROR: LLM PROVIDER] %s %s failed (%s/%s): %s",
+                    achievement_type,
+                    achievement_id,
+                    exc.provider,
+                    exc.model,
+                    exc.message,
+                )
+                await emit_stage(
+                    "ERROR",
+                    f"AI provider unavailable ({exc.provider})",
+                    error=error_payload,
+                )
+
+                achievement.verification_status = VerificationStatus.PENDING.value
+                achievement.score_awarded = None
+                achievement.confidence_score = None
+                achievement.verified_at = None
+                achievement.verified_by = None
+                achievement.ai_evaluation = {
+                    "status": "LLM_FAILED",
+                    "stage": "ERROR",
+                    "error": error_payload,
+                    "stage_history": stage_history,
+                    "justification": (
+                        f"AI evaluation provider '{exc.provider}' failed: {exc.message}"
+                    ),
+                    "actionable_tips": [
+                        "Your submission is preserved in the failed-evaluation queue and will be re-evaluated automatically once the AI service recovers."
+                    ],
+                }
+                await session.commit()
+
+                if previous_status == VerificationStatus.VERIFIED.value:
+                    await recalculate_student_score(student_id, session)
+
+                await move_to_failed_evaluation_stream(
+                    {
+                        "achievement_type": achievement_type,
+                        "achievement_id": str(achievement_id),
+                        "student_id": str(student_id),
+                    },
+                    error_payload,
+                )
+                await publish_leaderboard_event(
+                    "ACHIEVEMENT_EVALUATED",
+                    {
+                        "student_id": str(student_id),
+                        "achievement_type": achievement_type,
+                        "achievement_id": str(achievement_id),
+                        "status": VerificationStatus.PENDING.value,
+                        "ai_status": "LLM_FAILED",
+                        "score_awarded": None,
+                        "error": error_payload,
+                        "justification": achievement.ai_evaluation["justification"],
+                    },
+                )
+                return
             except GitHubCrawlError as exc:
                 logger.error(
                     "❌ [STAGE ERROR: GITHUB] Crawl failed for %s %s (%s, status=%s): %s",
@@ -408,10 +483,11 @@ class EvaluationWorker:
             auto_approve_thresh = settings.AI_AUTO_APPROVE_THRESHOLD
             score_to_award: Optional[float] = None
 
-            if (
-                eval_result.confidence_score >= auto_approve_thresh
-                and not eval_result.fraud_flag
-            ):
+            if eval_result.fraud_flag:
+                verification_status = VerificationStatus.FLAGGED_FOR_REVIEW.value
+                score_to_award = 0.0
+                triage_emoji = "🚩"
+            elif eval_result.confidence_score >= auto_approve_thresh:
                 verification_status = VerificationStatus.VERIFIED.value
                 score_to_award = eval_result.score_awarded
                 triage_emoji = "✅"
@@ -436,9 +512,7 @@ class EvaluationWorker:
                 session.add(clarification)
             else:
                 verification_status = VerificationStatus.FLAGGED_FOR_REVIEW.value
-                score_to_award = (
-                    0.0 if eval_result.fraud_flag else eval_result.score_awarded
-                )
+                score_to_award = eval_result.score_awarded
                 triage_emoji = "🚩"
 
             logger.info(

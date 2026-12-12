@@ -1208,7 +1208,7 @@ def analyze_document_forensics(
     except Exception as exc:
         logger.warning("Document forensic analysis failed: %s", exc)
         return ForensicReport(
-            tamper_risk_score=0.15,
+            tamper_risk_score=0.55,
             forensic_flags=["forensic_parse_error"],
             extracted_urls=[],
             qr_payloads=[],
@@ -1220,7 +1220,7 @@ def analyze_document_forensics(
                 "error": str(exc),
             },
             prompt_summary=(
-                f"Forensic Risk: LOW (score=0.15, mime={normalized_mime}). "
+                f"Forensic Risk: MODERATE (score=0.55, mime={normalized_mime}). "
                 f"Flags: forensic_parse_error ({exc})."
             )[:600],
         )

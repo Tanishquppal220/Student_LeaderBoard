@@ -10,7 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import require_admin
 from app.api.v1.students import _fetch_full_profile
 from app.core.database import get_db
-from app.core.redis import publish_leaderboard_event, zrem_student_all
+from app.core.redis import (
+    list_failed_evaluation_jobs,
+    publish_leaderboard_event,
+    requeue_failed_evaluation_jobs,
+    zrem_student_all,
+)
 from app.models.achievements import (
     AchievementClarification,
     Certification,
@@ -79,9 +84,9 @@ async def list_students(
     # Apply filters
     filters = []
     if program:
-        filters.append(StudentProfile.program == program)
+        filters.append(func.lower(StudentProfile.program) == program.strip().lower())
     if branch:
-        filters.append(StudentProfile.branch == branch)
+        filters.append(func.lower(StudentProfile.branch) == branch.strip().lower())
     if batch is not None:
         filters.append(StudentProfile.batch == batch)
     elif year is not None:
@@ -338,7 +343,8 @@ async def get_triage_queue(
     else:
         target_statuses = allowed_statuses
 
-    all_triage_items: List[TriageItemResponse] = []
+    raw_rows: List[tuple[str, str, Any, StudentProfile]] = []
+    achievement_ids: List[uuid.UUID] = []
 
     for cat_key, (model_cls, ach_type) in ADMIN_CATEGORY_MAP.items():
         stmt = (
@@ -348,41 +354,44 @@ async def get_triage_queue(
             .order_by(model_cls.created_at.desc())
         )
         res = await db.execute(stmt)
-        rows = res.all()
+        for ach, student in res.all():
+            raw_rows.append((cat_key, ach_type, ach, student))
+            achievement_ids.append(ach.id)
 
-        for ach, student in rows:
-            title, details = _extract_achievement_title_and_details(cat_key, ach)
-
-            # Eagerly load any clarification dialogues for this achievement
-            c_stmt = (
-                select(AchievementClarification)
-                .where(AchievementClarification.achievement_id == ach.id)
-                .order_by(AchievementClarification.created_at.asc())
-            )
-            c_res = await db.execute(c_stmt)
-            clarifications = [
+    clarifications_by_ach: Dict[uuid.UUID, List[AchievementClarificationResponse]] = {}
+    if achievement_ids:
+        c_stmt = (
+            select(AchievementClarification)
+            .where(AchievementClarification.achievement_id.in_(achievement_ids))
+            .order_by(AchievementClarification.created_at.asc())
+        )
+        c_res = await db.execute(c_stmt)
+        for c in c_res.scalars().all():
+            clarifications_by_ach.setdefault(c.achievement_id, []).append(
                 AchievementClarificationResponse.model_validate(c)
-                for c in c_res.scalars().all()
-            ]
-
-            all_triage_items.append(
-                TriageItemResponse(
-                    id=ach.id,
-                    achievement_type=ach_type,
-                    student_id=student.id,
-                    student_name=student.name or "Unknown Student",
-                    registration_number=student.registration_number,
-                    title=title,
-                    details=details,
-                    verification_status=ach.verification_status,
-                    score_awarded=ach.score_awarded,
-                    confidence_score=ach.confidence_score,
-                    ai_evaluation=ach.ai_evaluation,
-                    document_path=getattr(ach, "document_path", None),
-                    clarifications=clarifications,
-                    created_at=ach.created_at,
-                )
             )
+
+    all_triage_items: List[TriageItemResponse] = []
+    for cat_key, ach_type, ach, student in raw_rows:
+        title, details = _extract_achievement_title_and_details(cat_key, ach)
+        all_triage_items.append(
+            TriageItemResponse(
+                id=ach.id,
+                achievement_type=ach_type,
+                student_id=student.id,
+                student_name=student.name or "Unknown Student",
+                registration_number=student.registration_number,
+                title=title,
+                details=details,
+                verification_status=ach.verification_status,
+                score_awarded=ach.score_awarded,
+                confidence_score=ach.confidence_score,
+                ai_evaluation=ach.ai_evaluation,
+                document_path=getattr(ach, "document_path", None),
+                clarifications=clarifications_by_ach.get(ach.id, []),
+                created_at=ach.created_at,
+            )
+        )
 
     # Sort most recent submissions first
     all_triage_items.sort(key=lambda x: x.created_at, reverse=True)
@@ -579,3 +588,54 @@ async def triage_action(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid triage action '{payload.action}'. Expected APPROVE, REQUEST_CLARIFICATION, or REJECT.",
         )
+
+
+@router.get(
+    "/evaluations/failed",
+    summary="List failed AI evaluation jobs awaiting replay (Admin only)",
+)
+async def get_failed_evaluations(
+    limit: int = Query(100, ge=1, le=500),
+):
+    """Return jobs moved to the dead-letter stream after LLM provider or worker failures."""
+    jobs = await list_failed_evaluation_jobs(count=limit)
+    return {"count": len(jobs), "items": jobs}
+
+
+@router.post(
+    "/evaluations/retry-failed",
+    summary="Replay failed AI evaluation jobs back onto the evaluation queue (Admin only)",
+)
+async def retry_failed_evaluations(
+    limit: int = Query(100, ge=1, le=500),
+    current_admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Move failed jobs back to stream:evaluations and reset their status to PENDING."""
+    requeued = await requeue_failed_evaluation_jobs(count=limit)
+    type_to_model = {ach_type: model_cls for model_cls, ach_type in ADMIN_CATEGORY_MAP.values()}
+
+    for job in requeued:
+        ach_type = str(job.get("achievement_type", "")).lower().strip()
+        ach_id_raw = job.get("achievement_id")
+        model_cls = type_to_model.get(ach_type)
+        if not model_cls or not ach_id_raw:
+            continue
+        try:
+            ach_uuid = uuid.UUID(str(ach_id_raw))
+        except ValueError:
+            continue
+        rec = (
+            await db.execute(select(model_cls).where(model_cls.id == ach_uuid))
+        ).scalar_one_or_none()
+        if rec is not None:
+            rec.verification_status = VerificationStatus.PENDING.value
+            rec.ai_evaluation = {"status": "REQUEUED_BY_ADMIN"}
+
+    await db.commit()
+    logger.info(
+        "Admin %s replayed %d failed evaluation jobs onto the queue.",
+        current_admin.email,
+        len(requeued),
+    )
+    return {"requeued_count": len(requeued), "items": requeued}

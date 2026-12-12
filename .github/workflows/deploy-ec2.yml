@@ -13,6 +13,29 @@ jobs:
   verify:
     name: Verify Frontend & Backend Checks
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: student_leaderboard_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -35,9 +58,25 @@ jobs:
       - name: Setup uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
+      - name: Sync backend dependencies
+        working-directory: backend
+        run: uv sync --locked
+
       - name: Lint backend with Ruff
         working-directory: backend
-        run: uv run --no-project --with "ruff>=0.17.5" ruff check .
+        run: uv run ruff check .
+
+      - name: Run database migrations and pytest suite
+        working-directory: backend
+        env:
+          ENVIRONMENT: development
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/student_leaderboard_test
+          REDIS_URL: redis://localhost:6379/1
+          LLM_PROVIDER: mock
+          NLP_BACKEND: mock
+        run: |
+          uv run alembic upgrade head
+          uv run pytest
 
   deploy:
     name: Sync EC2 & Restart App Service

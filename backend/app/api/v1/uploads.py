@@ -33,11 +33,18 @@ MIN_SUBSTANTIAL_TEXT_CHARS = 60
 NEAR_DUPLICATE_THRESHOLD = 0.88
 
 
-def _extract_record_texts(model_name: str, record: Any) -> list[tuple[str, str]]:
-    """Collect candidate text snippets from an achievement record for near-duplicate checks."""
+NEAR_DUPLICATE_SCAN_LIMIT = 500
+
+
+def _extract_row_texts(
+    model_name: str,
+    record_id: Any,
+    ai_eval: Any,
+    primary_text: Any,
+) -> list[tuple[str, str]]:
+    """Collect candidate text snippets from lightweight row columns for near-duplicate checks."""
     candidates: list[tuple[str, str]] = []
     seen_texts: set[str] = set()
-    record_id = getattr(record, "id", "unknown")
 
     def _add(field_name: str, raw_val: Any) -> None:
         if not isinstance(raw_val, str):
@@ -47,7 +54,6 @@ def _extract_record_texts(model_name: str, record: Any) -> list[tuple[str, str]]
             seen_texts.add(cleaned)
             candidates.append((f"{model_name}:{record_id}:{field_name}", cleaned))
 
-    ai_eval = getattr(record, "ai_evaluation", None)
     if isinstance(ai_eval, dict):
         _add("ai_ocr_text_preview", ai_eval.get("ocr_text_preview"))
         _add("ai_extracted_text", ai_eval.get("extracted_text"))
@@ -56,9 +62,7 @@ def _extract_record_texts(model_name: str, record: Any) -> list[tuple[str, str]]
             _add("meta_ocr_text_preview", extracted_meta.get("ocr_text_preview"))
             _add("meta_extracted_text", extracted_meta.get("extracted_text"))
 
-    for field_name in ("work_summary", "title", "name"):
-        _add(field_name, getattr(record, field_name, None))
-
+    _add("primary_text", primary_text)
     return candidates
 
 
@@ -68,12 +72,25 @@ async def _find_cross_student_near_duplicate(
     db: AsyncSession,
 ) -> dict[str, Any] | None:
     """Check extracted document text against other students' stored proof text."""
+    # shortcut: in-memory similarity scan bounded to 500 most recent rows per table; move to pg_trgm/pgvector index if proofs exceed ~5k rows.
     corpus_items: list[tuple[str, str]] = []
-    for model_cls in (Certification, Hackathon, Internship):
-        stmt = select(model_cls).where(model_cls.student_id != student_id)
+    specs = (
+        (Certification, Certification.title),
+        (Hackathon, Hackathon.name),
+        (Internship, Internship.work_summary),
+    )
+    for model_cls, text_col in specs:
+        stmt = (
+            select(model_cls.id, model_cls.ai_evaluation, text_col)
+            .where(model_cls.student_id != student_id)
+            .order_by(model_cls.created_at.desc())
+            .limit(NEAR_DUPLICATE_SCAN_LIMIT)
+        )
         res = await db.execute(stmt)
-        for record in res.scalars().all():
-            corpus_items.extend(_extract_record_texts(model_cls.__name__, record))
+        for rec_id, ai_eval, primary_text in res.all():
+            corpus_items.extend(
+                _extract_row_texts(model_cls.__name__, rec_id, ai_eval, primary_text)
+            )
 
     if not corpus_items:
         return None

@@ -40,7 +40,8 @@ class Settings(BaseSettings):
     ALLOWED_ORIGINS: List[str] = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
-        "*",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
     ]
 
     # Database (PostgreSQL 16 with asyncpg)
@@ -229,6 +230,22 @@ class Settings(BaseSettings):
         if log_path.is_absolute():
             return log_path
         return BACKEND_DIR / log_path
+
+    def validate_production_settings(self) -> None:
+        """Fail fast on insecure defaults or mock backends when running in production."""
+        if not self.is_production:
+            return
+        default_secret = "change_this_to_a_super_secure_random_secret_key_at_least_32_chars"
+        if not self.SECRET_KEY or self.SECRET_KEY == default_secret or len(self.SECRET_KEY) < 32:
+            raise RuntimeError(
+                "Insecure SECRET_KEY in production: configure a unique secret at least 32 characters long."
+            )
+        if (self.LLM_PROVIDER or "").strip().lower() == "mock":
+            raise RuntimeError("LLM_PROVIDER='mock' is not allowed in production.")
+        if (self.NLP_BACKEND or "").strip().lower() == "mock":
+            raise RuntimeError("NLP_BACKEND='mock' is not allowed in production.")
+        if "*" in self.ALLOWED_ORIGINS:
+            raise RuntimeError("Wildcard '*' in ALLOWED_ORIGINS is not allowed in production.")
 
 
 # Global singleton settings instance

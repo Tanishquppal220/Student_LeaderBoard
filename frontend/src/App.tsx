@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
@@ -5,17 +6,36 @@ import { AppShell } from './components/layout/AppShell';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
-import { StudentProfilePage } from './pages/StudentProfilePage';
-import { AdminDashboardPage } from './pages/AdminDashboardPage';
-import { AdminExportPage } from './pages/AdminExportPage';
-import { GitHubCallbackPage } from './pages/GitHubCallbackPage';
-import { LeaderboardPage } from './pages/LeaderboardPage';
 import { StudentRoute, AdminRoute } from './components/auth/RouteGuards';
+
+const LeaderboardPage = lazy(() =>
+  import('./pages/LeaderboardPage').then((m) => ({ default: m.LeaderboardPage }))
+);
+const StudentProfilePage = lazy(() =>
+  import('./pages/StudentProfilePage').then((m) => ({ default: m.StudentProfilePage }))
+);
+const AdminDashboardPage = lazy(() =>
+  import('./pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
+);
+const AdminExportPage = lazy(() =>
+  import('./pages/AdminExportPage').then((m) => ({ default: m.AdminExportPage }))
+);
+const GitHubCallbackPage = lazy(() =>
+  import('./pages/GitHubCallbackPage').then((m) => ({ default: m.GitHubCallbackPage }))
+);
 
 function WorkspaceLayout() {
   return (
     <AppShell>
-      <Outlet />
+      <Suspense
+        fallback={
+          <div className="flex min-h-[240px] items-center justify-center text-sm text-ink-muted">
+            Loading...
+          </div>
+        }
+      >
+        <Outlet />
+      </Suspense>
     </AppShell>
   );
 }

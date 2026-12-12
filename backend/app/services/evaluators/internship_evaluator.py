@@ -1,6 +1,5 @@
 import logging
 import re
-from pathlib import Path
 from typing import Any, Optional
 
 from app.core.config import settings
@@ -11,6 +10,7 @@ from app.services.evaluators.base import (
     coerce_llm_text,
     coerce_numeric,
     coerce_string_list,
+    read_document_bytes,
 )
 from app.services.evaluators.certificate_evaluator import (
     HIGH_TAMPER_THRESHOLD,
@@ -124,24 +124,6 @@ Respond with a single strictly valid JSON object adhering to this schema:
 """
 
 
-def _read_document_bytes(
-    document_path: Optional[str], raw_bytes: Any, label: str
-) -> bytes:
-    """Load document bytes from upload storage or fallback in-memory buffer."""
-    if document_path:
-        full_path = Path(settings.UPLOAD_DIR) / document_path
-        if full_path.is_file():
-            try:
-                return full_path.read_bytes()
-            except Exception as exc:
-                logger.warning(
-                    "Could not read %s file at %s: %s", label, full_path, exc
-                )
-    if isinstance(raw_bytes, (bytes, bytearray)) and raw_bytes:
-        return bytes(raw_bytes)
-    return b""
-
-
 def _is_substantive_work_summary(work_summary: Optional[str]) -> bool:
     """Verify work summary meets minimum length and lexical diversity (anti-spam)."""
     text = (work_summary or "").strip()
@@ -186,14 +168,19 @@ class InternshipEvaluator(BaseEvaluator):
         )
         profile_name = getattr(student_profile, "name", "") if student_profile else ""
 
+        owner_id = getattr(item, "student_id", None) or getattr(student_profile, "id", None)
         # 1. Read primary proof & optional LOR bytes
-        doc_bytes = _read_document_bytes(
-            document_path, getattr(item, "document_bytes", b""), "internship proof"
+        doc_bytes = read_document_bytes(
+            document_path,
+            getattr(item, "document_bytes", b""),
+            "internship proof",
+            student_id=owner_id,
         )
-        lor_doc_bytes = _read_document_bytes(
+        lor_doc_bytes = read_document_bytes(
             lor_document_path,
             getattr(item, "lor_document_bytes", b""),
             "internship LOR",
+            student_id=owner_id,
         )
 
         # 2. No-Document Gate: never verify without primary proof bytes

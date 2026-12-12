@@ -223,9 +223,20 @@ function formatDetailValue(val: unknown): string {
   return String(val);
 }
 
+interface FailedEvaluationJob {
+  failed_msg_id: string;
+  achievement_type?: string;
+  achievement_id?: string;
+  student_id?: string;
+  failed_at?: string;
+  error?: { message?: string; type?: string };
+}
+
 export const AdminTriageQueueTab: React.FC = () => {
   const { success, error } = useToast();
   const [items, setItems] = useState<TriageItem[]>([]);
+  const [failedJobs, setFailedJobs] = useState<FailedEvaluationJob[]>([]);
+  const [isRetryingFailed, setIsRetryingFailed] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -246,10 +257,16 @@ export const AdminTriageQueueTab: React.FC = () => {
       if (statusFilter !== 'ALL') {
         params.status_filter = statusFilter;
       }
-      const res = await apiClient.get<TriageItem[]>('/admin/triage/queue', {
-        params,
-      });
-      setItems(res.data);
+      const [triageRes, failedRes] = await Promise.all([
+        apiClient.get<TriageItem[]>('/admin/triage/queue', { params }),
+        apiClient
+          .get<{ count: number; items: FailedEvaluationJob[] }>(
+            '/admin/evaluations/failed'
+          )
+          .catch(() => ({ data: { count: 0, items: [] } })),
+      ]);
+      setItems(triageRes.data);
+      setFailedJobs(failedRes.data.items || []);
     } catch {
       error('Failed to load triage queue.');
     } finally {
@@ -260,6 +277,21 @@ export const AdminTriageQueueTab: React.FC = () => {
   useEffect(() => {
     fetchTriageQueue();
   }, [fetchTriageQueue]);
+
+  const handleRetryFailedJobs = async () => {
+    setIsRetryingFailed(true);
+    try {
+      const res = await apiClient.post<{ requeued_count: number }>(
+        '/admin/evaluations/retry-failed'
+      );
+      success(`Requeued ${res.data.requeued_count} failed AI evaluation job(s).`);
+      await fetchTriageQueue();
+    } catch {
+      error('Failed to replay queued evaluation jobs.');
+    } finally {
+      setIsRetryingFailed(false);
+    }
+  };
 
   const handleOpenAction = (
     item: TriageItem,
@@ -389,6 +421,36 @@ export const AdminTriageQueueTab: React.FC = () => {
           </Button>
         </div>
       </div>
+
+      {/* Failed Evaluation Replay Banner */}
+      {failedJobs.length > 0 && (
+        <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start space-x-3">
+            <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-semibold text-amber-900">
+                {failedJobs.length} AI evaluation job
+                {failedJobs.length === 1 ? '' : 's'} failed during LLM outage
+              </p>
+              <p className="text-xs text-amber-800 mt-0.5">
+                These submissions were held in the dead-letter queue instead of being
+                auto-graded or marked with a synthetic score.
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="primary"
+            size="sm"
+            type="button"
+            onClick={handleRetryFailedJobs}
+            isLoading={isRetryingFailed}
+            className="shrink-0"
+          >
+            <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+            Retry Failed Jobs ({failedJobs.length})
+          </Button>
+        </div>
+      )}
 
       {/* Triage Feed */}
       {isLoading ? (

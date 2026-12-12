@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_student
 from app.core.database import get_db
-from app.core.redis import check_and_set_cooldown
+from app.core.redis import get_cooldown_remaining, get_redis, set_cooldown
 from app.models.connected_account import ConnectedAccount, PlatformType, SyncStatus
 from app.models.user import StudentProfile
 from app.schemas.connected_account import (
@@ -128,6 +128,12 @@ async def get_github_oauth_url(
     state = secrets.token_urlsafe(16)
     try:
         url = GitHubOAuthHelper.get_authorization_url(state=state)
+        redis_client = await get_redis()
+        await redis_client.set(
+            f"oauth:github:state:{state}",
+            str(current_profile.id),
+            ex=300,
+        )
         logger.info(
             "Generated GitHub OAuth authorization URL for student_id=%s",
             current_profile.id,
@@ -156,6 +162,25 @@ async def github_oauth_callback(
     db: AsyncSession = Depends(get_db),
 ):
     """Exchange OAuth code, fetch GitHub profile & metrics, and connect account."""
+    if not payload.state:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Missing GitHub OAuth state parameter.",
+        )
+
+    state_key = f"oauth:github:state:{payload.state}"
+    redis_client = await get_redis()
+    expected_student_id = await redis_client.get(state_key)
+    await redis_client.delete(state_key)
+    if expected_student_id != str(current_profile.id):
+        logger.warning(
+            "GitHub OAuth state mismatch for student_id=%s", current_profile.id
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired GitHub OAuth state.",
+        )
+
     try:
         token = await GitHubOAuthHelper.exchange_code_for_token(payload.code)
     except OAuthNotConfiguredError as exc:
@@ -350,16 +375,23 @@ async def sync_connected_platform(
             detail=f"{platform.value.capitalize()} account is not connected.",
         )
 
-    # Enforce 1-hour cooldown
+    # Check 1-hour cooldown (do not activate cooldown until sync succeeds)
     cooldown_key = f"cooldown:sync:{current_profile.id}:{platform.value}"
-    can_proceed, seconds_remaining = await check_and_set_cooldown(
-        cooldown_key, cooldown_seconds=3600
-    )
-    if not can_proceed:
+    seconds_remaining = await get_cooldown_remaining(cooldown_key)
+    if seconds_remaining > 0:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=f"Rate limit cooldown active. Please wait {int(seconds_remaining / 60)} minutes before syncing again.",
         )
+
+    # Clear cached provider payload so explicit sync fetches fresh metrics
+    try:
+        redis_client = await get_redis()
+        await redis_client.delete(
+            f"platform:{platform.value}:{account.username.strip().lower()}"
+        )
+    except Exception as exc:
+        logger.warning("Could not clear platform cache before sync: %s", exc)
 
     provider = get_platform_provider(platform)
     try:
@@ -375,6 +407,7 @@ async def sync_connected_platform(
         await db.commit()
         await db.refresh(account)
 
+        await set_cooldown(cooldown_key, cooldown_seconds=3600)
         comp_score, _ = await recalculate_student_score(current_profile.id, db)
         logger.info(
             "Platform synced: student_id=%s platform=%s username=%s score=%.2f composite_score=%.2f",

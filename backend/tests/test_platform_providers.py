@@ -314,6 +314,8 @@ async def test_github_oauth_prevents_duplicate_account_across_students(
     )
 
     with (
+        patch("app.services.platforms.github.settings.GITHUB_CLIENT_ID", "test-client-id"),
+        patch("app.services.platforms.github.settings.GITHUB_CLIENT_SECRET", "test-client-secret"),
         patch(
             "app.api.v1.platforms.GitHubOAuthHelper.exchange_code_for_token",
             new=AsyncMock(return_value="fake-oauth-token"),
@@ -324,17 +326,33 @@ async def test_github_oauth_prevents_duplicate_account_across_students(
             new=AsyncMock(return_value=shared_metrics),
         ),
     ):
+        auth_a = await client.get("/api/v1/platforms/github/authorize", headers=headers_a)
+        assert auth_a.status_code == 200
+        state_a = auth_a.json()["state"]
+
+        # Mismatched/missing OAuth state must be rejected
+        bad_res = await client.post(
+            "/api/v1/platforms/github/callback",
+            headers=headers_a,
+            json={"code": "oauth-code-a", "state": "wrong-state"},
+        )
+        assert bad_res.status_code == 400
+
         res_a = await client.post(
             "/api/v1/platforms/github/callback",
             headers=headers_a,
-            json={"code": "oauth-code-a"},
+            json={"code": "oauth-code-a", "state": state_a},
         )
         assert res_a.status_code == 200
+
+        auth_b = await client.get("/api/v1/platforms/github/authorize", headers=headers_b)
+        assert auth_b.status_code == 200
+        state_b = auth_b.json()["state"]
 
         res_b = await client.post(
             "/api/v1/platforms/github/callback",
             headers=headers_b,
-            json={"code": "oauth-code-b"},
+            json={"code": "oauth-code-b", "state": state_b},
         )
         assert res_b.status_code == 409
         assert "already linked to another student" in res_b.json()["detail"].lower()

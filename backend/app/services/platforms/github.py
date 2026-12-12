@@ -241,39 +241,38 @@ class GitHubProvider(BasePlatformProvider):
             substantive_repos = 0
             total_stars = 0
             total_forks = 0
-            try:
-                repos_resp = await client.get(repos_url, headers=headers)
-                if repos_resp.status_code == 200:
-                    repos_list = repos_resp.json()
-                    for repo in repos_list:
-                        if repo.get("fork", False):
-                            continue
-                        repo_size_kb = int(repo.get("size", 0) or 0)
-                        has_language = bool(repo.get("language"))
-                        # Ignore empty skeletons / placeholder repos (< 10 KB or no code)
-                        if repo_size_kb >= 10 and has_language:
-                            substantive_repos += 1
-                            total_stars += int(repo.get("stargazers_count", 0) or 0)
-                            total_forks += int(repo.get("forks_count", 0) or 0)
-            except Exception as e:
-                logger.warning("Could not fetch repos for %s: %s", resolved_username, e)
+            repos_resp = await client.get(repos_url, headers=headers)
+            if repos_resp.status_code == 403:
+                raise ValueError("GitHub API rate limit exceeded while fetching repositories.")
+            if repos_resp.status_code != 200:
+                raise ValueError(
+                    f"GitHub repositories API returned HTTP {repos_resp.status_code}."
+                )
+            for repo in repos_resp.json():
+                if repo.get("fork", False):
+                    continue
+                repo_size_kb = int(repo.get("size", 0) or 0)
+                has_language = bool(repo.get("language"))
+                # Ignore empty skeletons / placeholder repos (< 10 KB or no code)
+                if repo_size_kb >= 10 and has_language:
+                    substantive_repos += 1
+                    total_stars += int(repo.get("stargazers_count", 0) or 0)
+                    total_forks += int(repo.get("forks_count", 0) or 0)
 
             # 3. Fetch EXTERNAL merged PRs (excludes self-merged PRs on own repos)
             external_merged_prs = 0
-            try:
-                pr_search_url = (
-                    f"https://api.github.com/search/issues"
-                    f"?q=author:{resolved_username}+type:pr+is:merged+-user:{resolved_username}"
+            pr_search_url = (
+                f"https://api.github.com/search/issues"
+                f"?q=author:{resolved_username}+type:pr+is:merged+-user:{resolved_username}"
+            )
+            pr_resp = await client.get(pr_search_url, headers=headers)
+            if pr_resp.status_code == 403:
+                raise ValueError("GitHub Search API rate limit exceeded while fetching merged PRs.")
+            if pr_resp.status_code != 200:
+                raise ValueError(
+                    f"GitHub PR search API returned HTTP {pr_resp.status_code}."
                 )
-                pr_resp = await client.get(pr_search_url, headers=headers)
-                if pr_resp.status_code == 200:
-                    external_merged_prs = int(pr_resp.json().get("total_count", 0) or 0)
-            except Exception as e:
-                logger.warning(
-                    "Could not fetch external merged PRs for %s: %s",
-                    resolved_username,
-                    e,
-                )
+            external_merged_prs = int(pr_resp.json().get("total_count", 0) or 0)
 
             # 4. Fetch contribution calendar & review signals via GraphQL when token available
             graphql_token = (
