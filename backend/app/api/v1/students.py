@@ -158,6 +158,8 @@ async def _enqueue_or_record_failure(
         job_payload.get("achievement_type"),
         job_payload.get("achievement_id"),
     )
+    if hasattr(achievement, "verification_status"):
+        achievement.verification_status = VerificationStatus.PENDING.value
     if hasattr(achievement, "ai_evaluation"):
         achievement.ai_evaluation = {
             "status": "QUEUE_ERROR",
@@ -167,7 +169,7 @@ async def _enqueue_or_record_failure(
             },
             "justification": "Queued evaluation failed to dispatch to Redis Streams.",
         }
-        await db.commit()
+    await db.commit()
 
 
 def _clean_achievement_data(payload: BaseModel, student_id: Optional[uuid.UUID] = None) -> dict:

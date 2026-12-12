@@ -612,11 +612,17 @@ async def get_my_rank(
     overall_rank = await zget_student_rank(dimension.value, str(current_profile.id))
     dim_score = _calculate_dimension_score(current_profile, dimension)
     dim_expr = _get_sort_expression(dimension)
-    target_rank_val = (
-        float(current_profile.cgpa or 0.0)
-        if dimension == LeaderboardDimension.ACADEMICS
-        else dim_score
-    )
+    unrounded_sort_values = {
+        LeaderboardDimension.ACADEMICS: float(current_profile.cgpa or 0.0),
+        LeaderboardDimension.CODING: (
+            float(current_profile.github_score or 0.0)
+            + float(current_profile.leetcode_score or 0.0)
+        )
+        / 2.0,
+        LeaderboardDimension.INNOVATION: float(current_profile.innovation_score or 0.0),
+        LeaderboardDimension.OVERALL: float(current_profile.composite_score or 0.0),
+    }
+    target_rank_val = unrounded_sort_values.get(dimension, dim_score)
 
     # 2. Total verified count
     total_verified = await zget_total_ranked(dimension.value)
@@ -674,7 +680,12 @@ async def get_my_rank(
                     if dimension == LeaderboardDimension.ACADEMICS
                     else float(next_val)
                 )
-                points_to_next = round(next_dim_score - dim_score, 2)
+                current_dim_raw = (
+                    float(target_rank_val) * 10.0
+                    if dimension == LeaderboardDimension.ACADEMICS
+                    else float(target_rank_val)
+                )
+                points_to_next = max(0.0, round(next_dim_score - current_dim_raw, 2))
 
     return MyRankResponse(
         overall_rank=overall_rank,

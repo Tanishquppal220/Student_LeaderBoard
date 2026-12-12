@@ -611,11 +611,18 @@ async def retry_failed_evaluations(
     current_admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Move failed jobs back to stream:evaluations and reset their status to PENDING."""
-    requeued = await requeue_failed_evaluation_jobs(count=limit)
-    type_to_model = {ach_type: model_cls for model_cls, ach_type in ADMIN_CATEGORY_MAP.values()}
+    """Reset failed jobs in DB first, then move them back onto stream:evaluations."""
+    failed_jobs = await list_failed_evaluation_jobs(count=limit)
+    if not failed_jobs:
+        return {"requeued_count": 0, "items": []}
 
-    for job in requeued:
+    type_to_model = {ach_type: model_cls for model_cls, ach_type in ADMIN_CATEGORY_MAP.values()}
+    allowed_msg_ids: set[str] = set()
+
+    for job in failed_jobs:
+        msg_id = str(job.get("failed_msg_id") or "")
+        if msg_id:
+            allowed_msg_ids.add(msg_id)
         ach_type = str(job.get("achievement_type", "")).lower().strip()
         ach_id_raw = job.get("achievement_id")
         model_cls = type_to_model.get(ach_type)
@@ -632,7 +639,12 @@ async def retry_failed_evaluations(
             rec.verification_status = VerificationStatus.PENDING.value
             rec.ai_evaluation = {"status": "REQUEUED_BY_ADMIN"}
 
+    # Commit DB status reset before pushing onto Redis so workers never race ahead of commit
     await db.commit()
+    requeued = await requeue_failed_evaluation_jobs(
+        count=limit,
+        allowed_msg_ids=allowed_msg_ids,
+    )
     logger.info(
         "Admin %s replayed %d failed evaluation jobs onto the queue.",
         current_admin.email,

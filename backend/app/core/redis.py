@@ -540,6 +540,7 @@ async def list_failed_evaluation_jobs(
 async def requeue_failed_evaluation_jobs(
     count: int = 100,
     stream_key: Optional[str] = None,
+    allowed_msg_ids: Optional[set[str]] = None,
 ) -> List[Dict[str, Any]]:
     """Re-enqueue jobs from the failed stream back onto the active evaluation stream and remove them."""
     target_stream = stream_key or settings.EVALUATION_STREAM_KEY
@@ -549,6 +550,8 @@ async def requeue_failed_evaluation_jobs(
         entries = await client.xrange(failed_stream, min="-", max="+", count=count)
         requeued: List[Dict[str, Any]] = []
         for msg_id, payload in _parse_stream_messages(entries):
+            if allowed_msg_ids is not None and msg_id not in allowed_msg_ids:
+                continue
             clean_job = {
                 "achievement_type": payload.get("achievement_type"),
                 "achievement_id": payload.get("achievement_id"),

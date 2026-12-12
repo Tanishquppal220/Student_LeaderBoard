@@ -293,9 +293,12 @@ export const ScorecardModal: React.FC<ScorecardModalProps> = ({
   const fraudFlag = (evalData.fraud_flag as boolean) || false;
   const fraudReason = (evalData.fraud_reason as string) || null;
   const aiStatus = (evalData.status as string | undefined) || null;
+  const rawAiError = evalData.error;
   const aiFailureMessage =
     aiStatus === 'LLM_FAILED' || aiStatus === 'QUEUE_ERROR'
-      ? (evalData.error as string | undefined) ||
+      ? (typeof rawAiError === 'string'
+          ? rawAiError
+          : (rawAiError as { message?: string } | null | undefined)?.message) ||
         'The AI evaluation provider is temporarily unavailable.'
       : null;
   const crawlError =

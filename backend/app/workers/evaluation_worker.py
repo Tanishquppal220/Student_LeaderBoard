@@ -110,17 +110,21 @@ class EvaluationWorker:
 
         # Ensure Redis Stream group exists and reclaim any stalled mid-flight jobs
         await init_evaluation_stream()
-        reclaimed = await reclaim_stale_evaluation_jobs(self.consumer_name)
-        for msg_id, payload in reclaimed:
-            task = asyncio.create_task(self._safe_dispatch(msg_id, payload))
-            self._active_tasks.add(task)
-            task.add_done_callback(self._active_tasks.discard)
+        self._dispatch_jobs(await reclaim_stale_evaluation_jobs(self.consumer_name))
+        last_reclaim_at = asyncio.get_running_loop().time()
 
         while self.running:
             if stop_event and stop_event.is_set():
                 break
 
             try:
+                now = asyncio.get_running_loop().time()
+                if now - last_reclaim_at >= 30.0:
+                    self._dispatch_jobs(
+                        await reclaim_stale_evaluation_jobs(self.consumer_name)
+                    )
+                    last_reclaim_at = now
+
                 # Read batch of messages from stream (blocking up to 2 seconds)
                 messages = await read_evaluation_stream_batch(
                     consumer_name=self.consumer_name,
@@ -132,10 +136,7 @@ class EvaluationWorker:
                     await asyncio.sleep(0.1)
                     continue
 
-                for msg_id, payload in messages:
-                    task = asyncio.create_task(self._safe_dispatch(msg_id, payload))
-                    self._active_tasks.add(task)
-                    task.add_done_callback(self._active_tasks.discard)
+                self._dispatch_jobs(messages)
 
             except asyncio.CancelledError:
                 logger.info(
@@ -147,6 +148,13 @@ class EvaluationWorker:
                 await asyncio.sleep(1.0)
 
         await self.stop()
+
+    def _dispatch_jobs(self, messages: list[tuple[str, Dict[str, Any]]]) -> None:
+        """Schedule evaluation tasks while retaining strong references until completion."""
+        for msg_id, payload in messages:
+            task = asyncio.create_task(self._safe_dispatch(msg_id, payload))
+            self._active_tasks.add(task)
+            task.add_done_callback(self._active_tasks.discard)
 
     async def _safe_dispatch(self, msg_id: str, payload: Dict[str, Any]):
         """Acquires concurrency semaphore and handles job execution and acknowledgment."""

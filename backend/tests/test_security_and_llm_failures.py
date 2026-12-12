@@ -5,6 +5,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 
+from app.api.v1.students import _enqueue_or_record_failure
 from app.core.config import Settings
 from app.core.database import AsyncSessionLocal
 from app.core.llm.base import LLMProviderError
@@ -303,7 +304,13 @@ async def test_rank_me_uses_requested_dimension_for_cohort_rank(client: AsyncCli
     suffix = uuid.uuid4().hex[:6]
     branch = f"TestBranch-{suffix}"
 
-    async def make_student(name_tag: str, cgpa: float, gh_score: float, comp_score: float):
+    async def make_student(
+        name_tag: str,
+        cgpa: float,
+        gh_score: float,
+        comp_score: float,
+        lc_score: float | None = None,
+    ):
         em = f"{name_tag}.{suffix}@univ.edu"
         pw = "Password123!"
         reg = f"2026{int(uuid.uuid4().int % 1000000):06d}"
@@ -331,13 +338,15 @@ async def test_rank_me_uses_requested_dimension_for_cohort_rank(client: AsyncCli
             ).scalar_one()
             prof.is_verified = True
             prof.github_score = gh_score
-            prof.leetcode_score = gh_score
+            prof.leetcode_score = gh_score if lc_score is None else lc_score
             prof.composite_score = comp_score
             await session.commit()
         return hdrs
 
-    # Student A has LOWER composite score, but HIGHER coding score than Student B
-    hdrs_a = await make_student("codetop", cgpa=6.0, gh_score=90.0, comp_score=40.0)
+    # Student A has LOWER composite score, but HIGHER coding score (avg 50.145 -> rounds to 50.14)
+    hdrs_a = await make_student(
+        "codetop", cgpa=6.0, gh_score=50.15, lc_score=50.14, comp_score=40.0
+    )
     await make_student("comphigh", cgpa=9.5, gh_score=20.0, comp_score=80.0)
 
     rank_res = await client.get(
@@ -346,4 +355,27 @@ async def test_rank_me_uses_requested_dimension_for_cohort_rank(client: AsyncCli
     assert rank_res.status_code == 200
     data = rank_res.json()
     assert data["cohort_rank"] == 1
-    assert data["dimension_score"] == 90.0
+    assert data["points_to_next"] is None
+    assert data["dimension_score"] == 50.14
+
+
+@pytest.mark.asyncio
+async def test_enqueue_failure_resets_processing_status_to_pending():
+    proj = Project(
+        student_id=uuid.uuid4(),
+        title="Redis Outage Project",
+        verification_status=VerificationStatus.PROCESSING.value,
+    )
+    mock_db = AsyncMock()
+    with patch(
+        "app.api.v1.students.enqueue_evaluation_job",
+        new=AsyncMock(return_value=""),
+    ):
+        await _enqueue_or_record_failure(
+            proj,
+            {"achievement_type": "project", "achievement_id": str(uuid.uuid4())},
+            mock_db,
+        )
+    assert proj.verification_status == VerificationStatus.PENDING.value
+    assert proj.ai_evaluation["status"] == "QUEUE_ERROR"
+    mock_db.commit.assert_awaited_once()
