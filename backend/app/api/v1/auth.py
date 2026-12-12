@@ -1,4 +1,5 @@
 import logging
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
@@ -79,10 +80,13 @@ async def register_student(
     db: AsyncSession = Depends(get_db),
 ):
     """Register a new student account and create their profile."""
-    # Check if email is already taken
-    email_check = await db.execute(select(User).where(User.email == payload.email))
+    normalized_email = payload.email.strip().lower()
+    # Check if email is already taken (case-insensitive)
+    email_check = await db.execute(
+        select(User).where(func.lower(User.email) == normalized_email)
+    )
     if email_check.scalar_one_or_none() is not None:
-        logger.warning("Registration rejected: duplicate email=%s", payload.email)
+        logger.warning("Registration rejected: duplicate email=%s", normalized_email)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="A user with this email address already exists",
@@ -106,7 +110,7 @@ async def register_student(
 
     # Create User account
     user = User(
-        email=payload.email,
+        email=normalized_email,
         password_hash=get_password_hash(payload.password),
         role=UserRole.STUDENT,
         is_active=True,
@@ -248,11 +252,12 @@ async def refresh_access_token(
         if not user_id_str:
             logger.warning("Token refresh failed: missing subject claim")
             raise credentials_exception
+        user_id = uuid.UUID(user_id_str)
     except (JWTError, ValueError):
         logger.warning("Token refresh failed: invalid or expired token")
         raise credentials_exception
 
-    stmt = select(User).where(User.id == user_id_str)
+    stmt = select(User).where(User.id == user_id)
     result = await db.execute(stmt)
     user = result.scalar_one_or_none()
 

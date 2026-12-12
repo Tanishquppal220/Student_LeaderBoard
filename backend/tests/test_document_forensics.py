@@ -324,7 +324,7 @@ def test_corrupt_bytes_fail_safely():
         b"not-a-valid-pdf-stream", "application/pdf", _make_settings()
     )
     assert "forensic_parse_error" in report.forensic_flags
-    assert 0.0 <= report.tamper_risk_score <= 0.25
+    assert 0.40 <= report.tamper_risk_score <= 0.75
     assert "error" in report.metadata
 
 

@@ -292,6 +292,12 @@ export const ScorecardModal: React.FC<ScorecardModalProps> = ({
   const tierLabel = (evalData.tier_label as string) || null;
   const fraudFlag = (evalData.fraud_flag as boolean) || false;
   const fraudReason = (evalData.fraud_reason as string) || null;
+  const aiStatus = (evalData.status as string | undefined) || null;
+  const aiFailureMessage =
+    aiStatus === 'LLM_FAILED' || aiStatus === 'QUEUE_ERROR'
+      ? (evalData.error as string | undefined) ||
+        'The AI evaluation provider is temporarily unavailable.'
+      : null;
   const crawlError =
     (evalData.crawl_error as EvaluationCrawlError | undefined) ||
     liveStage?.error ||
@@ -508,8 +514,25 @@ export const ScorecardModal: React.FC<ScorecardModalProps> = ({
             </div>
           )}
 
+          {/* LLM Provider / Queue Failure Alert */}
+          {aiFailureMessage && (
+            <div className="flex items-start space-x-3 p-3.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-800">
+              <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5 text-amber-600" />
+              <div className="text-xs">
+                <p className="font-bold text-amber-900">
+                  AI Evaluation Temporarily Unavailable
+                </p>
+                <p className="mt-0.5">{aiFailureMessage}</p>
+                <p className="mt-1 text-[11px] text-amber-800/80">
+                  Your submission is safely saved and queued for retry once the AI
+                  evaluation service recovers.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* GitHub API / Repository Crawl Error Alert */}
-          {crawlError && (
+          {!aiFailureMessage && crawlError && (
             <div className="flex items-start space-x-3 p-3.5 rounded-lg border border-red-500/30 bg-red-500/10 text-red-700">
               <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5 text-red-600" />
               <div className="text-xs">

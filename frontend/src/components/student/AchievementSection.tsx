@@ -73,10 +73,19 @@ interface NormalizedEntry {
   verificationStatus?: VerificationStatus;
   scoreAwarded?: number | null;
   hasCrawlError: boolean;
+  aiStatus?: string;
   rawItem: EvaluatedAchievement | null;
   createdAt: string;
   priority: number;
 }
+
+const getAiEvalFields = (item: EvaluatedAchievement) => {
+  const aiEval = item.ai_evaluation as Record<string, unknown> | null | undefined;
+  return {
+    hasCrawlError: Boolean(aiEval?.crawl_error),
+    aiStatus: typeof aiEval?.status === 'string' ? aiEval.status : undefined,
+  };
+};
 
 const STATUS_PRIORITY: Record<string, number> = {
   NEEDS_CLARIFICATION: 0,
@@ -92,8 +101,16 @@ const AchievementStatusChip: React.FC<{
   scoreAwarded?: number | null;
   liveStage?: EvaluationStageInfo;
   hasCrawlError?: boolean;
+  aiStatus?: string;
   onClick?: () => void;
-}> = ({ status = 'PENDING', scoreAwarded, liveStage, hasCrawlError, onClick }) => {
+}> = ({
+  status = 'PENDING',
+  scoreAwarded,
+  liveStage,
+  hasCrawlError,
+  aiStatus,
+  onClick,
+}) => {
   let badgeContent = null;
   switch (status) {
     case 'VERIFIED':
@@ -151,6 +168,11 @@ const AchievementStatusChip: React.FC<{
         <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/10 text-amber-600 border border-amber-500/20 animate-pulse">
           <Clock className="h-3 w-3 mr-1 shrink-0" />
           <span className="truncate max-w-[200px]">{liveStage.stageLabel}</span>
+        </span>
+      ) : aiStatus === 'LLM_FAILED' || aiStatus === 'QUEUE_ERROR' ? (
+        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/10 text-amber-700 border border-amber-500/25">
+          <AlertTriangle className="h-3 w-3 mr-1 shrink-0" />
+          AI Unavailable · Queued for Retry
         </span>
       ) : (
         <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-canvas-soft text-ink-muted border border-hairline">
@@ -369,9 +391,7 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
         isEvaluated: true,
         verificationStatus: item.verification_status,
         scoreAwarded: item.score_awarded,
-        hasCrawlError: Boolean(
-          (item.ai_evaluation as Record<string, unknown> | null)?.crawl_error
-        ),
+        ...getAiEvalFields(item),
         rawItem: item,
         createdAt: item.created_at,
         priority: STATUS_PRIORITY[item.verification_status || 'PENDING'] ?? 3,
@@ -392,7 +412,7 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
         isEvaluated: true,
         verificationStatus: item.verification_status,
         scoreAwarded: item.score_awarded,
-        hasCrawlError: false,
+        ...getAiEvalFields(item),
         rawItem: item,
         createdAt: item.created_at,
         priority: STATUS_PRIORITY[item.verification_status || 'PENDING'] ?? 3,
@@ -414,7 +434,7 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
         isEvaluated: true,
         verificationStatus: item.verification_status,
         scoreAwarded: item.score_awarded,
-        hasCrawlError: false,
+        ...getAiEvalFields(item),
         rawItem: item,
         createdAt: item.created_at,
         priority: STATUS_PRIORITY[item.verification_status || 'PENDING'] ?? 3,
@@ -439,7 +459,7 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
         isEvaluated: true,
         verificationStatus: item.verification_status,
         scoreAwarded: item.score_awarded,
-        hasCrawlError: false,
+        ...getAiEvalFields(item),
         rawItem: item,
         createdAt: item.created_at,
         priority: STATUS_PRIORITY[item.verification_status || 'PENDING'] ?? 3,
@@ -463,7 +483,7 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
         isEvaluated: true,
         verificationStatus: item.verification_status,
         scoreAwarded: item.score_awarded,
-        hasCrawlError: false,
+        ...getAiEvalFields(item),
         rawItem: item,
         createdAt: item.created_at,
         priority: STATUS_PRIORITY[item.verification_status || 'PENDING'] ?? 3,
@@ -699,6 +719,7 @@ export const AchievementSection: React.FC<AchievementSectionProps> = ({
                         scoreAwarded={entry.scoreAwarded}
                         liveStage={liveStages[entry.id]}
                         hasCrawlError={entry.hasCrawlError}
+                        aiStatus={entry.aiStatus}
                         onClick={() => openScorecard(entry.id, entry.category)}
                       />
                     )}

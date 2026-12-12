@@ -1,7 +1,7 @@
 import logging
 import uuid
 from datetime import date, timedelta
-from typing import List, Optional, Type
+from typing import Any, List, Optional, Type
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, HttpUrl
@@ -120,12 +120,68 @@ async def _delete_achievement(
     )
 
 
-def _clean_achievement_data(payload: BaseModel) -> dict:
+def _validate_student_document_path(
+    raw_path: Optional[str], student_id: uuid.UUID, field_name: str = "document_path"
+) -> Optional[str]:
+    """Ensure client-supplied document paths stay strictly inside the student's upload folder."""
+    if raw_path is None:
+        return None
+    cleaned = raw_path.strip().replace("\\", "/")
+    if not cleaned:
+        return None
+    expected_prefix = f"{student_id}/"
+    parts = [p for p in cleaned.split("/") if p]
+    if (
+        cleaned.startswith("/")
+        or ".." in parts
+        or not cleaned.startswith(expected_prefix)
+        or len(parts) != 2
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid {field_name}: must reference a document uploaded by your account.",
+        )
+    return cleaned
+
+
+async def _enqueue_or_record_failure(
+    achievement: Any,
+    job_payload: dict,
+    db: AsyncSession,
+) -> None:
+    """Enqueue an evaluation job and surface queue outages instead of silently dropping it."""
+    msg_id = await enqueue_evaluation_job(job_payload)
+    if msg_id:
+        return
+    logger.error(
+        "Failed to enqueue evaluation job for %s (%s): Redis stream unavailable.",
+        job_payload.get("achievement_type"),
+        job_payload.get("achievement_id"),
+    )
+    if hasattr(achievement, "ai_evaluation"):
+        achievement.ai_evaluation = {
+            "status": "QUEUE_ERROR",
+            "error": {
+                "error_type": "queue_unavailable",
+                "message": "Background evaluation queue is temporarily unavailable.",
+            },
+            "justification": "Queued evaluation failed to dispatch to Redis Streams.",
+        }
+        await db.commit()
+
+
+def _clean_achievement_data(payload: BaseModel, student_id: Optional[uuid.UUID] = None) -> dict:
     """Serialize Pydantic achievement payload converting HttpUrl instances to strings for SQL insertion."""
     data = payload.model_dump()
     for key, val in data.items():
         if isinstance(val, HttpUrl):
             data[key] = str(val)
+    if student_id is not None:
+        for path_field in ("document_path", "lor_document_path"):
+            if path_field in data:
+                data[path_field] = _validate_student_document_path(
+                    data[path_field], student_id, path_field
+                )
     return data
 
 
@@ -193,17 +249,19 @@ async def add_certification(
 ):
     cert = Certification(
         student_id=current_profile.id,
-        **_clean_achievement_data(payload),
+        **_clean_achievement_data(payload, current_profile.id),
     )
     db.add(cert)
     await db.commit()
     await db.refresh(cert)
-    await enqueue_evaluation_job(
+    await _enqueue_or_record_failure(
+        cert,
         {
             "achievement_type": "certification",
             "achievement_id": str(cert.id),
             "student_id": str(current_profile.id),
-        }
+        },
+        db,
     )
     await recalculate_student_score(current_profile.id, db)
     logger.info(
@@ -310,17 +368,19 @@ async def add_hackathon(
 ):
     hack = Hackathon(
         student_id=current_profile.id,
-        **_clean_achievement_data(payload),
+        **_clean_achievement_data(payload, current_profile.id),
     )
     db.add(hack)
     await db.commit()
     await db.refresh(hack)
-    await enqueue_evaluation_job(
+    await _enqueue_or_record_failure(
+        hack,
         {
             "achievement_type": "hackathon",
             "achievement_id": str(hack.id),
             "student_id": str(current_profile.id),
-        }
+        },
+        db,
     )
     await recalculate_student_score(current_profile.id, db)
     logger.info(
@@ -388,17 +448,19 @@ async def add_project(
 
     proj = Project(
         student_id=current_profile.id,
-        **_clean_achievement_data(payload),
+        **_clean_achievement_data(payload, current_profile.id),
     )
     db.add(proj)
     await db.commit()
     await db.refresh(proj)
-    await enqueue_evaluation_job(
+    await _enqueue_or_record_failure(
+        proj,
         {
             "achievement_type": "project",
             "achievement_id": str(proj.id),
             "student_id": str(current_profile.id),
-        }
+        },
+        db,
     )
     await recalculate_student_score(current_profile.id, db)
     logger.info(
@@ -439,17 +501,19 @@ async def add_publication(
 ):
     pub = Publication(
         student_id=current_profile.id,
-        **_clean_achievement_data(payload),
+        **_clean_achievement_data(payload, current_profile.id),
     )
     db.add(pub)
     await db.commit()
     await db.refresh(pub)
-    await enqueue_evaluation_job(
+    await _enqueue_or_record_failure(
+        pub,
         {
             "achievement_type": "publication",
             "achievement_id": str(pub.id),
             "student_id": str(current_profile.id),
-        }
+        },
+        db,
     )
     await recalculate_student_score(current_profile.id, db)
     logger.info(
@@ -552,17 +616,19 @@ async def add_internship(
 
     intern = Internship(
         student_id=current_profile.id,
-        **_clean_achievement_data(payload),
+        **_clean_achievement_data(payload, current_profile.id),
     )
     db.add(intern)
     await db.commit()
     await db.refresh(intern)
-    await enqueue_evaluation_job(
+    await _enqueue_or_record_failure(
+        intern,
         {
             "achievement_type": "internship",
             "achievement_id": str(intern.id),
             "student_id": str(current_profile.id),
-        }
+        },
+        db,
     )
     await recalculate_student_score(current_profile.id, db)
     logger.info(
@@ -611,18 +677,26 @@ async def update_internship_proof(
             detail="End date cannot be earlier than start date",
         )
 
+    for path_field in ("document_path", "lor_document_path"):
+        if path_field in update_data:
+            update_data[path_field] = _validate_student_document_path(
+                update_data[path_field], current_profile.id, path_field
+            )
+
     for field, value in update_data.items():
         setattr(internship, field, value)
 
     internship.verification_status = VerificationStatus.PENDING.value
     await db.commit()
     await db.refresh(internship)
-    await enqueue_evaluation_job(
+    await _enqueue_or_record_failure(
+        internship,
         {
             "achievement_type": "internship",
             "achievement_id": str(internship.id),
             "student_id": str(current_profile.id),
-        }
+        },
+        db,
     )
     await recalculate_student_score(current_profile.id, db)
     logger.info(
@@ -851,12 +925,16 @@ async def submit_achievement_clarification(
             detail="Achievement not found",
         )
 
+    safe_supporting_doc = _validate_student_document_path(
+        payload.supporting_document_path,
+        current_profile.id,
+        "supporting_document_path",
+    )
+
     # If supporting document was uploaded, update the achievement's document_path if empty
-    if payload.supporting_document_path and not getattr(
-        achievement, "document_path", None
-    ):
+    if safe_supporting_doc and not getattr(achievement, "document_path", None):
         if hasattr(achievement, "document_path"):
-            achievement.document_path = payload.supporting_document_path
+            achievement.document_path = safe_supporting_doc
 
     clarification = AchievementClarification(
         achievement_type=ach_type,
@@ -864,7 +942,7 @@ async def submit_achievement_clarification(
         student_id=current_profile.id,
         sender="STUDENT",
         message=payload.message.strip(),
-        supporting_document_path=payload.supporting_document_path,
+        supporting_document_path=safe_supporting_doc,
         supporting_url=payload.supporting_url,
     )
     db.add(clarification)
@@ -874,12 +952,14 @@ async def submit_achievement_clarification(
     await db.commit()
     await db.refresh(clarification)
 
-    await enqueue_evaluation_job(
+    await _enqueue_or_record_failure(
+        achievement,
         {
             "achievement_type": ach_type,
             "achievement_id": str(id),
             "student_id": str(current_profile.id),
-        }
+        },
+        db,
     )
 
     logger.info(

@@ -200,64 +200,64 @@ class StudentProfile(TimeStampedModel):
         back_populates="student_profile",
     )
 
-    # 1-to-Many Relationships with Achievements
+    # 1-to-Many Relationships with Achievements (explicitly loaded via selectinload where needed)
     certifications: Mapped[List["Certification"]] = relationship(
         "Certification",
         back_populates="student",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="select",
     )
     mooc_courses: Mapped[List["MoocCourse"]] = relationship(
         "MoocCourse",
         back_populates="student",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="select",
     )
     hackathons: Mapped[List["Hackathon"]] = relationship(
         "Hackathon",
         back_populates="student",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="select",
     )
     projects: Mapped[List["Project"]] = relationship(
         "Project",
         back_populates="student",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="select",
     )
     publications: Mapped[List["Publication"]] = relationship(
         "Publication",
         back_populates="student",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="select",
     )
     internships: Mapped[List["Internship"]] = relationship(
         "Internship",
         back_populates="student",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="select",
     )
     workshops: Mapped[List["Workshop"]] = relationship(
         "Workshop",
         back_populates="student",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="select",
     )
     leadership_roles: Mapped[List["LeadershipRole"]] = relationship(
         "LeadershipRole",
         back_populates="student",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="select",
     )
     connected_accounts: Mapped[List["ConnectedAccount"]] = relationship(
         "ConnectedAccount",
         back_populates="student",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="select",
     )
     clarifications: Mapped[List["AchievementClarification"]] = relationship(
         "AchievementClarification",
         back_populates="student",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="select",
     )

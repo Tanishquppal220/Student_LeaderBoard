@@ -1,9 +1,7 @@
 from datetime import date
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
-from app.models.connected_account import ConnectedAccount, PlatformType
-from app.models.user import StudentProfile
+from app.models.connected_account import PlatformType
 from app.services.scoring import DEFAULT_WEIGHTS, ScoringEngine
 
 
@@ -19,14 +17,14 @@ def test_projects_saturation_diminishing_returns():
     assert ScoringEngine.calculate_projects_score([]) == 0.0
 
     # 1 modest project
-    p1 = MagicMock(score=10.0, repo_url=None, demo_url=None)
+    p1 = SimpleNamespace(score=10.0, github_url=None, live_url=None)
     score_1 = ScoringEngine.calculate_projects_score([p1])
     assert 0.0 < score_1 < 30.0
 
     # 5 high-quality projects with demos & repos
     projects = [
-        MagicMock(
-            score=20.0, repo_url="https://github.com", demo_url="https://demo.com"
+        SimpleNamespace(
+            score=20.0, github_url="https://github.com", live_url="https://demo.com"
         )
         for _ in range(5)
     ]
@@ -35,7 +33,7 @@ def test_projects_saturation_diminishing_returns():
 
     # 100 spam projects cannot break 100 cap
     spam_projects = [
-        MagicMock(score=10.0, repo_url=None, demo_url=None) for _ in range(100)
+        SimpleNamespace(score=10.0, github_url=None, live_url=None) for _ in range(100)
     ]
     score_spam = ScoringEngine.calculate_projects_score(spam_projects)
     assert score_spam <= 100.0
@@ -43,8 +41,8 @@ def test_projects_saturation_diminishing_returns():
 
 def test_hackathons_placement_weighting():
     # 1st place vs participant
-    first_place = MagicMock(position="1st Place Winner")
-    participant = MagicMock(position="Participant")
+    first_place = SimpleNamespace(position="1st Place Winner")
+    participant = SimpleNamespace(position="Participant")
 
     score_first = ScoringEngine.calculate_hackathons_score([first_place])
     score_part = ScoringEngine.calculate_hackathons_score([participant])
@@ -54,30 +52,37 @@ def test_hackathons_placement_weighting():
 
 
 def test_evaluate_student_composite_score():
-    profile = MagicMock(spec=StudentProfile)
-    profile.cgpa = 8.00
-    profile.projects = [
-        MagicMock(
-            score=20.0, repo_url="https://github.com/repo", demo_url="https://demo.app"
-        )
-    ]
-    profile.hackathons = [MagicMock(position="1st Place")]
-    profile.certifications = [MagicMock(issuer="AWS")]
-    profile.internships = [MagicMock(duration_months=3, stipend=25000)]
-    profile.publications = []
-    profile.mooc_courses = [MagicMock()]
-    profile.workshops = [MagicMock()]
-    profile.leadership_roles = []
-    profile.github_score = 65.0
-    profile.leetcode_score = 50.0
+    profile = SimpleNamespace(
+        cgpa=8.00,
+        projects=[
+            SimpleNamespace(
+                score=20.0,
+                github_url="https://github.com/repo",
+                live_url="https://demo.app",
+            )
+        ],
+        hackathons=[SimpleNamespace(position="1st Place")],
+        certifications=[SimpleNamespace(issuer="AWS")],
+        internships=[SimpleNamespace(duration_months=3, stipend=25000)],
+        publications=[],
+        mooc_courses=[SimpleNamespace()],
+        workshops=[SimpleNamespace()],
+        leadership_roles=[],
+        github_score=65.0,
+        leetcode_score=50.0,
+        leetcode_username=None,
+    )
 
-    acc_gh = MagicMock(spec=ConnectedAccount)
-    acc_gh.platform = PlatformType.GITHUB
-    acc_gh.score = 75.0
-
-    acc_lc = MagicMock(spec=ConnectedAccount)
-    acc_lc.platform = PlatformType.LEETCODE
-    acc_lc.score = 60.0
+    acc_gh = SimpleNamespace(
+        platform=PlatformType.GITHUB,
+        is_verified=True,
+        score=75.0,
+    )
+    acc_lc = SimpleNamespace(
+        platform=PlatformType.LEETCODE,
+        is_verified=True,
+        score=60.0,
+    )
 
     composite_score, breakdown = ScoringEngine.evaluate_student(
         profile, [acc_gh, acc_lc], DEFAULT_WEIGHTS
@@ -98,16 +103,16 @@ def test_evaluate_student_composite_score():
 def test_unverified_achievements_contribute_zero_points():
     """Verify that achievements in PENDING, PROCESSING, NEEDS_CLARIFICATION, FLAGGED_FOR_REVIEW, or REJECTED yield 0 points."""
     # 1. Projects
-    pending_proj = MagicMock(
+    pending_proj = SimpleNamespace(
         verification_status="PENDING", score_awarded=40.0, score=20.0
     )
-    flagged_proj = MagicMock(
+    flagged_proj = SimpleNamespace(
         verification_status="FLAGGED_FOR_REVIEW", score_awarded=0.0, score=20.0
     )
-    clarify_proj = MagicMock(
+    clarify_proj = SimpleNamespace(
         verification_status="NEEDS_CLARIFICATION", score_awarded=None, score=20.0
     )
-    rejected_proj = MagicMock(
+    rejected_proj = SimpleNamespace(
         verification_status="REJECTED", score_awarded=0.0, score=20.0
     )
 
@@ -119,25 +124,25 @@ def test_unverified_achievements_contribute_zero_points():
     )
 
     # 2. Certifications
-    pending_cert = MagicMock(
+    pending_cert = SimpleNamespace(
         verification_status="PENDING", score_awarded=35.0, issuer="AWS"
     )
     assert ScoringEngine.calculate_certifications_score([pending_cert]) == 0.0
 
     # 3. Hackathons
-    pending_hack = MagicMock(
+    pending_hack = SimpleNamespace(
         verification_status="PENDING", score_awarded=45.0, position="1st"
     )
     assert ScoringEngine.calculate_hackathons_score([pending_hack]) == 0.0
 
     # 4. Internships
-    pending_intern = MagicMock(
+    pending_intern = SimpleNamespace(
         verification_status="PENDING", score_awarded=50.0, duration_months=6
     )
     assert ScoringEngine.calculate_internships_score([pending_intern]) == 0.0
 
     # 5. Publications
-    pending_pub = MagicMock(
+    pending_pub = SimpleNamespace(
         verification_status="PENDING", score_awarded=40.0, doi="10.1145/123"
     )
     assert ScoringEngine.calculate_publications_score([pending_pub]) == 0.0
@@ -146,12 +151,12 @@ def test_unverified_achievements_contribute_zero_points():
 def test_verified_dynamic_score_awarded_projects():
     """Verify dynamic score_awarded values aggregate into projects saturation curve (K=60.0)."""
     # Tier 5 SaaS Project (45 pts)
-    p_saas = MagicMock(
+    p_saas = SimpleNamespace(
         verification_status="VERIFIED",
         score_awarded=45.0,
         score=None,
-        repo_url=None,
-        demo_url=None,
+        github_url=None,
+        live_url=None,
     )
     score = ScoringEngine.calculate_projects_score([p_saas])
     # 100 * (1 - e^(-45 / 60)) = 100 * (1 - e^(-0.75)) = 100 * (1 - 0.472366) = 52.76
@@ -163,12 +168,12 @@ def test_verified_dynamic_score_awarded_projects():
     # p_todo is Rank 1 (70% weight)  -> 7.0 pts
     # Effective Points = 52.0 pts
     # 100 * (1 - e^(-52 / 60)) = 57.96
-    p_todo = MagicMock(
+    p_todo = SimpleNamespace(
         verification_status="VERIFIED",
         score_awarded=10.0,
         score=None,
-        repo_url=None,
-        demo_url=None,
+        github_url=None,
+        live_url=None,
     )
     score_both = ScoringEngine.calculate_projects_score([p_saas, p_todo])
     assert score_both == 57.96
@@ -176,19 +181,19 @@ def test_verified_dynamic_score_awarded_projects():
 
 def test_projects_rank_ordered_decay_order_independence():
     """Verify that uploading order does not affect the final cumulative score."""
-    p_early_sem1 = MagicMock(
+    p_early_sem1 = SimpleNamespace(
         verification_status="VERIFIED",
         score_awarded=15.0,
         score=None,
-        repo_url=None,
-        demo_url=None,
+        github_url=None,
+        live_url=None,
     )
-    p_late_sem5 = MagicMock(
+    p_late_sem5 = SimpleNamespace(
         verification_status="VERIFIED",
         score_awarded=38.5,
         score=None,
-        repo_url=None,
-        demo_url=None,
+        github_url=None,
+        live_url=None,
     )
 
     # Order 1: Sem 1 first, then Sem 5
@@ -206,12 +211,12 @@ def test_projects_rank_ordered_decay_flagship_dominance():
     """Verify that a high-value late project is never diluted by multiple small early projects."""
     # 5 toy projects (10 pts each)
     toy_projects = [
-        MagicMock(
+        SimpleNamespace(
             verification_status="VERIFIED",
             score_awarded=10.0,
             score=None,
-            repo_url=None,
-            demo_url=None,
+            github_url=None,
+            live_url=None,
         )
         for _ in range(5)
     ]
@@ -220,12 +225,12 @@ def test_projects_rank_ordered_decay_flagship_dominance():
     assert score_toys == 37.01
 
     # Student adds 1 stellar flagship project (40.0 pts)
-    flagship = MagicMock(
+    flagship = SimpleNamespace(
         verification_status="VERIFIED",
         score_awarded=40.0,
         score=None,
-        repo_url=None,
-        demo_url=None,
+        github_url=None,
+        live_url=None,
     )
     score_with_flagship = ScoringEngine.calculate_projects_score(
         toy_projects + [flagship]
@@ -239,7 +244,7 @@ def test_projects_rank_ordered_decay_flagship_dominance():
 
 def test_verified_dynamic_score_awarded_certifications():
     """Verify dynamic score_awarded values aggregate into certs saturation curve (K=50.0)."""
-    c_aws = MagicMock(
+    c_aws = SimpleNamespace(
         verification_status="VERIFIED",
         score_awarded=38.0,
         issuer="Amazon Web Services",
@@ -251,7 +256,7 @@ def test_verified_dynamic_score_awarded_certifications():
 
 def test_verified_dynamic_score_awarded_hackathons():
     """Verify dynamic score_awarded values aggregate into hackathons saturation curve (K=70.0)."""
-    h_win = MagicMock(
+    h_win = SimpleNamespace(
         verification_status="VERIFIED",
         score_awarded=48.0,
         position="1st Place Winner",
@@ -263,7 +268,7 @@ def test_verified_dynamic_score_awarded_hackathons():
 
 def test_verified_dynamic_score_awarded_internships():
     """Verify dynamic score_awarded values aggregate into internships saturation curve (K=60.0)."""
-    i_faang = MagicMock(
+    i_faang = SimpleNamespace(
         verification_status="VERIFIED",
         score_awarded=50.0,
         duration_months=3,
@@ -276,7 +281,7 @@ def test_verified_dynamic_score_awarded_internships():
 
 def test_verified_dynamic_score_awarded_publications():
     """Verify dynamic score_awarded values aggregate into publications saturation curve (K=50.0)."""
-    pub_ieee = MagicMock(
+    pub_ieee = SimpleNamespace(
         verification_status="VERIFIED",
         score_awarded=40.0,
         doi="10.1109/TEST.2026",
@@ -288,11 +293,11 @@ def test_verified_dynamic_score_awarded_publications():
 
 def test_mixed_verified_and_unverified_achievements():
     """Verify that unverified items in mixed lists are completely ignored."""
-    p_verified = MagicMock(
-        verification_status="VERIFIED", score_awarded=30.0, repo_url=None, demo_url=None
+    p_verified = SimpleNamespace(
+        verification_status="VERIFIED", score_awarded=30.0, github_url=None, live_url=None
     )
-    p_pending = MagicMock(
-        verification_status="PENDING", score_awarded=50.0, repo_url=None, demo_url=None
+    p_pending = SimpleNamespace(
+        verification_status="PENDING", score_awarded=50.0, github_url=None, live_url=None
     )
 
     score_only_verified = ScoringEngine.calculate_projects_score([p_verified])
@@ -325,7 +330,7 @@ def test_internships_stipend_monthly_and_legacy_fallback():
         start_date=date(2026, 5, 1),
         end_date=date(2026, 7, 31),
     )
-    legacy_stipend = MagicMock(
+    legacy_stipend = SimpleNamespace(
         verification_status="VERIFIED",
         score_awarded=None,
         company="Beta",

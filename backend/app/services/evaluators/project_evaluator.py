@@ -319,8 +319,11 @@ README-TO-CODE ALIGNMENT (BM25 + TF-IDF):
                         f"{commit_share:.0%}. Please clarify which modules or pull requests you authored personally."
                     )
 
+        if fraud_flag:
+            score = 0.0
+            clarification_prompt = None
         # Fallback clarification prompt if confidence is ambiguous
-        if 0.60 <= confidence < 0.85 and not clarification_prompt:
+        elif 0.60 <= confidence < 0.85 and not clarification_prompt:
             clarification_prompt = (
                 "Could you provide a link to the live demo or explain your individual contribution "
                 "and architectural design decisions for this project?"
