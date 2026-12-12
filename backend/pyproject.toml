@@ -19,7 +19,6 @@ dependencies = [
     "redis>=5.0.4",
     "sqlalchemy[asyncio]>=2.0",
     "uvicorn[standard]>=0.30.0",
-    "httpx2>=2.18.0",
     "pymupdf>=2.2",
     "rapidocr-onnxruntime>=1.4.4",
     "rapidfuzz>=3.14.7",

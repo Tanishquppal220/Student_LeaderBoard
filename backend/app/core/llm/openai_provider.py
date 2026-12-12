@@ -1,12 +1,11 @@
 import base64
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 import httpx
 
 from app.core.config import settings
-from app.core.llm.base import BaseLLMClient
-from app.core.llm.mock_provider import MockLLMProvider
+from app.core.llm.base import BaseLLMClient, LLMProviderError
 from app.core.llm.parser import extract_json_payload
 from app.services.nlp.document_extractor import (
     MAX_EXTRACTED_PROMPT_CHARS,
@@ -22,28 +21,25 @@ class OpenAICompatibleProvider(BaseLLMClient):
     Supports local Ollama (http://localhost:11434/v1), vLLM, Groq, DeepSeek, and OpenAI.
     """
 
-    def __init__(self):
-        self._mock_fallback = MockLLMProvider()
-
     def _resolve_model_id(self, model_role: str) -> str:
         if model_role == "doc":
             return settings.LLM_DOC_MODEL
         return settings.LLM_REPO_MODEL
 
-    async def generate_json(
+    async def _post_chat_completion(
         self,
-        prompt: str,
-        system_prompt: str = "",
-        model_role: str = "repo",
+        user_content: Any,
+        system_prompt: str,
+        model_role: str,
     ) -> Dict[str, Any]:
         base_url = settings.LLM_BASE_URL.rstrip("/")
         endpoint = f"{base_url}/chat/completions"
         model_id = self._resolve_model_id(model_role)
 
-        messages = []
+        messages: List[Dict[str, Any]] = []
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
-        messages.append({"role": "user", "content": prompt})
+        messages.append({"role": "user", "content": user_content})
 
         payload = {
             "model": model_id,
@@ -51,7 +47,6 @@ class OpenAICompatibleProvider(BaseLLMClient):
             "temperature": settings.LLM_TEMPERATURE,
             "max_tokens": settings.LLM_MAX_TOKENS,
         }
-
         headers = {
             "Content-Type": "application/json",
             "Authorization": f"Bearer {settings.LLM_API_KEY}",
@@ -66,15 +61,44 @@ class OpenAICompatibleProvider(BaseLLMClient):
                     data.get("choices", [{}])[0].get("message", {}).get("content", "")
                 )
                 return extract_json_payload(raw_text)
-        except Exception as exc:
-            logger.warning(
-                "OpenAI/Ollama provider call to %s failed: %s. Using mock fallback.",
+        except httpx.HTTPStatusError as exc:
+            status_code = exc.response.status_code if exc.response is not None else None
+            logger.error(
+                "OpenAI-compatible LLM HTTP %s from %s (model=%s): %s",
+                status_code,
                 endpoint,
+                model_id,
                 exc,
             )
-            return await self._mock_fallback.generate_json(
-                prompt, system_prompt, model_role
+            raise LLMProviderError(
+                f"LLM endpoint '{endpoint}' returned HTTP {status_code} for model '{model_id}'.",
+                provider=settings.LLM_PROVIDER,
+                model=model_id,
+                status_code=status_code,
+                error_type="http_error",
+            ) from exc
+        except Exception as exc:
+            logger.error(
+                "OpenAI-compatible LLM call to %s failed (model=%s): %s",
+                endpoint,
+                model_id,
+                exc,
+                exc_info=True,
             )
+            raise LLMProviderError(
+                f"LLM call to '{endpoint}' failed for model '{model_id}': {exc}",
+                provider=settings.LLM_PROVIDER,
+                model=model_id,
+                error_type=type(exc).__name__,
+            ) from exc
+
+    async def generate_json(
+        self,
+        prompt: str,
+        system_prompt: str = "",
+        model_role: str = "repo",
+    ) -> Dict[str, Any]:
+        return await self._post_chat_completion(prompt, system_prompt, model_role)
 
     async def generate_multimodal_json(
         self,
@@ -85,21 +109,16 @@ class OpenAICompatibleProvider(BaseLLMClient):
         model_role: str = "doc",
     ) -> Dict[str, Any]:
         if not document_bytes:
-            return await self._mock_fallback.generate_multimodal_json(
-                prompt, system_prompt, document_bytes, mime_type, model_role
+            raise LLMProviderError(
+                "Cannot run multimodal evaluation without document bytes.",
+                provider=settings.LLM_PROVIDER,
+                model=self._resolve_model_id(model_role),
+                error_type="empty_document",
             )
-
-        base_url = settings.LLM_BASE_URL.rstrip("/")
-        endpoint = f"{base_url}/chat/completions"
-        model_id = self._resolve_model_id(model_role)
-
-        messages = []
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
 
         normalized_mime = (mime_type or "application/pdf").split(";")[0].strip().lower()
         effective_prompt = prompt
-        user_content: list[Dict[str, Any]] = []
+        user_content: List[Dict[str, Any]] = []
 
         if normalized_mime == "application/pdf":
             extracted = await extract_document_content_async(
@@ -134,35 +153,4 @@ class OpenAICompatibleProvider(BaseLLMClient):
                 },
             ]
 
-        messages.append({"role": "user", "content": user_content})
-
-        payload = {
-            "model": model_id,
-            "messages": messages,
-            "temperature": settings.LLM_TEMPERATURE,
-            "max_tokens": settings.LLM_MAX_TOKENS,
-        }
-
-        headers = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {settings.LLM_API_KEY}",
-        }
-
-        try:
-            async with httpx.AsyncClient(timeout=60.0) as client:
-                res = await client.post(endpoint, json=payload, headers=headers)
-                res.raise_for_status()
-                data = res.json()
-                raw_text = (
-                    data.get("choices", [{}])[0].get("message", {}).get("content", "")
-                )
-                return extract_json_payload(raw_text)
-        except Exception as exc:
-            logger.warning(
-                "OpenAI/Ollama multimodal call to %s failed: %s. Using mock fallback.",
-                endpoint,
-                exc,
-            )
-            return await self._mock_fallback.generate_multimodal_json(
-                prompt, system_prompt, document_bytes, mime_type, model_role
-            )
+        return await self._post_chat_completion(user_content, system_prompt, model_role)

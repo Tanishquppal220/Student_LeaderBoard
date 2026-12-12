@@ -1,5 +1,35 @@
 from abc import ABC, abstractmethod
-from typing import Any, Dict
+from typing import Any, Dict, Optional
+
+
+class LLMProviderError(Exception):
+    """Raised when an LLM provider is misconfigured, unreachable, or returns invalid output."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        provider: str,
+        model: str = "",
+        status_code: Optional[int] = None,
+        error_type: str = "provider_error",
+    ):
+        super().__init__(message)
+        self.message = message
+        self.provider = provider
+        self.model = model
+        self.status_code = status_code
+        self.error_type = error_type
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize provider error details for logs, queue persistence, and UI."""
+        return {
+            "provider": self.provider,
+            "model": self.model,
+            "status_code": self.status_code,
+            "error_type": self.error_type,
+            "message": self.message,
+        }
 
 
 class BaseLLMClient(ABC):

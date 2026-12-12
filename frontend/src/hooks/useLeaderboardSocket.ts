@@ -21,6 +21,7 @@ export function useLeaderboardSocket(options: UseLeaderboardSocketOptions = {}) 
   const reconnectAttemptsRef = useRef(0);
   const onEventRef = useRef(onEvent);
   const connectRef = useRef<() => void>(() => {});
+  const isMountedRef = useRef(true);
 
   useEffect(() => {
     onEventRef.current = onEvent;
@@ -101,15 +102,17 @@ export function useLeaderboardSocket(options: UseLeaderboardSocketOptions = {}) 
           heartbeatIntervalRef.current = null;
         }
 
-        // Exponential backoff reconnect
-        if (enabled) {
+        // Exponential backoff reconnect (only when still mounted and enabled)
+        if (enabled && isMountedRef.current) {
           const delay = Math.min(
             1000 * Math.pow(1.5, reconnectAttemptsRef.current),
             10000
           );
           reconnectAttemptsRef.current += 1;
           reconnectTimeoutRef.current = setTimeout(() => {
-            connectRef.current();
+            if (isMountedRef.current) {
+              connectRef.current();
+            }
           }, delay);
         }
       };
@@ -123,6 +126,7 @@ export function useLeaderboardSocket(options: UseLeaderboardSocketOptions = {}) 
   }, [connect]);
 
   useEffect(() => {
+    isMountedRef.current = true;
     if (enabled) {
       connect();
     } else {
@@ -134,6 +138,7 @@ export function useLeaderboardSocket(options: UseLeaderboardSocketOptions = {}) 
     }
 
     return () => {
+      isMountedRef.current = false;
       if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
       if (heartbeatIntervalRef.current) clearInterval(heartbeatIntervalRef.current);
       if (wsRef.current) {

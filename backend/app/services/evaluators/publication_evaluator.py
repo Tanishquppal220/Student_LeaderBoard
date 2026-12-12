@@ -5,7 +5,13 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from app.core.llm.factory import get_llm_client
-from app.services.evaluators.base import BaseEvaluator, EvaluationResult
+from app.services.evaluators.base import (
+    BaseEvaluator,
+    EvaluationResult,
+    coerce_llm_text,
+    coerce_numeric,
+    coerce_string_list,
+)
 from app.services.evaluators.certificate_evaluator import calculate_name_similarity
 
 logger = logging.getLogger(__name__)
@@ -62,6 +68,7 @@ class PublicationEvaluator(BaseEvaluator):
 
         doi = extract_doi_string(raw_doi)
         crossref_data: Dict[str, Any] = {}
+        crossref_error: Optional[str] = None
         author_matched = False
         authors_found: List[str] = []
 
@@ -95,7 +102,6 @@ class PublicationEvaluator(BaseEvaluator):
                             if full_a:
                                 authors_found.append(full_a)
 
-                        # Check authorship against student profile name
                         if profile_name and authors_found:
                             for author_name in authors_found:
                                 if (
@@ -104,8 +110,13 @@ class PublicationEvaluator(BaseEvaluator):
                                 ):
                                     author_matched = True
                                     break
+                    elif res.status_code == 404:
+                        crossref_error = f"DOI '{doi}' was not found in CrossRef registry (HTTP 404)."
+                    else:
+                        crossref_error = f"CrossRef registry returned HTTP {res.status_code}."
             except Exception as exc:
                 logger.warning("CrossRef API error for DOI %s: %s", doi, exc)
+                crossref_error = f"CrossRef lookup failed: {exc}"
 
         # 2. Build Evidence Prompt for LLM Gateway
         prompt = f"""EVALUATE THIS RESEARCH PUBLICATION:
@@ -118,6 +129,7 @@ Registered Student Name: {profile_name}
 
 CROSSREF REGISTRY EVIDENCE:
 Verified by CrossRef: {bool(crossref_data)}
+CrossRef Lookup Error: {crossref_error or "None"}
 Official Venue: {crossref_data.get("container_title", venue)}
 Publisher: {crossref_data.get("publisher", "Unverified")}
 Authors Registered in CrossRef: {", ".join(authors_found) if authors_found else "None found"}
@@ -131,37 +143,58 @@ Student Co-Authorship Verified: {author_matched}
             model_role="repo",
         )
 
-        tier = int(raw_result.get("tier", 2))
-        tier = max(1, min(3, tier))
-        score = float(raw_result.get("score_awarded", 25.0))
-        score = max(10.0, min(40.0, score))
-        confidence = float(raw_result.get("confidence_score", 0.90))
-        confidence = max(0.0, min(1.0, confidence))
-        fraud_flag = bool(raw_result.get("fraud_flag", False))
-        justification = raw_result.get(
-            "justification", f"Evaluated as Tier {tier} publication."
+        tier = max(1, min(3, int(round(coerce_numeric(raw_result.get("tier"), 2.0)))))
+        score = max(10.0, min(40.0, coerce_numeric(raw_result.get("score_awarded"), 25.0)))
+        confidence = max(
+            0.0, min(1.0, coerce_numeric(raw_result.get("confidence_score"), 0.90))
         )
-        clarification_prompt = raw_result.get("clarification_prompt")
-        if 0.60 <= confidence < 0.85 and not clarification_prompt:
-            clarification_prompt = "Please provide a valid CrossRef DOI or direct link to the indexed proceedings."
+        fraud_flag = bool(raw_result.get("fraud_flag", False))
+        justification = coerce_llm_text(
+            raw_result.get("justification"), f"Evaluated as Tier {tier} publication."
+        )
+        clarification_prompt = (
+            coerce_llm_text(raw_result.get("clarification_prompt")) or None
+        )
+
+        extracted_metadata: Dict[str, Any] = {}
+        if doi:
+            extracted_metadata["doi"] = doi
+            extracted_metadata["crossref_verified"] = bool(crossref_data)
+        if crossref_error:
+            extracted_metadata["crossref_error"] = crossref_error
 
         # Authorship enforcement if CrossRef returned authors but student wasn't among them
         if crossref_data and authors_found and not author_matched and profile_name:
             fraud_flag = True
             confidence = 0.98
             score = 0.0
+            clarification_prompt = None
             justification = (
                 f"Authorship Mismatch: Student '{profile_name}' is not listed among verified co-authors "
                 f"({', '.join(authors_found[:3])}...) in CrossRef DOI registry for this paper."
             )
+        elif fraud_flag:
+            score = 0.0
+            clarification_prompt = None
+        elif crossref_error:
+            confidence = min(confidence, 0.75)
+            if not clarification_prompt:
+                clarification_prompt = (
+                    f"{crossref_error} Please verify the DOI URL or provide indexed proceedings link."
+                )
+        elif 0.60 <= confidence < 0.85 and not clarification_prompt:
+            clarification_prompt = (
+                "Please provide a valid CrossRef DOI or direct link to the indexed proceedings."
+            )
 
         return EvaluationResult(
             tier=tier,
-            tier_label=raw_result.get("tier_label", f"Tier {tier}"),
+            tier_label=coerce_llm_text(raw_result.get("tier_label"), f"Tier {tier}"),
             score_awarded=score,
             confidence_score=confidence,
             fraud_flag=fraud_flag,
             justification=justification,
-            actionable_tips=raw_result.get("actionable_tips", []),
+            actionable_tips=coerce_string_list(raw_result.get("actionable_tips")),
             clarification_prompt=clarification_prompt,
+            extracted_metadata=extracted_metadata,
         )

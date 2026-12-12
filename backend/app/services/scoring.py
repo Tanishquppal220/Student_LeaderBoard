@@ -36,17 +36,21 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
 }
 
 
+def _real_attr(obj: Any, attr: str, default: Any = None) -> Any:
+    """Return attribute value unless missing or None."""
+    val = getattr(obj, attr, default)
+    return default if val is None else val
+
+
 def _is_achievement_verified(item: Any) -> bool:
     """
     Check if an achievement has been verified.
     Only VERIFIED items contribute points toward institutional scores.
     Items in PENDING, PROCESSING, NEEDS_CLARIFICATION, FLAGGED_FOR_REVIEW, or REJECTED are excluded.
-    Returns True for legacy objects/test mocks without a verification_status attribute.
+    Returns True for legacy objects without a verification_status attribute.
     """
     raw_val = getattr(item, "verification_status", None)
     if raw_val is None:
-        return True
-    if type(raw_val).__name__ == "MagicMock":
         return True
     val_str = str(getattr(raw_val, "value", raw_val)).upper()
     return val_str == "VERIFIED"
@@ -67,17 +71,9 @@ _COMPANY_SUFFIXES = {
 }
 
 
-def _real_attr(obj: Any, attr: str, default: Any = None) -> Any:
-    """Return attribute value unless missing, None, or an unconfigured MagicMock."""
-    val = getattr(obj, attr, default)
-    if val is None or type(val).__name__ == "MagicMock":
-        return default
-    return val
-
-
 def _normalize_company(company: Any) -> str:
     """Normalize company names for duplicate-proof grouping across filings."""
-    if company is None or type(company).__name__ == "MagicMock":
+    if company is None:
         return ""
     cleaned = re.sub(r"[^\w\s]", " ", str(company).lower())
     tokens = [t for t in cleaned.split() if t]
@@ -88,7 +84,7 @@ def _normalize_company(company: Any) -> str:
 
 def _normalize_role(role: Any) -> str:
     """Normalize role titles for fallback grouping when dates are absent."""
-    if role is None or type(role).__name__ == "MagicMock":
+    if role is None:
         return ""
     cleaned = re.sub(r"[^\w\s]", " ", str(role).lower())
     return " ".join(cleaned.split())
@@ -96,7 +92,7 @@ def _normalize_role(role: Any) -> str:
 
 def _parse_date(val: Any) -> Optional[date]:
     """Coerce date, datetime, or ISO date string into a date object safely."""
-    if val is None or type(val).__name__ == "MagicMock":
+    if val is None:
         return None
     if isinstance(val, datetime):
         return val.date()
@@ -225,27 +221,17 @@ class ScoringEngine:
                 continue
 
             awarded = getattr(p, "score_awarded", None)
-            if awarded is not None and type(awarded).__name__ != "MagicMock":
+            if awarded is not None:
                 try:
                     project_points.append(float(awarded))
                     continue
                 except (ValueError, TypeError):
                     pass
 
-            pts = (
-                float(p.score)
-                if getattr(p, "score", None) and type(p.score).__name__ != "MagicMock"
-                else 15.0
-            )
-            if (
-                getattr(p, "repo_url", None)
-                and type(p.repo_url).__name__ != "MagicMock"
-            ):
+            pts = float(p.score) if getattr(p, "score", None) else 15.0
+            if getattr(p, "github_url", None) or getattr(p, "repo_url", None):
                 pts += 5.0
-            if (
-                getattr(p, "demo_url", None)
-                and type(p.demo_url).__name__ != "MagicMock"
-            ):
+            if getattr(p, "live_url", None) or getattr(p, "demo_url", None):
                 pts += 10.0
             project_points.append(pts)
 
@@ -276,15 +262,14 @@ class ScoringEngine:
                 continue
 
             awarded = getattr(h, "score_awarded", None)
-            if awarded is not None and type(awarded).__name__ != "MagicMock":
+            if awarded is not None:
                 try:
                     total_pts += float(awarded)
                     continue
                 except (ValueError, TypeError):
                     pass
 
-            pos_raw = getattr(h, "position", "") or ""
-            pos = str(pos_raw).lower() if type(pos_raw).__name__ != "MagicMock" else ""
+            pos = str(getattr(h, "position", "") or "").lower()
             if "1" in pos or "first" in pos or "winner" in pos:
                 total_pts += 40.0
             elif "2" in pos or "second" in pos or "runner" in pos:
@@ -312,19 +297,14 @@ class ScoringEngine:
                 continue
 
             awarded = getattr(c, "score_awarded", None)
-            if awarded is not None and type(awarded).__name__ != "MagicMock":
+            if awarded is not None:
                 try:
                     total_pts += float(awarded)
                     continue
                 except (ValueError, TypeError):
                     pass
 
-            issuer_raw = getattr(c, "issuer", "") or ""
-            issuer = (
-                str(issuer_raw).lower()
-                if type(issuer_raw).__name__ != "MagicMock"
-                else ""
-            )
+            issuer = str(getattr(c, "issuer", "") or "").lower()
             if any(
                 top in issuer
                 for top in [
@@ -388,7 +368,7 @@ class ScoringEngine:
                 continue
 
             awarded = getattr(p, "score_awarded", None)
-            if awarded is not None and type(awarded).__name__ != "MagicMock":
+            if awarded is not None:
                 try:
                     total_pts += float(awarded)
                     continue
@@ -396,8 +376,7 @@ class ScoringEngine:
                     pass
 
             pts = 25.0
-            doi = getattr(p, "doi", None)
-            if doi and type(doi).__name__ != "MagicMock":
+            if getattr(p, "doi", None) or getattr(p, "doi_url", None):
                 pts += 10.0
             total_pts += pts
 
@@ -647,7 +626,6 @@ async def recalculate_student_score(
     profile.innovation_score = innovation_score
 
     await db.commit()
-    await db.refresh(profile)
     await sync_student_to_leaderboard(profile, breakdown)
 
     if profile.is_verified:

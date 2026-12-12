@@ -19,6 +19,7 @@ export interface RegisterPayload {
 interface AuthContextType {
   user: User | null;
   studentProfile: StudentProfile | null;
+  profileError: string | null;
   token: string | null;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<User>;
@@ -32,6 +33,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [studentProfile, setStudentProfile] = useState<StudentProfile | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(
     localStorage.getItem('access_token')
   );
@@ -40,12 +42,15 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const fetchProfile = useCallback(async (currentUser: User) => {
     if (currentUser.role === 'student') {
       try {
+        setProfileError(null);
         const res = await apiClient.get<StudentProfile>('/students/me');
         setStudentProfile(res.data);
       } catch (err) {
         console.error('Failed to load student profile:', err);
+        setProfileError('Unable to load your student profile. Please try again.');
       }
     } else {
+      setProfileError(null);
       setStudentProfile(null);
     }
   }, []);
@@ -123,6 +128,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       value={{
         user,
         studentProfile,
+        profileError,
         token,
         isLoading,
         login,

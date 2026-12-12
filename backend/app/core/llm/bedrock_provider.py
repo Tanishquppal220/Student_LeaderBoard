@@ -1,12 +1,12 @@
+import asyncio
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 import boto3
 from botocore.config import Config
 
 from app.core.config import settings
-from app.core.llm.base import BaseLLMClient
-from app.core.llm.mock_provider import MockLLMProvider
+from app.core.llm.base import BaseLLMClient, LLMProviderError
 from app.core.llm.parser import extract_json_payload
 
 logger = logging.getLogger(__name__)
@@ -20,15 +20,17 @@ class BedrockLLMProvider(BaseLLMClient):
 
     def __init__(self):
         self._client = None
-        self._mock_fallback = MockLLMProvider()
 
     def _get_client(self):
         if self._client is not None:
             return self._client
 
         if not (settings.AWS_ACCESS_KEY_ID and settings.AWS_SECRET_ACCESS_KEY):
-            logger.debug("Bedrock credentials absent; using mock fallback provider.")
-            return None
+            raise LLMProviderError(
+                "AWS Bedrock credentials (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY) are not configured.",
+                provider="bedrock",
+                error_type="not_configured",
+            )
 
         try:
             self._client = boto3.client(
@@ -44,35 +46,29 @@ class BedrockLLMProvider(BaseLLMClient):
             )
             return self._client
         except Exception as exc:
-            logger.warning("Failed to initialize AWS Bedrock client: %s", exc)
-            return None
+            logger.error("Failed to initialize AWS Bedrock client: %s", exc)
+            raise LLMProviderError(
+                f"Failed to initialize AWS Bedrock client: {exc}",
+                provider="bedrock",
+                error_type="client_init_error",
+            ) from exc
 
     def _resolve_model_id(self, model_role: str) -> str:
         if model_role == "doc":
             return settings.LLM_DOC_MODEL or settings.BEDROCK_DOC_MODEL_ID
         return settings.LLM_REPO_MODEL or settings.BEDROCK_REPO_MODEL_ID
 
-    async def generate_json(
+    async def _invoke_converse(
         self,
-        prompt: str,
-        system_prompt: str = "",
-        model_role: str = "repo",
+        content_items: List[Dict[str, Any]],
+        system_prompt: str,
+        model_role: str,
     ) -> Dict[str, Any]:
         client = self._get_client()
-        if client is None:
-            return await self._mock_fallback.generate_json(
-                prompt, system_prompt, model_role
-            )
-
         model_id = self._resolve_model_id(model_role)
         kwargs: Dict[str, Any] = {
             "modelId": model_id,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [{"text": prompt}],
-                }
-            ],
+            "messages": [{"role": "user", "content": content_items}],
             "inferenceConfig": {
                 "temperature": settings.LLM_TEMPERATURE,
                 "maxTokens": settings.LLM_MAX_TOKENS,
@@ -82,16 +78,34 @@ class BedrockLLMProvider(BaseLLMClient):
             kwargs["system"] = [{"text": system_prompt}]
 
         try:
-            response = client.converse(**kwargs)
+            response = await asyncio.to_thread(client.converse, **kwargs)
             output_msg = response.get("output", {}).get("message", {})
             content_blocks = output_msg.get("content", [])
             raw_text = content_blocks[0].get("text", "") if content_blocks else ""
             return extract_json_payload(raw_text)
+        except LLMProviderError:
+            raise
         except Exception as exc:
-            logger.warning("Bedrock converse failed: %s. Using mock fallback.", exc)
-            return await self._mock_fallback.generate_json(
-                prompt, system_prompt, model_role
+            logger.error(
+                "AWS Bedrock converse call failed (model=%s): %s",
+                model_id,
+                exc,
+                exc_info=True,
             )
+            raise LLMProviderError(
+                f"AWS Bedrock call failed for model '{model_id}': {exc}",
+                provider="bedrock",
+                model=model_id,
+                error_type=type(exc).__name__,
+            ) from exc
+
+    async def generate_json(
+        self,
+        prompt: str,
+        system_prompt: str = "",
+        model_role: str = "repo",
+    ) -> Dict[str, Any]:
+        return await self._invoke_converse([{"text": prompt}], system_prompt, model_role)
 
     async def generate_multimodal_json(
         self,
@@ -101,17 +115,17 @@ class BedrockLLMProvider(BaseLLMClient):
         mime_type: str = "application/pdf",
         model_role: str = "doc",
     ) -> Dict[str, Any]:
-        client = self._get_client()
-        if client is None or not document_bytes:
-            return await self._mock_fallback.generate_multimodal_json(
-                prompt, system_prompt, document_bytes, mime_type, model_role
+        if not document_bytes:
+            raise LLMProviderError(
+                "Cannot run multimodal evaluation without document bytes.",
+                provider="bedrock",
+                model=self._resolve_model_id(model_role),
+                error_type="empty_document",
             )
 
-        model_id = self._resolve_model_id(model_role)
-        content_items = []
-
-        # Determine document or image content block for Converse API
-        if "pdf" in mime_type.lower():
+        content_items: List[Dict[str, Any]] = []
+        lower_mime = (mime_type or "application/pdf").lower()
+        if "pdf" in lower_mime:
             content_items.append(
                 {
                     "document": {
@@ -121,12 +135,8 @@ class BedrockLLMProvider(BaseLLMClient):
                     }
                 }
             )
-        elif (
-            "png" in mime_type.lower()
-            or "jpeg" in mime_type.lower()
-            or "jpg" in mime_type.lower()
-        ):
-            img_format = "png" if "png" in mime_type.lower() else "jpeg"
+        elif "png" in lower_mime or "jpeg" in lower_mime or "jpg" in lower_mime:
+            img_format = "png" if "png" in lower_mime else "jpeg"
             content_items.append(
                 {
                     "image": {
@@ -137,33 +147,4 @@ class BedrockLLMProvider(BaseLLMClient):
             )
 
         content_items.append({"text": prompt})
-
-        kwargs: Dict[str, Any] = {
-            "modelId": model_id,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": content_items,
-                }
-            ],
-            "inferenceConfig": {
-                "temperature": settings.LLM_TEMPERATURE,
-                "maxTokens": settings.LLM_MAX_TOKENS,
-            },
-        }
-        if system_prompt:
-            kwargs["system"] = [{"text": system_prompt}]
-
-        try:
-            response = client.converse(**kwargs)
-            output_msg = response.get("output", {}).get("message", {})
-            content_blocks = output_msg.get("content", [])
-            raw_text = content_blocks[0].get("text", "") if content_blocks else ""
-            return extract_json_payload(raw_text)
-        except Exception as exc:
-            logger.warning(
-                "Bedrock multimodal converse failed: %s. Using mock fallback.", exc
-            )
-            return await self._mock_fallback.generate_multimodal_json(
-                prompt, system_prompt, document_bytes, mime_type, model_role
-            )
+        return await self._invoke_converse(content_items, system_prompt, model_role)

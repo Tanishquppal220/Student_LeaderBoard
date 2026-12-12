@@ -1,10 +1,58 @@
+import logging
 import re
 from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.core.config import settings
 from app.services.nlp.skill_extractor import normalize_skill_list
+
+logger = logging.getLogger(__name__)
+
+
+def read_document_bytes(
+    document_path: Optional[str],
+    raw_bytes: Any,
+    label: str = "document",
+    student_id: Any = None,
+) -> bytes:
+    """Safely load uploaded document bytes within UPLOAD_DIR (and student folder when known)."""
+    if document_path:
+        upload_root = Path(settings.UPLOAD_DIR).resolve()
+        allowed_root = (
+            (upload_root / str(student_id)).resolve()
+            if student_id is not None
+            else upload_root
+        )
+        raw_path = Path(document_path)
+        if not raw_path.is_absolute():
+            candidate = (upload_root / raw_path).resolve()
+            if candidate.is_relative_to(allowed_root) and candidate.is_file():
+                try:
+                    return candidate.read_bytes()
+                except Exception as exc:
+                    logger.warning(
+                        "Could not read %s file at %s: %s", label, candidate, exc
+                    )
+            else:
+                logger.warning(
+                    "Blocked invalid or cross-tenant %s path '%s' for student_id=%s",
+                    label,
+                    document_path,
+                    student_id,
+                )
+        else:
+            logger.warning(
+                "Blocked absolute %s path '%s' for student_id=%s",
+                label,
+                document_path,
+                student_id,
+            )
+    if isinstance(raw_bytes, (bytes, bytearray)) and raw_bytes:
+        return bytes(raw_bytes)
+    return b""
 
 
 def coerce_llm_text(value: Any, fallback: str = "") -> str:

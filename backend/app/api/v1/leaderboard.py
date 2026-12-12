@@ -608,9 +608,21 @@ async def get_my_rank(
     """
     Returns the student's overall college rank, cohort-specific rank, and points gap to next rank.
     """
-    # 1. Overall rank from Redis Sorted Set or fallback to DB
+    # 1. Overall rank from Redis Sorted Set or fallback to DB using the active dimension
     overall_rank = await zget_student_rank(dimension.value, str(current_profile.id))
     dim_score = _calculate_dimension_score(current_profile, dimension)
+    dim_expr = _get_sort_expression(dimension)
+    unrounded_sort_values = {
+        LeaderboardDimension.ACADEMICS: float(current_profile.cgpa or 0.0),
+        LeaderboardDimension.CODING: (
+            float(current_profile.github_score or 0.0)
+            + float(current_profile.leetcode_score or 0.0)
+        )
+        / 2.0,
+        LeaderboardDimension.INNOVATION: float(current_profile.innovation_score or 0.0),
+        LeaderboardDimension.OVERALL: float(current_profile.composite_score or 0.0),
+    }
+    target_rank_val = unrounded_sort_values.get(dimension, dim_score)
 
     # 2. Total verified count
     total_verified = await zget_total_ranked(dimension.value)
@@ -624,7 +636,7 @@ async def get_my_rank(
     if overall_rank is None and current_profile.is_verified:
         higher_count_stmt = select(func.count(StudentProfile.id)).where(
             StudentProfile.is_verified.is_(True),
-            StudentProfile.composite_score > current_profile.composite_score,
+            dim_expr > target_rank_val,
         )
         higher_count = (await db.execute(higher_count_stmt)).scalar() or 0
         overall_rank = higher_count + 1
@@ -645,27 +657,35 @@ async def get_my_rank(
     if current_profile.is_verified:
         higher_cohort_stmt = select(func.count(StudentProfile.id)).where(
             *cohort_filter,
-            StudentProfile.composite_score > current_profile.composite_score,
+            dim_expr > target_rank_val,
         )
         higher_cohort = (await db.execute(higher_cohort_stmt)).scalar() or 0
         cohort_rank = higher_cohort + 1
 
-        # Point difference to student directly ahead in cohort
+        # Point difference to student directly ahead in cohort (on 0-100 scale)
         if cohort_rank > 1:
             next_student_stmt = (
-                select(StudentProfile.composite_score)
+                select(dim_expr)
                 .where(
                     *cohort_filter,
-                    StudentProfile.composite_score > current_profile.composite_score,
+                    dim_expr > target_rank_val,
                 )
-                .order_by(StudentProfile.composite_score.asc())
+                .order_by(dim_expr.asc())
                 .limit(1)
             )
-            next_score = (await db.execute(next_student_stmt)).scalar()
-            if next_score is not None:
-                points_to_next = round(
-                    float(next_score) - float(current_profile.composite_score), 2
+            next_val = (await db.execute(next_student_stmt)).scalar()
+            if next_val is not None:
+                next_dim_score = (
+                    float(next_val) * 10.0
+                    if dimension == LeaderboardDimension.ACADEMICS
+                    else float(next_val)
                 )
+                current_dim_raw = (
+                    float(target_rank_val) * 10.0
+                    if dimension == LeaderboardDimension.ACADEMICS
+                    else float(target_rank_val)
+                )
+                points_to_next = max(0.0, round(next_dim_score - current_dim_raw, 2))
 
     return MyRankResponse(
         overall_rank=overall_rank,

@@ -1,3 +1,4 @@
+import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -314,6 +315,8 @@ async def test_github_oauth_prevents_duplicate_account_across_students(
     )
 
     with (
+        patch("app.services.platforms.github.settings.GITHUB_CLIENT_ID", "test-client-id"),
+        patch("app.services.platforms.github.settings.GITHUB_CLIENT_SECRET", "test-client-secret"),
         patch(
             "app.api.v1.platforms.GitHubOAuthHelper.exchange_code_for_token",
             new=AsyncMock(return_value="fake-oauth-token"),
@@ -324,17 +327,106 @@ async def test_github_oauth_prevents_duplicate_account_across_students(
             new=AsyncMock(return_value=shared_metrics),
         ),
     ):
+        auth_a = await client.get("/api/v1/platforms/github/authorize", headers=headers_a)
+        assert auth_a.status_code == 200
+        state_a = auth_a.json()["state"]
+
+        # Mismatched/missing OAuth state must be rejected
+        bad_res = await client.post(
+            "/api/v1/platforms/github/callback",
+            headers=headers_a,
+            json={"code": "oauth-code-a", "state": "wrong-state"},
+        )
+        assert bad_res.status_code == 400
+
         res_a = await client.post(
             "/api/v1/platforms/github/callback",
             headers=headers_a,
-            json={"code": "oauth-code-a"},
+            json={"code": "oauth-code-a", "state": state_a},
         )
         assert res_a.status_code == 200
+
+        auth_b = await client.get("/api/v1/platforms/github/authorize", headers=headers_b)
+        assert auth_b.status_code == 200
+        state_b = auth_b.json()["state"]
 
         res_b = await client.post(
             "/api/v1/platforms/github/callback",
             headers=headers_b,
-            json={"code": "oauth-code-b"},
+            json={"code": "oauth-code-b", "state": state_b},
         )
         assert res_b.status_code == 409
         assert "already linked to another student" in res_b.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_platform_sync_sets_cooldown_only_after_success(client: AsyncClient):
+    from app.core.redis import get_redis
+    from app.services.platforms.base import PlatformMetrics
+    from app.services.platforms.leetcode import LeetCodeProvider
+
+    suffix = uuid.uuid4().hex[:6]
+    email = f"sync_cd.{suffix}@univ.edu"
+    password = "Password123!"
+    reg = f"2026{int(uuid.uuid4().int % 1000000):06d}"
+    await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": email,
+            "password": password,
+            "name": "Sync Cooldown Student",
+            "registration_number": reg,
+            "program": "BTech",
+            "branch": "CSE",
+            "batch": 2026,
+        },
+    )
+    tok = (
+        await client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    handle = f"sync_lc_{suffix}"
+    metrics = PlatformMetrics(
+        platform=PlatformType.LEETCODE,
+        username=handle,
+        display_name="Sync Coder",
+        avatar_url=None,
+        profile_url=f"https://leetcode.com/{handle}/",
+        stats={"total_solved": 120, "easy_solved": 70, "medium_solved": 40, "hard_solved": 10},
+        normalized_score=64.0,
+    )
+
+    with patch.object(
+        LeetCodeProvider,
+        "fetch_metrics",
+        new=AsyncMock(return_value=metrics),
+    ):
+        conn_res = await client.post(
+            "/api/v1/platforms/leetcode/connect",
+            headers=headers,
+            json={"username": handle},
+        )
+        assert conn_res.status_code == 200
+
+    # Clear connect cooldown so only sync behavior is tested
+    student_id = (await client.get("/api/v1/students/me", headers=headers)).json()["id"]
+    redis_client = await get_redis()
+    await redis_client.delete(f"cooldown:sync:{student_id}:leetcode")
+
+    with patch.object(
+        LeetCodeProvider,
+        "fetch_metrics",
+        new=AsyncMock(side_effect=[RuntimeError("LeetCode upstream 503"), metrics]),
+    ):
+        # 1. Upstream failure -> 502, must NOT activate 1-hour cooldown
+        fail_res = await client.post("/api/v1/platforms/leetcode/sync", headers=headers)
+        assert fail_res.status_code == 502
+
+        # 2. Immediate retry succeeds -> 200 and activates cooldown
+        ok_res = await client.post("/api/v1/platforms/leetcode/sync", headers=headers)
+        assert ok_res.status_code == 200
+
+        # 3. Third immediate call is rate-limited -> 429
+        cd_res = await client.post("/api/v1/platforms/leetcode/sync", headers=headers)
+        assert cd_res.status_code == 429

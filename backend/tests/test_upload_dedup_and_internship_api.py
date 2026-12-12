@@ -34,6 +34,12 @@ def _make_scalars_all_result(items):
     return res
 
 
+def _make_rows_result(rows):
+    res = MagicMock()
+    res.all.return_value = rows
+    return res
+
+
 def _make_internship_record(
     *,
     internship_id: uuid.UUID | None = None,
@@ -199,9 +205,9 @@ async def test_upload_document_attaches_forensics_and_blocks_near_duplicates(tmp
                     _make_scalar_result(None),  # Certification SHA
                     _make_scalar_result(None),  # Hackathon SHA
                     _make_scalar_result(None),  # Internship SHA
-                    _make_scalars_all_result([other_cert]),  # Certification corpus
-                    _make_scalars_all_result([]),  # Hackathon corpus
-                    _make_scalars_all_result([]),  # Internship corpus
+                    _make_rows_result([(other_cert.id, other_cert.ai_evaluation, other_cert.title)]),  # Certification corpus
+                    _make_rows_result([]),  # Hackathon corpus
+                    _make_rows_result([]),  # Internship corpus
                 ]
                 with patch(
                     "app.api.v1.uploads.extract_document_content_async",
@@ -227,9 +233,9 @@ async def test_upload_document_attaches_forensics_and_blocks_near_duplicates(tmp
                     _make_scalar_result(None),
                     _make_scalar_result(None),
                     _make_scalar_result(None),
-                    _make_scalars_all_result([other_cert]),
-                    _make_scalars_all_result([]),
-                    _make_scalars_all_result([]),
+                    _make_rows_result([(other_cert.id, other_cert.ai_evaluation, other_cert.title)]),
+                    _make_rows_result([]),
+                    _make_rows_result([]),
                 ]
                 forensic_stub = ForensicReport(
                     tamper_risk_score=0.42,
@@ -308,9 +314,9 @@ async def test_upload_document_attaches_forensics_and_blocks_near_duplicates(tmp
                     _make_scalar_result(None),
                     _make_scalar_result(None),
                     _make_scalar_result(None),
-                    _make_scalars_all_result([]),
-                    _make_scalars_all_result([]),
-                    _make_scalars_all_result([other_intern]),
+                    _make_rows_result([]),
+                    _make_rows_result([]),
+                    _make_rows_result([(other_intern.id, other_intern.ai_evaluation, other_intern.work_summary)]),
                 ]
                 with patch(
                     "app.api.v1.uploads.extract_document_content_async",
@@ -338,9 +344,9 @@ async def test_upload_document_attaches_forensics_and_blocks_near_duplicates(tmp
                     _make_scalar_result(None),
                     _make_scalar_result(None),
                     _make_scalar_result(None),
-                    _make_scalars_all_result([]),
-                    _make_scalars_all_result([other_hack]),
-                    _make_scalars_all_result([]),
+                    _make_rows_result([]),
+                    _make_rows_result([(other_hack.id, other_hack.ai_evaluation, other_hack.name)]),
+                    _make_rows_result([]),
                 ]
                 with patch(
                     "app.api.v1.uploads.extract_document_content_async",

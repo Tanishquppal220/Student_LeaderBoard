@@ -1,5 +1,4 @@
 import logging
-from pathlib import Path
 from typing import Any, Dict, Optional
 
 from app.core.config import settings
@@ -10,6 +9,7 @@ from app.services.evaluators.base import (
     coerce_llm_text,
     coerce_numeric,
     coerce_string_list,
+    read_document_bytes,
 )
 from app.services.nlp.document_extractor import (
     build_ocr_prompt_and_metadata,
@@ -79,24 +79,6 @@ def calculate_name_similarity(name1: Optional[str], name2: Optional[str]) -> flo
     return compute_name_similarity(name1, name2)
 
 
-def _read_document_bytes(
-    document_path: Optional[str], raw_bytes: Any, label: str = "certificate"
-) -> bytes:
-    """Load document bytes from upload storage or fallback in-memory buffer."""
-    if document_path:
-        full_path = Path(settings.UPLOAD_DIR) / document_path
-        if full_path.is_file():
-            try:
-                return full_path.read_bytes()
-            except Exception as exc:
-                logger.warning(
-                    "Could not read %s file at %s: %s", label, full_path, exc
-                )
-    if isinstance(raw_bytes, (bytes, bytearray)) and raw_bytes:
-        return bytes(raw_bytes)
-    return b""
-
-
 class CertificateEvaluator(BaseEvaluator):
     """
     Evaluator for student certificates using local OCR, document forensics,
@@ -111,9 +93,13 @@ class CertificateEvaluator(BaseEvaluator):
         document_mime = getattr(item, "document_mime_type", None) or "application/pdf"
         profile_name = getattr(student_profile, "name", "") if student_profile else ""
 
+        owner_id = getattr(item, "student_id", None) or getattr(student_profile, "id", None)
         # 1. Read document bytes if document_path or in-memory bytes exist
-        doc_bytes = _read_document_bytes(
-            document_path, getattr(item, "document_bytes", b""), "certificate"
+        doc_bytes = read_document_bytes(
+            document_path,
+            getattr(item, "document_bytes", b""),
+            "certificate",
+            student_id=owner_id,
         )
 
         ocr_section = ""

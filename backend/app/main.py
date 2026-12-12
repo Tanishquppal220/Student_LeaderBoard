@@ -3,7 +3,7 @@ import logging
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,12 +32,20 @@ request_logger = logging.getLogger("app.http")
 async def lifespan(app: FastAPI):
     """Application lifespan context manager for startup and shutdown routines."""
     setup_logging()
+    settings.validate_production_settings()
     listener_task = None
     worker_task = None
     worker_stop_event = asyncio.Event()
+    startup_status = {
+        "database": "starting",
+        "pubsub": "starting",
+        "evaluation_worker": "starting",
+    }
+    app.state.startup_status = startup_status
 
     try:
         await init_db()
+        startup_status["database"] = "ok"
         if settings.is_production:
             logger.info(
                 "Application startup: Database initialized (environment=%s, demo accounts disabled).",
@@ -49,20 +57,29 @@ async def lifespan(app: FastAPI):
                 settings.ENVIRONMENT,
             )
     except Exception as exc:
-        logger.warning("Could not auto-initialize database: %s", exc)
+        startup_status["database"] = f"error: {exc}"
+        logger.error("Could not auto-initialize database: %s", exc, exc_info=True)
+        if settings.is_production:
+            raise
 
     try:
         listener_task = asyncio.create_task(redis_pubsub_listener(ws_manager))
+        startup_status["pubsub"] = "ok"
         logger.info("Application startup: Redis Pub/Sub WebSocket listener active.")
     except Exception as exc:
-        logger.warning("Could not start Redis Pub/Sub WebSocket listener: %s", exc)
+        startup_status["pubsub"] = f"error: {exc}"
+        logger.error("Could not start Redis Pub/Sub WebSocket listener: %s", exc, exc_info=True)
 
     try:
-        await init_evaluation_stream()
+        stream_ready = await init_evaluation_stream()
+        if not stream_ready:
+            raise RuntimeError("Redis evaluation stream initialization returned False")
         worker_task = asyncio.create_task(start_evaluation_worker(worker_stop_event))
+        startup_status["evaluation_worker"] = "ok"
         logger.info("Application startup: Redis Streams AI evaluation worker active.")
     except Exception as exc:
-        logger.warning("Could not start Redis Streams AI evaluation worker: %s", exc)
+        startup_status["evaluation_worker"] = f"error: {exc}"
+        logger.error("Could not start Redis Streams AI evaluation worker: %s", exc, exc_info=True)
 
     yield
 
@@ -96,7 +113,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.ALLOWED_ORIGINS,
-    allow_credentials=True,
+    allow_credentials="*" not in settings.ALLOWED_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -169,12 +186,18 @@ app.add_api_websocket_route("/ws/leaderboard", leaderboard_websocket_endpoint)
 @app.get("/health", tags=["Health"])
 @app.get("/api/v1/health", tags=["Health"])
 async def health_check():
-    """Basic health check endpoint returning service status."""
+    """Health check endpoint returning service and background subsystem status."""
+    startup_status = getattr(app.state, "startup_status", None) or {}
+    degraded = any(
+        isinstance(val, str) and val.startswith("error:")
+        for val in startup_status.values()
+    )
     return {
-        "status": "ok",
+        "status": "degraded" if degraded else "ok",
         "service": settings.PROJECT_NAME,
         "version": settings.VERSION,
         "environment": settings.ENVIRONMENT,
+        **({"subsystems": startup_status} if startup_status else {}),
     }
 
 
@@ -239,10 +262,15 @@ if frontend_dist.is_dir() and (frontend_dist / "index.html").is_file():
     if assets_dir.is_dir():
         app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="spa-assets")
 
+    frontend_dist_resolved = frontend_dist.resolve()
+
     @app.get("/{full_path:path}", include_in_schema=False)
     async def serve_spa_frontend(full_path: str):
         """Serve static files or fallback to index.html for client-side React SPA routing."""
-        target_file = frontend_dist / full_path
-        if full_path and target_file.is_file():
-            return FileResponse(target_file)
+        if full_path.startswith(("api/", "ws/")) or full_path in ("api", "ws"):
+            raise HTTPException(status_code=404, detail="Not Found")
+        if full_path:
+            target_file = (frontend_dist / full_path).resolve()
+            if target_file.is_relative_to(frontend_dist_resolved) and target_file.is_file():
+                return FileResponse(target_file)
         return FileResponse(frontend_dist / "index.html")

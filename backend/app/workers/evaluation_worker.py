@@ -9,12 +9,15 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
+from app.core.llm.base import LLMProviderError
 from app.core.logging_config import setup_logging
 from app.core.redis import (
     ack_evaluation_job,
     init_evaluation_stream,
+    move_to_failed_evaluation_stream,
     publish_leaderboard_event,
     read_evaluation_stream_batch,
+    reclaim_stale_evaluation_jobs,
 )
 from app.models.achievements import (
     AchievementClarification,
@@ -94,6 +97,7 @@ class EvaluationWorker:
         self.semaphore = asyncio.Semaphore(self.concurrency)
         self.running = False
         self._active_tasks: Set[asyncio.Task] = set()
+        self._in_flight_msg_ids: Set[str] = set()
 
     async def start(self, stop_event: Optional[asyncio.Event] = None):
         """Main consumer loop reading and dispatching evaluation tasks."""
@@ -105,18 +109,42 @@ class EvaluationWorker:
             self.concurrency,
         )
 
-        # Ensure Redis Stream group exists
+        # Ensure Redis Stream group exists and reclaim any stalled mid-flight jobs
         await init_evaluation_stream()
+        self._dispatch_jobs(
+            await reclaim_stale_evaluation_jobs(
+                self.consumer_name, count=self.concurrency
+            )
+        )
+        last_reclaim_at = asyncio.get_running_loop().time()
 
         while self.running:
             if stop_event and stop_event.is_set():
                 break
 
             try:
-                # Read batch of messages from stream (blocking up to 2 seconds)
+                free_slots = self.concurrency - len(self._active_tasks)
+                if free_slots <= 0:
+                    await asyncio.sleep(0.1)
+                    continue
+
+                now = asyncio.get_running_loop().time()
+                if now - last_reclaim_at >= 60.0:
+                    self._dispatch_jobs(
+                        await reclaim_stale_evaluation_jobs(
+                            self.consumer_name, count=free_slots
+                        )
+                    )
+                    last_reclaim_at = now
+                    free_slots = self.concurrency - len(self._active_tasks)
+                    if free_slots <= 0:
+                        await asyncio.sleep(0.1)
+                        continue
+
+                # Read at most available worker slots to avoid leaving jobs idle in Redis PEL
                 messages = await read_evaluation_stream_batch(
                     consumer_name=self.consumer_name,
-                    count=5,
+                    count=min(5, free_slots),
                     block_ms=2000,
                 )
 
@@ -124,10 +152,7 @@ class EvaluationWorker:
                     await asyncio.sleep(0.1)
                     continue
 
-                for msg_id, payload in messages:
-                    task = asyncio.create_task(self._safe_dispatch(msg_id, payload))
-                    self._active_tasks.add(task)
-                    task.add_done_callback(self._active_tasks.discard)
+                self._dispatch_jobs(messages)
 
             except asyncio.CancelledError:
                 logger.info(
@@ -140,20 +165,48 @@ class EvaluationWorker:
 
         await self.stop()
 
+    def _dispatch_jobs(self, messages: list[tuple[str, Dict[str, Any]]]) -> None:
+        """Schedule evaluation tasks while deduplicating in-flight messages."""
+        for msg_id, payload in messages:
+            if msg_id in self._in_flight_msg_ids:
+                continue
+            self._in_flight_msg_ids.add(msg_id)
+            task = asyncio.create_task(self._safe_dispatch(msg_id, payload))
+            self._active_tasks.add(task)
+            task.add_done_callback(self._active_tasks.discard)
+
     async def _safe_dispatch(self, msg_id: str, payload: Dict[str, Any]):
-        """Acquires concurrency semaphore and handles job execution and acknowledgment."""
-        async with self.semaphore:
-            try:
-                await self.process_job(msg_id, payload)
-            except Exception as exc:
-                logger.error(
-                    "Failed processing evaluation job %s: %s",
-                    msg_id,
-                    exc,
-                    exc_info=True,
-                )
-            finally:
-                # Always ACK message to avoid blocking Redis consumer group
+        """Acquires concurrency semaphore and acknowledges completed or dead-lettered jobs."""
+        should_ack = False
+        try:
+            async with self.semaphore:
+                try:
+                    await self.process_job(msg_id, payload)
+                    should_ack = True
+                except Exception as exc:
+                    logger.error(
+                        "Failed processing evaluation job %s: %s",
+                        msg_id,
+                        exc,
+                        exc_info=True,
+                    )
+                    moved_id = await move_to_failed_evaluation_stream(
+                        payload,
+                        {
+                            "error_type": type(exc).__name__,
+                            "message": str(exc),
+                        },
+                    )
+                    should_ack = bool(moved_id)
+        except asyncio.CancelledError:
+            logger.warning(
+                "Evaluation job %s cancelled during shutdown; leaving un-ACKed for XAUTOCLAIM.",
+                msg_id,
+            )
+            raise
+        finally:
+            self._in_flight_msg_ids.discard(msg_id)
+            if should_ack:
                 await ack_evaluation_job(msg_id)
 
     async def process_job(self, msg_id: str, payload: Dict[str, Any]):
@@ -347,6 +400,66 @@ class EvaluationWorker:
                         confidence_score=0.90,
                         justification=f"Automated evaluation for {achievement_type}.",
                     )
+            except LLMProviderError as exc:
+                error_payload = exc.to_dict()
+                logger.error(
+                    "❌ [STAGE ERROR: LLM PROVIDER] %s %s failed (%s/%s): %s",
+                    achievement_type,
+                    achievement_id,
+                    exc.provider,
+                    exc.model,
+                    exc.message,
+                )
+                await emit_stage(
+                    "ERROR",
+                    f"AI provider unavailable ({exc.provider})",
+                    error=error_payload,
+                )
+
+                achievement.verification_status = VerificationStatus.PENDING.value
+                achievement.score_awarded = None
+                achievement.confidence_score = None
+                achievement.verified_at = None
+                achievement.verified_by = None
+                achievement.ai_evaluation = {
+                    "status": "LLM_FAILED",
+                    "stage": "ERROR",
+                    "error": error_payload,
+                    "stage_history": stage_history,
+                    "justification": (
+                        f"AI evaluation provider '{exc.provider}' failed: {exc.message}"
+                    ),
+                    "actionable_tips": [
+                        "Your submission is preserved in the failed-evaluation queue and will be re-evaluated automatically once the AI service recovers."
+                    ],
+                }
+                await session.commit()
+
+                if previous_status == VerificationStatus.VERIFIED.value:
+                    await recalculate_student_score(student_id, session)
+
+                await move_to_failed_evaluation_stream(
+                    {
+                        "achievement_type": achievement_type,
+                        "achievement_id": str(achievement_id),
+                        "student_id": str(student_id),
+                    },
+                    error_payload,
+                )
+                await publish_leaderboard_event(
+                    "ACHIEVEMENT_EVALUATED",
+                    {
+                        "student_id": str(student_id),
+                        "achievement_type": achievement_type,
+                        "achievement_id": str(achievement_id),
+                        "status": VerificationStatus.PENDING.value,
+                        "ai_status": "LLM_FAILED",
+                        "score_awarded": None,
+                        "error": error_payload,
+                        "justification": achievement.ai_evaluation["justification"],
+                    },
+                )
+                return
             except GitHubCrawlError as exc:
                 logger.error(
                     "❌ [STAGE ERROR: GITHUB] Crawl failed for %s %s (%s, status=%s): %s",
@@ -408,10 +521,11 @@ class EvaluationWorker:
             auto_approve_thresh = settings.AI_AUTO_APPROVE_THRESHOLD
             score_to_award: Optional[float] = None
 
-            if (
-                eval_result.confidence_score >= auto_approve_thresh
-                and not eval_result.fraud_flag
-            ):
+            if eval_result.fraud_flag:
+                verification_status = VerificationStatus.FLAGGED_FOR_REVIEW.value
+                score_to_award = 0.0
+                triage_emoji = "🚩"
+            elif eval_result.confidence_score >= auto_approve_thresh:
                 verification_status = VerificationStatus.VERIFIED.value
                 score_to_award = eval_result.score_awarded
                 triage_emoji = "✅"
@@ -436,9 +550,7 @@ class EvaluationWorker:
                 session.add(clarification)
             else:
                 verification_status = VerificationStatus.FLAGGED_FOR_REVIEW.value
-                score_to_award = (
-                    0.0 if eval_result.fraud_flag else eval_result.score_awarded
-                )
+                score_to_award = eval_result.score_awarded
                 triage_emoji = "🚩"
 
             logger.info(
