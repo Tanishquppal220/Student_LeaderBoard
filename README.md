@@ -8,7 +8,7 @@
   <a href="#quickstart"><img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL 16"></a>
   <a href="#quickstart"><img src="https://img.shields.io/badge/Redis-7.0-DC382D?style=flat-square&logo=redis&logoColor=white" alt="Redis 7"></a>
   <a href="#why-it-is-different"><img src="https://img.shields.io/badge/ONNX%20Runtime-1.32%20(11.6%20MB)-005CED?style=flat-square&logo=onnx&logoColor=white" alt="ONNX Runtime 1.32"></a>
-  <a href="#verification--testing"><img src="https://img.shields.io/badge/Tests-40%20Suites%20(304%20Cases)-10B981?style=flat-square&logo=pytest&logoColor=white" alt="40 Pytest Suites (304 Cases)"></a>
+  <a href="#verification--testing"><img src="https://img.shields.io/badge/Tests-40%20Suites%20(314%20Cases)-10B981?style=flat-square&logo=pytest&logoColor=white" alt="40 Pytest Suites (314 Cases)"></a>
   <a href="#verification--testing"><img src="https://img.shields.io/badge/Linter-Oxlint%20%2B%20Ruff-blueviolet?style=flat-square" alt="Oxlint + Ruff"></a>
 </p>
 
@@ -39,6 +39,8 @@ Before invoking any cloud multimodal LLM, untrusted documents and repositories r
 | **`skill_extractor.py`** | Regex credential ID/org extraction + alias dictionary + `86.0` fuzzy canonicalization with short-token guards (`go`, `c`, `r`) | `EvaluationResult.detected_tech_stack` via `canonical_skills` (`evaluators/base.py`) |
 | **`readme_alignment.py`** + **`extract_ast_signals`** | Python `ast.parse` symbol/docstring/type-hint graph + identifier splitting + `BM25Okapi` & bigram TF-IDF alignment | `GitHubCrawler`, `ProjectEvaluator` |
 | **`text_similarity.py`** | Word `(1,2)` + char `wb(3,5)` TF-IDF + 3-gram Jaccard near-duplicate blocking ($\ge 0.88$) and hybrid BM25 + TF-IDF candidate search (`alpha = 0.6`) | `uploads.py`, `POST /api/v1/leaderboard/semantic-match` |
+
+> **Model note:** `tamper_clf.onnx` was trained on 2,530 programmatic PDF/image samples (because `Scam-AI/AIForge-Doc-v1` is gated on Hugging Face), so it is combined with the deterministic heuristic detector (`0.75 * heuristic + 0.25 * onnx`) rather than used standalone.
 
 ### 3. Hardened Internship, Job Offer & Proof-Stage Policy
 * **Extended Data Model (`9d6be4c5f3a2`)**: `Internship` tracks `entry_type` (`internship` | `job_offer`), `proof_stage`, `start_date`/`end_date`, `ctc_annual`, `work_summary`, and optional Letter of Recommendation (`lor_document_*`).
@@ -76,14 +78,21 @@ Before invoking any cloud multimodal LLM, untrusted documents and repositories r
 
 ```bash
 cp .env.example .env
-make db-up       # Starts PostgreSQL 16 (5432) and Redis 7 (6379)
-make backend     # Runs FastAPI at http://localhost:8000 (Swagger at /docs)
-make frontend    # Runs React 19 + Vite at http://localhost:5173
+
+# 1. Start PostgreSQL 16 (5432) and Redis 7 (6379)
+docker compose up -d postgres redis
+
+# 2. Run FastAPI backend at http://localhost:8000 (Swagger at /docs)
+cd backend && uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+
+# 3. In a second terminal, run React 19 + Vite at http://localhost:5173
+cd frontend && npm run dev
 ```
 
 ### Method B: Fully Containerized Stack
 
 ```bash
+cp .env.example .env
 docker compose --profile full up --build -d
 ```
 
@@ -99,18 +108,24 @@ Sample data initializes via `backend/app/core/init_db.py`:
 ### Useful Commands
 
 ```bash
-make help        # List all development commands
-make check       # Run backend Ruff + Pytest and frontend Oxlint + Prettier + Vite build
-make test        # Run backend pytest suite
-make lint        # Run backend Ruff and frontend Oxlint/Prettier checks
+# Backend lint, migrations & tests
+cd backend && uv run ruff check . && uv run pytest -v
+cd backend && uv run alembic upgrade head
+
+# Frontend lint, format check & production build
+cd frontend && npm run lint && npm run format:check && npm run build
+
+# Database containers
+docker compose ps postgres redis
+docker compose stop postgres redis
 ```
 
 ---
 
 ## Verification & Testing
 
-* **CI/CD Pipeline (`.github/workflows/deploy-ec2.yml`)**: Runs **Node.js 24** frontend checks (`npm ci && npm run lint && npm run format:check && ENVIRONMENT=production npm run build`) and **Ruff** (`ruff check .`) before deploying over SSH to AWS EC2 (`deploy/remote_deploy.sh` ensures `libgl1` is present for headless OpenCV/RapidOCR and applies `alembic upgrade head`).
-* **Backend Test Suite (`backend/tests/`)**: **40 test files** (**304 collected test cases**) running against `MockLLMProvider` (`LLM_PROVIDER=mock`) and real `onnxruntime` CPU inference:
+* **Local Quality Gates**: Run `uv run ruff check .` and `uv run pytest` in `backend/`, and `npm run lint`, `npm run format:check`, and `ENVIRONMENT=production npm run build` in `frontend/`.
+* **Backend Test Suite (`backend/tests/`)**: **40 test files** (**314 collected test cases**) running against `MockLLMProvider` (`LLM_PROVIDER=mock`) and real `onnxruntime` CPU inference:
   * **Colab ML & ONNX Models (`backend/ml/`)**: Reproducible training scripts (`train_tamper_colab.py`, `train_text_guard_colab.py`), metric reports (`backend/ml/reports/*.json`), and unit tests (`test_text_classifiers.py`, `test_document_forensics.py`).
   * **NLP, Forensics & Evaluators**: `test_document_extractor.py`, `test_name_matching.py`, `test_skill_extractor.py`, `test_readme_alignment.py`, `test_text_similarity.py`, `test_nlp_config.py`, `test_project_evaluator.py`, `test_github_crawler.py`, `test_certificate_evaluator.py`, `test_hackathon_evaluator.py`, `test_internship_evaluator.py`, `test_publication_evaluator.py`.
   * **API, Scoring, Streams & Integration**: `test_scoring_engine.py`, `test_scoring_integration.py`, `test_scoring_api.py`, `test_upload_dedup_and_internship_api.py`, `test_semantic_leaderboard.py`, `test_evaluation_worker.py`, `test_triage_clarification.py`, `test_leaderboard_api.py`, `test_websockets.py`, `test_auth.py`, `test_admin.py`, `test_analytics_api.py`, `test_export_api.py`, `test_health.py`.
@@ -144,11 +159,10 @@ make lint        # Run backend Ruff and frontend Oxlint/Prettier checks
 
 ## Documentation
 
-* **[NLP Presentation & Viva Guide](docs/NLP_PRESENTATION_GUIDE.md)**: Academic NLP framing, ONNX model metrics, honest limitations, slide outline, and viva Q&A.
 * **[Interactive Pipeline Visualizer](frontend/public/nlp-pipeline.html)**: Dark-theme animated walkthrough of all 6 background pipeline stages.
-* **[Engineering Handoff Guide](docs/HANDOFF.md)**: Technical architecture, module map, config reference, and developer playbook.
 * **[Core Need & Proposed Solution](docs/CORE_NEED_AND_SOLUTION.md)**: Institutional rationale, anti-gaming math, and stakeholder impact.
-* **[Product Specification](PRODUCT.md)**: Target users, positioning, operating context, and UI principles.
+* **[Product Specification](docs/PRODUCT.md)**: Target users, positioning, operating context, and UI principles.
+* **[Design System](docs/DESIGN.md)**: Visual tokens, typography, layout rules, and component guidelines.
 * **[Architecture Diagram (Mermaid)](docs/Student%20Evaluation%20Platform%20Architecture.mmd)**: End-to-end Mermaid system diagram.
 
 ---

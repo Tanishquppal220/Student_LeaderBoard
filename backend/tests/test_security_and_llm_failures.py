@@ -284,7 +284,7 @@ def test_forensics_parse_crash_returns_moderate_risk():
 
 
 def test_production_settings_validation_rejects_insecure_defaults():
-    insecure = Settings(ENVIRONMENT="production")
+    insecure = Settings(ENVIRONMENT="production", SECRET_KEY="short")
     with pytest.raises(RuntimeError, match="SECRET_KEY"):
         insecure.validate_production_settings()
 
